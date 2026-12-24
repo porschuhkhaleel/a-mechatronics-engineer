@@ -10,7 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/grandstander": "^5.3.1",
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "@fontsource/covered-by-your-grace": "^5.3.1",
     "three": "^0.188.0"
   },
   "devDependencies": {

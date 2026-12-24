@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { gradientMap } from './sculpt';
 
 interface Bit { p: THREE.Vector3; v: THREE.Vector3; life: number; age: number; size: number; colour: THREE.Color; kind: 'smoke' | 'spark' | 'paper'; spin: number }
 
@@ -12,6 +11,7 @@ export class Effects {
   private bits: Bit[] = [];
   private puffs: THREE.InstancedMesh;
   private chips: THREE.InstancedMesh;
+  private embers: THREE.InstancedMesh;
   calm = false;
 
   constructor(scene: THREE.Object3D) {
@@ -22,26 +22,29 @@ export class Effects {
       scene.add(mesh);
       return mesh;
     };
-    this.puffs = make(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshToonMaterial({ gradientMap, transparent: true, opacity: 0.85 }));
-    this.chips = make(new THREE.BoxGeometry(1, 0.12, 0.7), new THREE.MeshBasicMaterial());
+    this.puffs = make(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.32, depthWrite: false }));
+    this.chips = make(new THREE.CylinderGeometry(0.5, 0.5, 0.08, 7), new THREE.MeshLambertMaterial({ emissive: 0x2a2620 }));
+    this.embers = make(new THREE.BoxGeometry(1, 0.3, 0.3), new THREE.MeshBasicMaterial());
   }
 
   private add(kind: Bit['kind'], at: THREE.Vector3, v: THREE.Vector3, life: number, size: number, colour: number) {
     if (this.bits.length < MAX) this.bits.push({ kind, p: at.clone(), v, life, age: 0, size, colour: new THREE.Color(colour), spin: rnd(-9, 9) });
   }
   smoke(at: THREE.Vector3, amount = 1, dark = false) {
-    for (let i = 0; i < amount; i++) this.add('smoke', at, new THREE.Vector3(rnd(-0.4, 0.4), rnd(1.1, 2.1), rnd(-0.3, 0.3)), rnd(0.7, 1.3), rnd(0.3, 0.7), dark ? 0x4a4152 : 0xd9d4e2);
+    for (let i = 0; i < amount; i++) this.add('smoke', at, new THREE.Vector3(rnd(-0.4, 0.4), rnd(1.1, 2.1), rnd(-0.3, 0.3)), rnd(0.7, 1.3), rnd(0.3, 0.7), dark ? 0x3a3633 : 0xa9a59c);
   }
   sparks(at: THREE.Vector3, amount = 18) {
-    for (let i = 0; i < (this.calm ? amount / 3 : amount); i++) this.add('spark', at, new THREE.Vector3(rnd(-5, 5), rnd(2, 8), rnd(-4, 5)), rnd(0.25, 0.6), rnd(0.09, 0.2), i % 2 ? 0xffe45c : 0xffffff);
+    for (let i = 0; i < (this.calm ? amount / 3 : amount); i++) this.add('spark', at, new THREE.Vector3(rnd(-5, 5), rnd(2, 8), rnd(-4, 5)), rnd(0.25, 0.6), rnd(0.09, 0.2), i % 2 ? 0xffb347 : 0xfff2cf);
   }
+  /** Hole-punch dots. The department has no budget for real confetti. */
   confetti(at: THREE.Vector3) {
-    const colours = [0xe8352b, 0xffc928, 0x37c2b4, 0x7b5cc4, 0xff8a3d, 0xffffff];
-    for (let i = 0; i < (this.calm ? 14 : 90); i++) this.add('paper', at, new THREE.Vector3(rnd(-5, 5), rnd(5, 11), rnd(-3, 4)), rnd(1.5, 2.8), rnd(0.13, 0.26), colours[i % 6]);
+    const colours = [0xd8ceb4, 0xe2dac4, 0xc9b45a, 0xd8ceb4, 0x8b9aa6, 0xa8553f];
+    for (let i = 0; i < (this.calm ? 12 : 70); i++) this.add('paper', at, new THREE.Vector3(rnd(-5, 5), rnd(5, 11), rnd(-3, 4)), rnd(1.5, 2.8), rnd(0.1, 0.19), colours[i % 6]);
   }
 
   update(dt: number) {
-    let a = 0, b = 0;
+    const used = { smoke: 0, spark: 0, paper: 0 };
+    const meshes = { smoke: this.puffs, spark: this.embers, paper: this.chips };
     this.bits = this.bits.filter((x) => (x.age += dt) < x.life);
     for (const x of this.bits) {
       if (x.kind === 'smoke') x.v.multiplyScalar(Math.exp(-0.9 * dt));
@@ -51,11 +54,13 @@ export class Effects {
       const f = x.age / x.life;
       const size = x.kind === 'smoke' ? x.size * (0.5 + f * 1.6) * (f > 0.7 ? (1 - f) / 0.3 : 1) : x.size * (f > 0.8 ? (1 - f) / 0.2 : 1);
       m.compose(x.p, q.setFromEuler(e.set(x.age * x.spin, x.age * x.spin * 0.6, 0)), s.setScalar(Math.max(size, 0.001)));
-      const mesh = x.kind === 'smoke' ? this.puffs : this.chips, i = x.kind === 'smoke' ? a++ : b++;
+      const mesh = meshes[x.kind], i = used[x.kind]++;
       mesh.setMatrixAt(i, m); mesh.setColorAt(i, x.colour);
     }
-    this.puffs.count = a; this.chips.count = b;
-    this.puffs.instanceMatrix.needsUpdate = this.chips.instanceMatrix.needsUpdate = true;
-    this.puffs.instanceColor!.needsUpdate = this.chips.instanceColor!.needsUpdate = true;
+    for (const kind of ['smoke', 'spark', 'paper'] as const) {
+      const mesh = meshes[kind];
+      mesh.count = used[kind];
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor!.needsUpdate = true;
+    }
   }
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ease, easeVec, shadowMaterial } from './sculpt';
+import { LIGHT } from './look';
+import { DESK, SHADOW_LAYER, ease, easeVec } from './sculpt';
 
 export type Quality = 'low' | 'medium' | 'high';
 /** Most pixels to draw per frame. Integrated graphics are limited by pixels, so this decides the frame rate. */
@@ -8,12 +9,55 @@ const PIXEL_BUDGET: Record<Quality, number> = { low: 0.8e6, medium: 1.35e6, high
 const OVERVIEW = { eye: new THREE.Vector3(0, 7.3, 11.4), look: new THREE.Vector3(0, 0.75, -0.8) };
 const CLOSE_OFFSET = new THREE.Vector3(0, 4.3, 4.6);
 
+/**
+ * Soft desk shadows without a shadow map: everything is squashed onto the desk as seen from the
+ * lamp, into one small picture, which the desk then reads back blurred.
+ */
+class DeskShadow {
+  readonly target = new THREE.WebGLRenderTarget(512, 324, { depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  private camera = new THREE.OrthographicCamera(-40, 40, 40, -40, 0, 100);
+  private flatten = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, depthTest: false,
+    uniforms: { lamp: { value: LIGHT.lamp }, desk: { value: new THREE.Vector4(DESK.minX, DESK.maxX, DESK.minZ, DESK.maxZ) } },
+    vertexShader: `#include <common>
+      #include <skinning_pars_vertex>
+      uniform vec3 lamp; uniform vec4 desk;
+      void main() {
+        #include <skinbase_vertex>
+        #include <begin_vertex>
+        #include <skinning_vertex>
+        vec4 w = modelMatrix * vec4(transformed, 1.0);
+        float h = clamp(w.y, 0.0, lamp.y * 0.7);
+        vec2 spot = lamp.xz + (w.xz - lamp.xz) * lamp.y / (lamp.y - h);
+        gl_Position = vec4((spot.x - desk.x) / (desk.y - desk.x) * 2.0 - 1.0, 1.0 - (spot.y - desk.z) / (desk.w - desk.z) * 2.0, 0.0, 1.0);
+      }`,
+    fragmentShader: 'void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); }',
+  });
+
+  constructor() {
+    this.camera.position.y = 50; this.camera.lookAt(0, 0, 0); this.camera.updateMatrixWorld();
+    this.camera.layers.set(SHADOW_LAYER);
+  }
+  render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, on: boolean) {
+    const { background } = scene;
+    renderer.setRenderTarget(this.target);
+    renderer.setClearColor(0xffffff, 1);
+    if (on) {
+      scene.background = null; scene.overrideMaterial = this.flatten; scene.matrixWorldAutoUpdate = false;
+      renderer.render(scene, this.camera);
+      scene.background = background; scene.overrideMaterial = null; scene.matrixWorldAutoUpdate = true;
+    } else renderer.clear();
+    renderer.setRenderTarget(null);
+  }
+}
+
 /** Renderer, lights and the seated camera: parallax, zoom towards a point, shake. */
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(44, 1, 0.1, 80);
-  readonly ledLight = new THREE.PointLight(0xffffff, 0, 12, 1.4);
+  readonly ledLight = new THREE.PointLight(0xffffff, 0, 11, 1.3);
+  readonly shadow = new DeskShadow();
   /** Where the camera is gliding to. zoom 0 = overview, 1 = nose on the bench. */
   zoom = 0;
   focus = new THREE.Vector3(0, 0, 0.8);
@@ -23,24 +67,22 @@ export class Stage {
   private focusNow = new THREE.Vector3(0, 0, 0.8);
   private lean = new THREE.Vector2();
   private shakeAmount = 0;
-  private hemi = new THREE.HemisphereLight(0xfff0d8, 0x7a5a9a, 1.7);
-  private sun = new THREE.DirectionalLight(0xffe2b0, 2.3);
+  private fill = new THREE.HemisphereLight(LIGHT.sky, LIGHT.floor, LIGHT.fillLevel);
+  private lamp = new THREE.SpotLight(LIGHT.lampColour, LIGHT.lampLevel, 0, 0.92, 1, 0);
   private dimTo = 1;
   private dimNow = 1;
 
   constructor(canvas: HTMLCanvasElement) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
-    this.scene.background = new THREE.Color(0x4a4590);
-    this.sun.position.set(-4.2, 10, -3 + 6);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.info.autoReset = false;
+    this.scene.background = new THREE.Color(0x14161a);
+    this.lamp.position.copy(LIGHT.lamp);
+    this.lamp.target.position.copy(LIGHT.lampAim);
     this.ledLight.position.set(0, -5, 0);
-    this.scene.add(this.hemi, this.sun, this.ledLight);
+    this.scene.add(this.fill, this.lamp, this.lamp.target, this.ledLight);
   }
 
-  setQuality(q: Quality) {
-    this.quality = q;
-    shadowMaterial.visible = q !== 'low';
-    this.resize();
-  }
+  setQuality(q: Quality) { this.quality = q; this.resize(); }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
@@ -77,9 +119,19 @@ export class Stage {
     this.camera.updateMatrixWorld();
 
     this.dimNow = ease(this.dimNow, this.dimTo, 9, dt);
-    this.hemi.intensity = 1.7 * this.dimNow;
-    this.sun.intensity = 2.3 * this.dimNow;
+    this.fill.intensity = LIGHT.fillLevel * (0.4 + 0.6 * this.dimNow);
+    this.lamp.intensity = LIGHT.lampLevel * this.dimNow;
   }
 
-  render() { this.renderer.render(this.scene, this.camera); }
+  /** Builds the shaders for both light set-ups now, so the first lit LED does not stutter. */
+  warmUp() {
+    for (const lit of [true, false]) { this.ledLight.visible = lit; this.renderer.compile(this.scene, this.camera); }
+  }
+
+  render() {
+    this.renderer.info.reset();
+    this.scene.updateMatrixWorld();
+    this.shadow.render(this.renderer, this.scene, this.quality !== 'low');
+    this.renderer.render(this.scene, this.camera);
+  }
 }

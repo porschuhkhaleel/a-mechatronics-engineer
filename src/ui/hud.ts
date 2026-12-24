@@ -1,6 +1,6 @@
 import type { JobData } from '../content/jobs';
 import { WIRE_COLOURS, type WireColour } from '../sim/bench';
-import { WIRE_HEX } from '../render/ropes';
+import { SIGNAL } from '../render/look';
 import { saveSettings, type Settings } from '../save/settings';
 
 export type Tool = 'hands' | 'red' | 'black';
@@ -20,8 +20,8 @@ export class Hud {
     for (const b of document.querySelectorAll<HTMLButtonElement>('.tool')) b.onclick = () => on.tool(b.dataset.tool as Tool);
     for (const c of WIRE_COLOURS) {
       const b = document.createElement('button');
-      b.style.background = `#${WIRE_HEX[c].toString(16).padStart(6, '0')}`;
-      b.style.color = c === 'black' || c === 'blue' || c === 'red' ? '#fff' : '#2a1f3d';
+      b.style.background = `#${SIGNAL.wire[c].toString(16).padStart(6, '0')}`;
+      b.style.color = c === 'black' || c === 'blue' || c === 'red' ? '#fff' : '#1c1a18';
       b.textContent = c === 'black' ? 'K' : c[0].toUpperCase();
       b.title = `${c[0].toUpperCase()}${c.slice(1)} clip lead`;
       b.setAttribute('aria-label', b.title);
@@ -77,7 +77,8 @@ export class Hud {
     const close = node('button', 'Get to work');
     close.className = 'btn'; close.dataset.close = '';
     const row = node('div', ''); row.className = 'row'; row.append(close);
-    box.replaceChildren(node('h2', job.title), node('p', `From ${job.boss}`), ...job.brief.map((t) => node('p', t)), row);
+    const signed = node('p', job.boss); signed.className = 'signed';
+    box.replaceChildren(node('h2', job.title), ...job.brief.map((t) => node('p', t)), signed, row);
   }
 
   showDone(job: JobData, facts: [string, string][]) {

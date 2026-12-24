@@ -1,10 +1,6 @@
 import * as THREE from 'three';
-import { Sculpt, dress, setHot, toon, toonColour } from './sculpt';
-import type { WireColour } from '../sim/bench';
-
-export const WIRE_HEX: Record<WireColour, number> = {
-  red: 0xe8352b, black: 0x3a3646, yellow: 0xffc928, green: 0x3cb54a, blue: 0x2f7de1, white: 0xf4f0e6,
-};
+import { PAINT, SIGNAL, solid, solidMaterial, type Surface } from './look';
+import { Sculpt, dress, plainAttributes, setHot } from './sculpt';
 
 const POINTS = 13;
 const SMOOTH = 2; // curve samples between simulated points
@@ -13,6 +9,24 @@ const SIDES = 6;
 const STEP = 1 / 60;
 
 const tmp = { a: new THREE.Vector3(), t: new THREE.Vector3(), n: new THREE.Vector3(), b: new THREE.Vector3() };
+
+/** Solid things cables drape over instead of passing through: centre, turn, half sizes, height. */
+export interface Block { x: number; z: number; turn: number; hx: number; hz: number; h: number }
+export const blocks: Block[] = [];
+
+/** Moves a point to the nearest outside face of any block it is in. */
+export function pushOut(p: THREE.Vector3, pad: number) {
+  for (const b of blocks) {
+    if (p.y > b.h + pad) continue;
+    const c = Math.cos(b.turn), s = Math.sin(b.turn), dx = p.x - b.x, dz = p.z - b.z;
+    let u = dx * c - dz * s, w = dx * s + dz * c;
+    const du = b.hx + pad - Math.abs(u), dw = b.hz + pad - Math.abs(w), dy = b.h + pad - p.y;
+    if (du <= 0 || dw <= 0) continue;
+    if (dy <= du && dy <= dw) { p.y += dy; continue; }
+    if (dw <= du) w += dw * (w < 0 ? -1 : 1); else u += du * (u < 0 ? -1 : 1);
+    p.x = b.x + u * c + w * s; p.z = b.z - u * s + w * c;
+  }
+}
 
 /** A hanging cable: a short chain of points under gravity, pinned at both ends, that can lie on the desk. */
 export class Rope {
@@ -25,7 +39,7 @@ export class Rope {
   private lastA = new THREE.Vector3(Infinity);
   private lastB = new THREE.Vector3(Infinity);
 
-  constructor(a: THREE.Vector3, b: THREE.Vector3, private radius: number, colour: number, private slack = 0.5, bow = 0) {
+  constructor(a: THREE.Vector3, b: THREE.Vector3, private radius: number, colour: number, private slack = 0.5, bow = 0, surface: Surface = 'rubber') {
     const side = new THREE.Vector3(b.z - a.z, 0, a.x - b.x).normalize().multiplyScalar(bow);
     for (let i = 0; i < POINTS; i++) {
       const f = i / (POINTS - 1), arch = Math.sin(f * Math.PI);
@@ -39,19 +53,23 @@ export class Rope {
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(RINGS * SIDES * 3), 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('normal', normals);
     geo.setAttribute('smoothNormal', normals);
+    const uv = new Float32Array(RINGS * SIDES * 2);
+    for (let i = 0; i < RINGS * SIDES; i++) { uv[i * 2] = Math.floor(i / SIDES) / 9; uv[i * 2 + 1] = (i % SIDES) / SIDES / 3; }
+    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    plainAttributes(geo, surface);
     const index: number[] = [];
     for (let r = 0; r < RINGS - 1; r++) for (let s = 0; s < SIDES; s++) {
       const p = r * SIDES + s, q = r * SIDES + ((s + 1) % SIDES);
       index.push(p, q, p + SIDES, q, q + SIDES, p + SIDES);
     }
     geo.setIndex(index);
-    this.mesh = new THREE.Mesh(geo, toonColour(colour));
+    this.mesh = new THREE.Mesh(geo, solidMaterial({ vertexColors: false, color: colour }));
     this.mesh.frustumCulled = false;
     dress(this.mesh);
     this.rebuild();
   }
 
-  setColour(hex: number) { (this.mesh.material as THREE.MeshToonMaterial).color.set(hex); }
+  setColour(hex: number) { (this.mesh.material as THREE.MeshPhongMaterial).color.set(hex); }
   setHot(hot: boolean) { setHot(this.mesh, hot); }
   wake() { this.still = 0; }
 
@@ -91,7 +109,7 @@ export class Rope {
         p.addScaledVector(tmp.a, wp);
         q.addScaledVector(tmp.a, i === last - 1 ? 0 : i === 0 ? -1 : -0.5);
       }
-      for (let i = 1; i < last; i++) if (this.points[i].y < this.radius) this.points[i].y = this.radius;
+      for (let i = 1; i < last; i++) { pushOut(this.points[i], this.radius + 0.06); if (this.points[i].y < this.radius) this.points[i].y = this.radius; }
     }
     for (let i = 1; i < last; i++) moved = Math.max(moved, this.points[i].distanceTo(this.old[i]));
     return moved;
@@ -132,16 +150,21 @@ export class Rope {
 
 const clipGeometry = new Map<number, THREE.BufferGeometry>();
 
-/** A crocodile clip. Its jaws bite at the origin; the cable leaves along +Z. */
+/** A crocodile clip: toothed steel jaws, a hinge, and a ribbed rubber boot. Bites at the origin, cable leaves along +Z. */
 export function clipModel(colour: number): THREE.Mesh {
   if (!clipGeometry.has(colour)) {
-    clipGeometry.set(colour, new Sculpt()
-      .box(0.17, 0.07, 0.5, 0xc9d0dc, { p: [0, 0.07, 0.12], r: [0.16, 0, 0] }, 0.03)
-      .box(0.17, 0.07, 0.5, 0xaab3c2, { p: [0, -0.07, 0.12], r: [-0.16, 0, 0] }, 0.03)
-      .cyl(0.09, 0.17, 0.5, colour, { p: [0, 0, 0.52], r: [Math.PI / 2, 0, 0] }, 10)
-      .ring(0.15, 0.035, colour, { p: [0, 0, 0.32] })
-      .geometry());
+    const boot = { colour, surface: 'rubber' as const };
+    const s = new Sculpt();
+    for (const up of [1, -1]) {
+      s.box(0.15, 0.035, 0.5, PAINT.steel, { p: [0, 0.075 * up, 0.13], r: [0.2 * up, 0, 0] }, 0.012);
+      for (let i = 0; i < 4; i++) s.box(0.13, 0.04, 0.028, PAINT.darkSteel, { p: [0, (0.03 + i * 0.013) * up, -0.06 + i * 0.075] }, 0.004);
+    }
+    s.cyl(0.05, 0.05, 0.2, PAINT.darkSteel, { p: [0, 0, 0.27], r: [0, 0, Math.PI / 2] }, 10)
+      .lathe([[0.02, 0], [0.15, 0], [0.165, 0.04], [0.15, 0.1], [0.125, 0.3], [0.09, 0.4], [0.075, 0.44], [0.02, 0.44]], boot, { p: [0, 0, 0.3], r: [Math.PI / 2, 0, 0], s: [1, 1, 0.8] }, 14);
+    for (let i = 0; i < 3; i++) s.ring(0.128 - i * 0.012, 0.014, boot, { p: [0, 0, 0.45 + i * 0.07], s: [1, 0.8, 1] }, 12);
+    clipGeometry.set(colour, s.geometry());
   }
-  return dress(new THREE.Mesh(clipGeometry.get(colour)!, toon));
+  return dress(new THREE.Mesh(clipGeometry.get(colour)!, solid));
 }
 export const CLIP_TAIL = 0.72;
+export const WIRE_HEX = SIGNAL.wire;

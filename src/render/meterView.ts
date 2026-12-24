@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import type { MeterMode, Reading } from '../sim/multimeter';
+import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL } from './look';
 import { Rope } from './ropes';
-import { FONT, Sculpt, card, ease, easeVec, paint, setHot } from './sculpt';
+import { Sculpt, age, card, ease, easeVec, paint, setHot } from './sculpt';
 
 const FACE_W = 2.36, FACE_H = 3.9, PX = 130;
+const SIGNAL_CSS = '#b5553c';
 const DIAL = { x: 1.18, y: 2.42, r: 0.62, labels: 0.93 };
 /** Dial positions, clockwise from the top left, in radians from straight up. */
 const STOPS: { mode: MeterMode; angle: number; label: string }[] = [
@@ -51,30 +53,48 @@ export class MeterView {
     this.tilted.position.set(0, 0.95, 0);
     this.group.add(this.tilted);
     // Tilted space: x right, z towards the player, y out of the face.
-    this.tilted.add(new Sculpt()
-      .box(2.75, 0.62, 4.3, 0xff7a2f, { p: [0, -0.33, 0] }, 0.26)
-      .box(2.55, 0.62, 4.1, 0x3a3352, { p: [0, -0.29, 0] }, 0.2)
-      .box(0.5, 0.3, 1.5, 0x3a3352, { p: [0, -0.8, -1.2], r: [-0.7, 0, 0] })
-      .cyl(0.17, 0.17, 0.16, 0xe8352b, { p: [0.42, 0.06, 1.77] }).cyl(0.17, 0.17, 0.16, 0x17131f, { p: [0, 0.06, 1.77] })
-      .mesh());
+    const body = new Sculpt()
+      .box(2.78, 0.6, 4.34, PAINT.ochre, { p: [0, -0.34, 0] }, 0.13)
+      .box(2.52, 0.62, 4.08, PAINT.charcoal, { p: [0, -0.3, 0] }, 0.08)
+      .box(2.2, 0.05, 1.02, PAINT.black, { p: [0, 0.03, -FACE_H / 2 + 0.6] }, 0.02) // display bezel
+      .box(0.5, 0.12, 2.6, PAINT.charcoal, { p: [0, -0.86, -1.1], r: [-0.62, 0, 0] });
+    for (const x of [-1.33, 1.33]) for (let i = 0; i < 6; i++) body.box(0.1, 0.44, 0.1, PAINT.ochre, { p: [x, -0.32, -0.4 + i * 0.22] }, 0.03); // grip ribs
+    for (const x of [-1.13, 1.13]) for (const z of [-1.92, 1.92]) body.screw(x, 0.02, z, [0, 0, 0], 0.07, PAINT.darkSteel);
+    for (const c of ['red', 'black'] as const) {
+      const j = this.jacks[c], x = j.x - FACE_W / 2, z = j.z - FACE_H / 2, plug = { colour: SIGNAL.probe[c], surface: 'rubber' as const };
+      body.ring(0.19, 0.035, plug, { p: [x, 0.045, z], r: [Math.PI / 2, 0, 0] })
+        .lathe([[0.15, 0], [0.15, 0.16], [0.11, 0.2], [0.09, 0.42], [0.06, 0.44]], plug, { p: [x, 0.03, z], r: [0.55, 0, 0] }, 12);
+      for (let i = 0; i < 3; i++) body.ring(0.1 - i * 0.008, 0.016, plug, { p: [x, 0.23 + i * 0.055, z + 0.13 + i * 0.034], r: [Math.PI / 2 + 0.55, 0, 0] }, 10); // strain relief
+    }
+    this.tilted.add(body.mesh());
     const px = (v: number) => v * PX;
     this.face = card(FACE_W, FACE_H, paint(px(FACE_W), px(FACE_H), (g) => {
-      g.fillStyle = '#3a3352'; g.fillRect(0, 0, px(FACE_W), px(FACE_H));
-      g.fillStyle = '#4b4369'; g.beginPath(); g.arc(px(DIAL.x), px(DIAL.y), px(0.72), 0, 7); g.fill();
-      g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff6df';
+      g.fillStyle = PRINT.panel; g.fillRect(0, 0, px(FACE_W), px(FACE_H));
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      const spot = (angle: number, r: number) => [px(DIAL.x + Math.sin(angle) * r), px(DIAL.y - Math.cos(angle) * r)] as const;
+      g.strokeStyle = '#77736a'; g.lineWidth = 1.6;
+      for (const s of STOPS) { g.beginPath(); g.moveTo(...spot(s.angle, 0.63)); g.lineTo(...spot(s.angle, 0.74)); g.stroke(); }
+      g.strokeStyle = SIGNAL_CSS; g.lineWidth = 3; g.beginPath(); g.arc(px(DIAL.x), px(DIAL.y), px(0.7), 0.42, 0.72); g.stroke();
       for (const s of STOPS) {
-        g.font = `800 ${s.mode === 'off' ? 25 : 31}px ${FONT}`;
-        g.fillText(s.label, px(DIAL.x + Math.sin(s.angle) * DIAL.labels), px(DIAL.y - Math.cos(s.angle) * DIAL.labels) + 2);
+        const [x, y] = spot(s.angle, DIAL.labels);
+        g.fillStyle = s.mode === 'ma' ? '#e07a5c' : s.mode === 'off' ? '#a8a294' : '#e2dac4';
+        g.font = `600 ${s.mode === 'off' ? 25 : 33}px ${FONT}`; g.fillText(s.label, x, y + 2);
       }
-      g.font = `700 19px ${FONT}`; g.fillText('COM', px(0.86), px(3.72)); g.fillText('V Ω mA', px(2.02), px(3.72));
+      g.fillStyle = '#a8a294'; g.font = `500 17px ${FONT}`; g.fillText('COM', px(0.84), px(3.72)); g.fillText('V Ω mA', px(1.98), px(3.68)); g.fillText('500 mA fuse', px(1.98), px(3.82) - 1);
+      g.fillStyle = PRINT.sticky; g.save(); g.translate(px(0.34), px(3.62)); g.rotate(0.05); g.fillRect(-38, -19, 78, 40); g.fillStyle = PRINT.ink; g.font = `400 25px ${HAND_FONT}`; g.fillText('no. 7', 0, 2); g.restore();
+      age(g, 1.2);
     }).texture);
     this.face.rotation.x = -Math.PI / 2; this.face.position.y = 0.03;
     this.face.userData.meterFace = true;
     this.tilted.add(this.face);
-    const screen = card(2.1, 0.92, this.lcd.texture);
-    screen.rotation.x = -Math.PI / 2; screen.position.set(0, 0.045, -FACE_H / 2 + 0.6);
+    const screen = card(1.98, 0.87, this.lcd.texture, { unlit: true });
+    screen.rotation.x = -Math.PI / 2; screen.position.set(0, 0.06, -FACE_H / 2 + 0.6);
     this.tilted.add(screen);
-    this.knob.add(new Sculpt().cyl(0.5, 0.56, 0.26, 0xffc928, { p: [0, 0.13, 0] }, 20).box(0.17, 0.12, 0.78, 0x2a1f3d, { p: [0, 0.3, -0.06] }, 0.04).mesh());
+    const knob = new Sculpt()
+      .lathe([[0, 0.2], [0.44, 0.2], [0.5, 0.15], [0.53, 0]], PAINT.black, {}, 28)
+      .box(0.2, 0.17, 0.94, PAINT.black, { p: [0, 0.25, 0] }, 0.05).box(0.045, 0.02, 0.36, PAINT.ivory, { p: [0, 0.336, -0.27] }, 0.006);
+    for (let i = 0; i < 20; i++) { const a = (i / 20) * Math.PI * 2; knob.box(0.05, 0.13, 0.05, PAINT.black, { p: [Math.sin(a) * 0.51, 0.07, Math.cos(a) * 0.51], r: [0, a, 0] }, 0.012); }
+    this.knob.add(knob.mesh());
     this.knob.position.set(DIAL.x - FACE_W / 2, 0.05, DIAL.y - FACE_H / 2);
     this.knob.traverse((o) => { o.userData.meterFace = true; });
     this.tilted.add(this.knob);
@@ -83,13 +103,14 @@ export class MeterView {
     this.group.updateMatrixWorld(true);
 
     const probe = (colour: 'red' | 'black') => {
-      const hex = colour === 'red' ? 0xe8352b : 0x4a4458;
+      const hex = SIGNAL.probe[colour], grip = { colour: hex, surface: 'rubber' as const };
       const model = new THREE.Group();
-      model.add(new Sculpt()
-        .cyl(0.03, 0.055, 0.42, 0xd7dde8, { p: [0, 0.2, 0] }, 8)
-        .cyl(0.17, 0.1, 0.3, hex, { p: [0, 0.5, 0] }).cyl(0.14, 0.16, 1.25, hex, { p: [0, 1.25, 0] })
-        .ring(0.17, 0.05, hex, { p: [0, 0.7, 0], r: [Math.PI / 2, 0, 0] })
-        .mesh());
+      const s = new Sculpt()
+        .lathe([[0, 0], [0.018, 0.03], [0.036, 0.12], [0.036, 0.42]], PAINT.steel, {}, 10)
+        .lathe([[0.04, 0.36], [0.075, 0.4], [0.1, 0.56], [0.19, 0.6], [0.2, 0.65], [0.13, 0.69], [0.125, 0.8], [0.145, 1.1], [0.14, 1.55], [0.1, 1.68], [0.065, 1.9], [0, 1.92]], grip, {}, 16);
+      for (let i = 0; i < 7; i++) s.ring(0.138, 0.013, grip, { p: [0, 0.86 + i * 0.075, 0], r: [Math.PI / 2, 0, 0] }, 14);
+      for (let i = 0; i < 4; i++) s.ring(0.088 - i * 0.006, 0.012, grip, { p: [0, 1.7 + i * 0.05, 0], r: [Math.PI / 2, 0, 0] }, 10);
+      model.add(s.mesh());
       model.traverse((o) => { o.userData.probe = colour; });
       const tail = new THREE.Object3D();
       tail.position.y = 1.9;
@@ -97,7 +118,7 @@ export class MeterView {
       model.position.copy(this.parkSpot(colour));
       scene.add(model);
       model.updateMatrixWorld(true);
-      const rope = new Rope(this.jackWorld(colour), tail.getWorldPosition(new THREE.Vector3()), 0.055, hex, 1.0, colour === 'red' ? 0.6 : 0.3);
+      const rope = new Rope(this.jackWorld(colour), tail.getWorldPosition(new THREE.Vector3()), 0.045, hex, 1.0, colour === 'red' ? 0.6 : 0.3);
       scene.add(rope.mesh);
       return { model, rope, tail, hot: false, bite: 0 };
     };
@@ -135,10 +156,10 @@ export class MeterView {
     if (key === this.shown) return;
     this.shown = key;
     const { g, texture } = this.lcd;
-    g.fillStyle = mode === 'off' ? '#8c9a86' : '#c6dba6'; g.fillRect(0, 0, 320, 140);
-    g.strokeStyle = '#17131f'; g.lineWidth = 8; g.strokeRect(4, 4, 312, 132);
+    g.fillStyle = mode === 'off' ? PRINT.lcdOff : PRINT.lcd; g.fillRect(0, 0, 320, 140);
+    const inner = g.createLinearGradient(0, 0, 0, 40); inner.addColorStop(0, 'rgba(10,14,10,0.5)'); inner.addColorStop(1, 'rgba(10,14,10,0)'); g.fillStyle = inner; g.fillRect(0, 0, 320, 40);
     if (mode !== 'off') {
-      g.fillStyle = '#1d2618';
+      g.fillStyle = PRINT.lcdInk;
       const h = 72, w = 38, y = 46;
       let x = 246;
       for (let i = r.text.length - 1; i >= 0; i--) {
@@ -146,10 +167,10 @@ export class MeterView {
         x -= w + 11;
         drawDigit(g, r.text[i], x, y, w, h);
       }
-      g.font = `800 32px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(r.unit, 252, 116);
-      g.font = `800 22px ${FONT}`;
+      g.font = `600 34px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(r.unit, 252, 116);
+      g.font = `600 23px ${FONT}`;
       g.fillText({ dcv: 'DC', acv: 'AC', ohm: 'Ω', cont: r.beep ? '•)))' : '•)', ma: 'DC', off: '' }[mode], 18, 34);
-      if (r.live) { g.fillRect(86, 12, 216, 28); g.fillStyle = '#c6dba6'; g.fillText('⚠ CIRCUIT LIVE', 96, 34); }
+      if (r.live) { g.fillRect(86, 12, 216, 28); g.fillStyle = PRINT.lcd; g.fillText('⚠ CIRCUIT LIVE', 96, 34); }
     }
     texture.needsUpdate = true;
   }

@@ -3,7 +3,8 @@ import type { JobData } from '../content/jobs';
 import { Effects } from '../render/fx';
 import { Hand } from '../render/hands';
 import { MODE_NAMES, MeterView } from '../render/meterView';
-import { FOOTPRINT, GRIP_HEIGHT, PartView, targetRing } from '../render/partViews';
+import { BULK, FOOTPRINT, GRIP_HEIGHT, PartView, targetRing } from '../render/partViews';
+import { blocks } from '../render/ropes';
 import { Professor } from '../render/professor';
 import { MAT, Room } from '../render/room';
 import { DESK, ease } from '../render/sculpt';
@@ -77,7 +78,7 @@ export class Game {
 
   constructor(canvas: HTMLCanvasElement, private job: JobData, settings: Settings) {
     this.stage = new Stage(canvas);
-    this.room = new Room(job.shelf, job.title);
+    this.room = new Room(job.shelf, job.title, this.stage.shadow.target.texture);
     const { scene } = this.stage;
     scene.add(this.room.group, this.professor.group, this.right.group, this.left.group, this.rings);
     this.rings.count = 0; this.rings.renderOrder = 5; this.rings.frustumCulled = false; this.rings.raycast = () => {};
@@ -103,6 +104,7 @@ export class Game {
       this.after(0.7, () => this.say(this.job.lines.intro[0]));
     });
     this.setUpBench();
+    this.stage.warmUp();
     this.listen(canvas);
   }
 
@@ -631,7 +633,8 @@ export class Game {
     // The room dims a little around a lit LED, so its glow has something to push against.
     if (!this.flipping) this.stage.dim(1 - 0.42 * Math.min(brightest?.brightness ?? 0, 1));
     const light = this.stage.ledLight;
-    light.intensity = ease(light.intensity, brightest ? brightest.brightness * 14 : 0, 25, dt);
+    light.intensity = ease(light.intensity, brightest ? brightest.brightness * 9 : 0, 25, dt);
+    light.visible = light.intensity > 0.02; // an unlit light still costs time
     if (brightest) { light.color.set(brightest.glow); light.position.copy(brightest.group.position).setY(1.9); }
   }
 
@@ -642,6 +645,11 @@ export class Game {
   }
 
   private updateLeads(dt: number) {
+    blocks.length = 0;
+    for (const view of this.views.values()) {
+      const bulk = BULK[view.spec.kind], g = view.group;
+      if (bulk) blocks.push({ x: g.position.x, z: g.position.z, turn: g.rotation.y, hx: bulk[0], hz: bulk[1], h: bulk[2] + g.position.y });
+    }
     // Leads sharing a terminal fan out so each clip stays visible.
     const crowd = new Map<string, string[]>();
     for (const w of this.bench.wires) for (const t of [w.a, w.b]) crowd.set(t, [...(crowd.get(t) ?? []), w.id]);
@@ -709,9 +717,10 @@ export class Game {
       right.pose = 'point';
       right.target.add(new THREE.Vector3(0.1, this.hover.kind === 'none' ? 0.05 : 0.22, 0.16));
     }
-    if (this.wiring) {
+    const held = this.wiring && this.terminalAt(this.wiring.from);
+    if (held && held.x < -0.6) { // further right, the left arm would lie across the work
       left.pose = 'pinch';
-      this.terminalAt(this.wiring.from, left.target).add(new THREE.Vector3(-0.16, 0.34, 0.26));
+      left.target.copy(held).add(new THREE.Vector3(-0.16, 0.34, 0.26));
     } else {
       left.pose = 'rest';
       left.target.set(-4.4 + this.onBench.x * 0.12, 0.55, 4.9 + this.onBench.z * 0.06);

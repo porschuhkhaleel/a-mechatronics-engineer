@@ -36,4 +36,6 @@ places where the simulation is simpler than real life. It grows with each milest
 - AC volts always reads zero, because nothing on the bench is AC yet.
 
 ## Presentation
-- Parts are drawn far larger than life, and leads pass through parts instead of draping over them.
+- Parts are drawn far larger than life. Leads drape over the battery and the switch, but pass
+  through small parts and each other.
+- A lit LED throws light on its surroundings, but only the desk lamp casts shadows.

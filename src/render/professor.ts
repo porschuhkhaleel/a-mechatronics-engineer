@@ -1,70 +1,143 @@
 import * as THREE from 'three';
+import { Clay } from './clay';
+import { PAINT } from './look';
 import { Sculpt, ease } from './sculpt';
 
 export type Mood = 'idle' | 'tense' | 'cheer' | 'duck';
+type V3 = [number, number, number];
 
-/** Professor Wattnot, peering over the back of the desk. */
+const EYES: V3[] = [[-0.27, 0.93, 0.6], [0.29, 0.99, 0.585]];
+
+/** Professor Wattnot: overworked, underpaid, still curious. Watches from behind the bench. */
 export class Professor {
   readonly group = new THREE.Group();
   private head = new THREE.Group();
-  private moustache: THREE.Mesh;
-  private brows: THREE.Mesh;
+  private brows: THREE.Mesh[] = [];
+  private lids: THREE.Mesh[] = [];
   private pupils: THREE.Mesh[] = [];
-  private lids: THREE.Mesh;
+  private moustache: THREE.Mesh;
+  private mouthHole: THREE.Mesh;
   private mood: Mood = 'idle';
   private moodTime = 0;
   private talk = 0;
   private lift = 0;
   private blink = 3;
+  private openness = 0.5;
 
   constructor() {
-    const skin = 0xb9764a, hair = 0xf3eee6, coat = 0xf0f3fa;
-    this.group.add(new Sculpt()
-      .pill(1.45, 1.6, coat, { p: [0, -1.6, 0], s: [1.15, 1, 0.8] })
-      .box(0.5, 0.42, 0.2, 0x37c26a, { p: [-0.3, 0.02, 1.12], r: [0, 0, 0.35] }, 0.1)
-      .box(0.5, 0.42, 0.2, 0x37c26a, { p: [0.3, 0.02, 1.12], r: [0, 0, -0.35] }, 0.1)
-      .ball(0.15, 0x238a48, { p: [0, 0.02, 1.2] })
-      .cyl(0.06, 0.06, 0.8, 0xe8352b, { p: [0.95, -0.55, 1.08], r: [0, 0, 0.15] }, 6)
-      .mesh({ shadow: false }));
-    this.head.position.y = 0.55;
+    this.group.add(this.buildBody());
+    this.head.position.set(0.04, 0.5, 0.08);
+    this.head.scale.setScalar(1.06);
     this.group.add(this.head);
-    this.head.add(new Sculpt()
-      .ball(1.08, skin, { p: [0, 0.85, 0], s: [0.95, 1.22, 0.92] })
-      .ball(0.3, skin, { p: [-1.02, 0.7, 0], s: [0.6, 1, 0.8] })
-      .ball(0.3, skin, { p: [1.02, 0.7, 0], s: [0.6, 1, 0.8] })
-      .ball(0.42, hair, { p: [-1.0, 1.15, -0.2], s: [0.8, 1, 1] }).ball(0.3, hair, { p: [-1.28, 0.95, -0.25] }).ball(0.28, hair, { p: [-1.12, 1.52, -0.25] })
-      .ball(0.46, hair, { p: [1.02, 1.12, -0.2], s: [0.8, 1, 1] }).ball(0.34, hair, { p: [1.32, 1.3, -0.25] }).ball(0.26, hair, { p: [1.2, 0.8, -0.25] })
-      .cyl(0.05, 0.03, 0.62, hair, { p: [0.05, 2.3, 0], r: [0, 0, -0.5] }, 6)
-      .ball(0.36, 0xffffff, { p: [-0.4, 0.95, 0.78] }).ball(0.41, 0xffffff, { p: [0.42, 0.98, 0.76] })
-      .ring(0.42, 0.06, 0x2a1f3d, { p: [-0.42, 0.95, 0.98], r: [0, -0.12, 0] }).ring(0.47, 0.06, 0x2a1f3d, { p: [0.45, 0.98, 0.97], r: [0, 0.12, 0] })
-      .ball(0.3, 0xd98a5c, { p: [0.02, 0.62, 1.05], s: [1, 0.9, 1] })
-      .mesh({ shadow: false }));
-    this.moustache = new Sculpt()
-      .ball(0.34, hair, { p: [-0.32, 0, 0], r: [0, 0, 0.35], s: [1.5, 0.75, 0.7] })
-      .ball(0.34, hair, { p: [0.34, 0, 0], r: [0, 0, -0.35], s: [1.5, 0.75, 0.7] })
-      .mesh({ shadow: false });
-    this.moustache.position.set(0, 0.3, 0.98);
-    this.brows = new Sculpt()
-      .ball(0.2, hair, { p: [-0.42, 0, 0], r: [0, 0, 0.15], s: [2, 0.7, 0.8] })
-      .ball(0.2, hair, { p: [0.46, 0.05, 0], r: [0, 0, -0.2], s: [2, 0.7, 0.8] })
-      .mesh({ shadow: false });
-    this.brows.position.set(0, 1.5, 0.95);
-    this.lids = new Sculpt().ball(0.375, skin, { p: [-0.4, 0.95, 0.785] }).ball(0.425, skin, { p: [0.42, 0.98, 0.765] }).mesh({ shadow: false, outline: false });
-    this.lids.visible = false;
-    this.head.add(this.moustache, this.brows, this.lids);
-    for (const x of [-0.4, 0.42]) {
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshBasicMaterial({ color: 0x2a1f3d }));
-      pupil.userData.home = new THREE.Vector3(x, 0.96, x < 0 ? 1.1 : 1.14);
-      this.head.add(pupil);
+    this.head.add(this.buildHead(), this.buildHair());
+
+    const quiet = { shadow: false, rim: false };
+    EYES.forEach(([x, y, z], i) => {
+      const r = i ? 0.135 : 0.125;
+      this.head.add(new Sculpt().ball(r, { colour: 0xcfc6b2, surface: 'plastic' }, { p: [x, y, z] }).mesh(quiet));
+      const pupil = new Sculpt().ball(0.062, { colour: 0x4b3a26, surface: 'plastic' }, { s: [1, 1, 0.4] }).ball(0.036, PAINT.black, { p: [0, 0, 0.016], s: [1, 1, 0.4] }).mesh(quiet);
+      pupil.userData.home = new THREE.Vector3(x, y, z + r - 0.012);
       this.pupils.push(pupil);
+      const lid = new Sculpt().add(new THREE.SphereGeometry(r + 0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), PAINT.profShade).mesh(quiet);
+      lid.position.set(x, y, z);
+      this.lids.push(lid);
+      const side = i ? 1 : -1, brow = new Clay();
+      for (let k = 0; k < 6; k++) { const bx = side * (-0.17 + k * 0.066); brow.limb([bx, -0.02 + Math.sin(k * 0.55) * 0.035, 0], [bx + side * 0.1, 0.045 + (k % 2) * 0.045, 0.05], 0.044, 0.014, k % 2 ? PAINT.hairLight : PAINT.hair, { blend: 0.03 }); }
+      const mesh = brow.mesh(0.034, quiet);
+      mesh.position.set(x + side * 0.02, 0, 0.72);
+      this.brows.push(mesh);
+      this.head.add(pupil, lid, mesh);
+    });
+
+    // thin wire glasses, sat on once and bent back by hand
+    this.head.add(new Sculpt()
+      .ring(0.2, 0.014, PAINT.brass, { p: [-0.29, 0.86, 0.8], r: [-0.12, -0.12, 0.05], s: [1.08, 0.86, 1] }, 28).ring(0.2, 0.014, PAINT.brass, { p: [0.31, 0.89, 0.785], r: [-0.12, 0.14, 0.05], s: [1.08, 0.86, 1] }, 28)
+      .rod([[-0.08, 0.89, 0.82], [0.01, 0.93, 0.86], [0.1, 0.91, 0.82]], 0.014, PAINT.brass)
+      .rod([[-0.5, 0.9, 0.77], [-0.72, 0.92, 0.35], [-0.8, 0.88, -0.02]], 0.013, PAINT.brass).rod([[0.52, 0.93, 0.75], [0.74, 0.96, 0.35], [0.8, 0.92, -0.02]], 0.013, PAINT.brass)
+      .box(0.07, 0.05, 0.05, PAINT.ivory, { p: [0.53, 0.93, 0.74] }, 0.01) // tape on the hinge
+      .mesh(quiet));
+
+    this.mouthHole = new Sculpt().ball(0.12, { colour: 0x2a1512, surface: 'matte' }, { s: [1.25, 0.6, 0.5] }).mesh(quiet);
+    this.mouthHole.position.set(0.09, 0.27, 0.625);
+    const tache = new Clay();
+    for (let k = 0; k < 7; k++) for (const s of [-1, 1]) {
+      const x = s * (0.025 + k * 0.045);
+      tache.limb([x, 0.02 - k * 0.006, 0.02 - k * 0.016], [x + s * (0.05 + k * 0.012), -0.12 - k * 0.013 + (k % 2) * 0.03, 0.02 - k * 0.025], 0.05, 0.016, (k + (s > 0 ? 1 : 0)) % 3 ? PAINT.hair : PAINT.hairLight, { blend: 0.03 });
     }
+    this.moustache = tache.mesh(0.042, quiet);
+    this.moustache.position.set(0.06, 0.46, 0.76);
+    this.head.add(this.mouthHole, this.moustache);
+
     this.group.position.set(-5.9, 1.7, -7.0);
     this.group.rotation.y = 0.28;
     this.group.traverse((o) => { o.userData.professor = true; });
   }
 
+  private buildHead() {
+    const { profSkin: skin, profShade: shade, profLip: lip } = PAINT, c = new Clay();
+    c.ball([0, 1.22, -0.08], [0.76, 0.78, 0.78], skin)
+      .ball([0.02, 0.72, 0.1], [0.6, 0.72, 0.58], skin, { blend: 0.18 })
+      .ball([0.09, 0.12, 0.22], [0.36, 0.3, 0.38], skin, { blend: 0.2 }) // long jaw, off to one side
+      .ball([0.12, 0.04, 0.52], [0.17, 0.14, 0.13], skin, { blend: 0.1 })
+      .ball([-0.43, 0.7, 0.4], [0.2, 0.13, 0.2], skin, { blend: 0.12 }).ball([0.47, 0.77, 0.38], [0.2, 0.13, 0.2], skin, { blend: 0.12 })
+      .limb([-0.45, 1.09, 0.55], [0.47, 1.16, 0.53], 0.12, 0.12, skin, { blend: 0.12 })
+      .ball([-0.63, 0.4, 0.42], [0.2, 0.26, 0.22], shade, { cut: true, blend: 0.16 }).ball([0.69, 0.44, 0.4], [0.2, 0.26, 0.22], shade, { cut: true, blend: 0.16 })
+      .ball([-0.27, 0.93, 0.78], [0.19, 0.13, 0.18], shade, { cut: true, blend: 0.08 }).ball([0.29, 0.99, 0.76], [0.2, 0.14, 0.18], shade, { cut: true, blend: 0.08 })
+      .ball([-0.28, 0.76, 0.6], [0.17, 0.055, 0.1], shade, { rot: [0, 0, 0.1], blend: 0.035 }).ball([0.3, 0.8, 0.59], [0.18, 0.06, 0.1], shade, { rot: [0, 0, -0.1], blend: 0.035 }) // bags
+      .limb([0, 1.02, 0.66], [0.05, 0.64, 0.82], 0.07, 0.085, skin, { blend: 0.06 }).ball([0.055, 0.6, 0.83], [0.105, 0.085, 0.09], skin, { blend: 0.04 })
+      .ball([-0.03, 0.58, 0.77], [0.05, 0.045, 0.06], skin, { blend: 0.03 }).ball([0.14, 0.58, 0.765], [0.05, 0.045, 0.06], skin, { blend: 0.03 })
+      .limb([-0.08, 0.25, 0.62], [0.26, 0.3, 0.6], 0.045, 0.034, lip, { blend: 0.04 })
+      .ball([-0.79, 0.8, -0.04], [0.09, 0.23, 0.15], skin, { rot: [0, -0.35, 0.1], blend: 0.05 }).ball([0.8, 0.86, -0.04], [0.09, 0.24, 0.15], skin, { rot: [0, 0.35, -0.16], blend: 0.05 })
+      .ball([-0.86, 0.82, 0.02], [0.04, 0.13, 0.08], shade, { cut: true, blend: 0.04 }).ball([0.87, 0.88, 0.02], [0.04, 0.14, 0.08], shade, { cut: true, blend: 0.04 })
+      .limb([0, 0.15, -0.1], [-0.04, -0.75, -0.12], 0.33, 0.36, skin, { blend: 0.12 });
+    const stubble = new THREE.Color(0x5f554c), red = new THREE.Color(0xa05a48);
+    return c.mesh(0.07, { shadow: false }, (p, colour) => {
+      const soft = THREE.MathUtils.smoothstep;
+      colour.lerp(stubble, 0.5 * (1 - soft(p.y, 0.25, 0.62)) * soft(p.y, -0.25, 0) * soft(p.z, -0.2, 0.2));
+      colour.lerp(red, 0.4 * Math.max(0, 1 - Math.hypot(p.x - 0.05, p.y - 0.62, p.z - 0.86) / 0.24));
+      // three tired forehead lines
+      if (p.z > 0.3) for (const y of [1.36, 1.47, 1.58]) colour.multiplyScalar(1 - 0.2 * Math.max(0, 1 - Math.abs(p.y - y - Math.sin(p.x * 5) * 0.025) / 0.03) * Math.max(0, 1 - Math.abs(p.x) / 0.45));
+    });
+  }
+
+  private buildHair() {
+    const c = new Clay();
+    c.ball([0, 1.36, -0.26], [0.8, 0.72, 0.72], PAINT.hair).ball([-0.66, 1.0, -0.22], [0.2, 0.42, 0.36], PAINT.hair, { blend: 0.1 }).ball([0.68, 1.05, -0.22], [0.2, 0.42, 0.36], PAINT.hair, { blend: 0.1 });
+    // clumps swept across by a hand that has other things to do
+    const clumps: [V3, V3, number][] = [
+      [[-0.45, 1.78, 0.36], [0.1, 2.02, 0.5], 0.17], [[-0.1, 1.92, 0.34], [0.52, 2.06, 0.38], 0.19], [[0.3, 1.88, 0.2], [0.88, 1.84, 0.26], 0.17], [[-0.4, 1.92, 0.05], [0.2, 2.22, 0.1], 0.19],
+      [[0.1, 1.98, -0.05], [0.7, 2.14, -0.08], 0.19], [[-0.55, 1.7, -0.05], [-0.82, 1.98, -0.1], 0.17], [[0.5, 1.75, -0.1], [1.0, 1.68, -0.12], 0.17], [[-0.66, 1.4, 0.05], [-1.0, 1.5, -0.02], 0.17],
+      [[-0.7, 1.15, 0.02], [-1.02, 1.08, 0.02], 0.15], [[0.72, 1.35, 0.02], [1.04, 1.32, 0], 0.17], [[0.74, 1.1, 0], [1.02, 0.96, 0.02], 0.14], [[-0.2, 1.9, -0.3], [-0.42, 2.26, -0.34], 0.16],
+      [[-0.4, 1.78, 0.36], [-0.62, 1.42, 0.52], 0.1], [[-0.05, 1.86, 0.42], [-0.24, 1.58, 0.66], 0.08], [[-0.72, 0.85, 0.04], [-0.7, 0.5, 0.14], 0.085], [[0.74, 0.9, 0.04], [0.73, 0.54, 0.14], 0.085],
+    ];
+    clumps.forEach(([a, b, r], i) => c.limb(a, b, r, r * 0.3, i % 3 === 1 ? PAINT.hairLight : PAINT.hair, { blend: 0.05 }));
+    return c.mesh(0.085, { shadow: false });
+  }
+
+  private buildBody() {
+    const { coat, coatShade } = PAINT, c = new Clay();
+    c.ball([0, -1.75, -0.05], [1.12, 1.6, 0.66], coat)
+      .limb([-0.35, -0.42, -0.1], [-1.2, -0.86, -0.12], 0.32, 0.36, coat, { blend: 0.2 }).limb([0.35, -0.42, -0.1], [1.22, -0.78, -0.12], 0.32, 0.36, coat, { blend: 0.2 })
+      .limb([-1.24, -0.86, -0.1], [-1.42, -2.3, 0.1], 0.36, 0.3, coat, { blend: 0.08 }).limb([1.26, -0.78, -0.1], [1.42, -2.25, 0.1], 0.36, 0.3, coat, { blend: 0.08 });
+    for (const [x, y, s] of [[-1.3, -1.35, -1], [1.34, -1.3, 1], [-1.36, -1.72, -1], [1.38, -1.75, 1]]) c.ball([x, y, 0.02], [0.37, 0.08, 0.34], coatShade, { rot: [0.2, 0, s * 0.5], blend: 0.07 }); // creases
+    const body = new THREE.Group();
+    body.add(c.mesh(0.14, { shadow: false }), new Sculpt()
+      // shirt front, collar and a tie loosened some time last week
+      .box(0.72, 1.5, 0.12, PAINT.collar, { p: [0, -1.0, 0.56], r: [-0.12, 0, 0] })
+      .box(0.42, 0.17, 0.09, PAINT.collar, { p: [-0.24, -0.3, 0.42], r: [0.3, 0.35, -0.62] }, 0.03).box(0.42, 0.17, 0.09, PAINT.collar, { p: [0.25, -0.28, 0.42], r: [0.3, -0.35, 0.5] }, 0.03)
+      .box(0.2, 0.17, 0.12, PAINT.tie, { p: [0.05, -0.55, 0.62], r: [0, 0, 0.2] }, 0.04).box(0.25, 1.15, 0.05, PAINT.tie, { p: [0.09, -1.17, 0.68], r: [-0.1, 0, 0.05] }, 0.02)
+      // lapels
+      .box(0.36, 1.35, 0.1, coat, { p: [-0.43, -0.98, 0.6], r: [-0.12, -0.25, 0.2] }, 0.04).box(0.36, 1.35, 0.1, coat, { p: [0.47, -0.96, 0.59], r: [-0.12, 0.25, -0.22] }, 0.04)
+      // breast pocket with a leaky pen, a screwdriver and a repair
+      .box(0.44, 0.42, 0.05, coatShade, { p: [0.79, -1.28, 0.5], r: [-0.1, 0.55, 0] }, 0.02)
+      .box(0.1, 0.11, 0.02, { colour: 0x26305a, surface: 'cloth' }, { p: [0.72, -1.36, 0.555], r: [-0.1, 0.55, 0] }, 0.01)
+      .cyl(0.03, 0.03, 0.42, PAINT.navy, { p: [0.7, -1.02, 0.57], r: [-0.1, 0, 0.06] }, 8).cyl(0.045, 0.045, 0.24, PAINT.oxblood, { p: [0.83, -0.98, 0.5], r: [-0.1, 0, -0.08] }, 8)
+      .mesh({ shadow: false }));
+    return body;
+  }
+
   /** Point in the world where a speech bubble should attach. */
-  mouth(out: THREE.Vector3) { return this.head.localToWorld(out.set(1.15, 0.9, 0.6)); }
+  mouth(out: THREE.Vector3) { return this.head.localToWorld(out.set(0.95, 0.7, 0.6)); }
 
   react(mood: Mood, seconds = 1.6) { this.mood = mood; this.moodTime = seconds; }
   speak(seconds: number) { this.talk = seconds; }
@@ -73,31 +146,40 @@ export class Professor {
     this.moodTime -= dt;
     if (this.moodTime <= 0) this.mood = 'idle';
     this.talk = Math.max(0, this.talk - dt);
-    const move = calm ? 0 : 1;
-    const want = this.mood === 'duck' ? -2.3 : this.mood === 'cheer' ? Math.abs(Math.sin(time * 9)) * 0.55 * move : this.mood === 'tense' ? 0.12 : 0;
-    this.lift = ease(this.lift, want, this.mood === 'duck' ? 16 : 12, dt);
-    this.group.position.y = 1.7 + this.lift + Math.sin(time * 1.6) * 0.04 * move;
-    this.group.rotation.z = this.mood === 'cheer' ? Math.sin(time * 9) * 0.07 * move : 0;
+    const move = calm ? 0 : 1, { mood } = this;
+    const want = mood === 'duck' ? -2.6 : mood === 'cheer' ? Math.abs(Math.sin(time * 7)) * 0.32 * move : mood === 'tense' ? 0.12 : 0;
+    this.lift = ease(this.lift, want, mood === 'duck' ? 16 : 12, dt);
+    this.group.position.y = 1.7 + this.lift + Math.sin(time * 1.3) * 0.025 * move;
+    this.group.rotation.z = mood === 'cheer' ? Math.sin(time * 7) * 0.04 * move : 0;
 
     const dx = look.x - this.group.position.x, dz = look.z - this.group.position.z;
     const yaw = Math.max(-0.5, Math.min(0.75, Math.atan2(dx, dz) - this.group.rotation.y));
     this.head.rotation.y = ease(this.head.rotation.y, yaw * 0.6, 5, dt);
-    this.head.rotation.x = ease(this.head.rotation.x, this.mood === 'cheer' ? -0.1 : this.mood === 'tense' ? 0.3 : 0.2, 6, dt);
-    this.head.rotation.z = this.mood === 'tense' ? 0.08 : 0;
+    this.head.rotation.x = ease(this.head.rotation.x, mood === 'cheer' ? -0.08 : mood === 'tense' ? 0.26 : 0.16, 6, dt);
+    this.head.rotation.z = ease(this.head.rotation.z, mood === 'tense' ? 0.02 : 0.07, 6, dt);
 
-    this.moustache.rotation.z = this.talk > 0 ? Math.sin(time * 26) * 0.1 : 0;
-    this.moustache.position.y = 0.3 + (this.talk > 0 ? Math.sin(time * 19) * 0.045 : 0);
-    this.brows.position.y = ease(this.brows.position.y, this.mood === 'idle' ? 1.5 : 1.72, 14, dt);
+    const speaking = this.talk > 0 ? 0.5 + 0.5 * Math.sin(time * 21) * Math.sin(time * 13 + 1) : 0;
+    this.mouthHole.scale.set(1, ease(this.mouthHole.scale.y, mood === 'cheer' ? 1.1 : Math.max(0.05, speaking), 26, dt), 1);
+    this.moustache.position.y = 0.46 + speaking * 0.028 + (mood === 'cheer' ? 0.03 : 0);
+    this.moustache.rotation.z = 0.05 + (speaking - 0.4) * 0.05;
+    // One eyebrow permanently unconvinced.
+    const raise = mood === 'idle' ? 0 : mood === 'tense' ? 0.09 : 0.13;
+    this.brows.forEach((b, i) => {
+      b.position.y = ease(b.position.y, (i ? 1.27 : 1.1) + raise + (this.talk > 0 && i ? 0.04 : 0), 14, dt);
+      b.rotation.z = ease(b.rotation.z, (i ? 0.2 : -0.14) * (mood === 'cheer' ? 0.2 : 1), 14, dt);
+    });
+
     this.blink -= dt;
-    if (this.blink < 0) this.blink = 2 + Math.random() * 3.5;
-    this.lids.visible = this.blink < 0.11 || this.mood === 'duck';
-    const wide = this.mood === 'tense' ? 0.7 : 1;
+    if (this.blink < 0) this.blink = 2.4 + Math.random() * 4;
+    const open = this.blink < 0.13 || mood === 'duck' ? 0 : mood === 'tense' ? 0.95 : mood === 'cheer' ? 0.7 : 0.52;
+    this.openness = ease(this.openness, open, 30, dt);
+    // Tilting the half dome forward pulls the lid down over the eye.
+    this.lids.forEach((l, i) => { l.rotation.x = 1.5 - this.openness * (i ? 1.75 : 1.55); });
     for (const p of this.pupils) {
       p.position.copy(p.userData.home as THREE.Vector3);
-      p.position.x += Math.max(-0.14, Math.min(0.14, yaw * 0.16));
-      p.position.y -= 0.09;
-      p.scale.setScalar(wide);
-      p.visible = !this.lids.visible;
+      p.position.x += Math.max(-0.05, Math.min(0.05, yaw * 0.07));
+      p.position.y -= 0.035;
+      p.visible = this.openness > 0.2;
     }
   }
 }

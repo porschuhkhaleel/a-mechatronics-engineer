@@ -34,3 +34,11 @@ export const build = (resistorBin, ledBin = 0, reversed = false) => {
   return { led, res, bat, sw };
 };
 export const flip = (wait = 2.4) => { move(body(part('switch'))); step(0.5); click(body(part('switch'))); step(wait); };
+step(0.1); // the page may not have drawn its first frame yet
+/** Interleaved render timing: median milliseconds per variant. Each variant is { on(), off() }. */
+export const compare = (variants, rounds = 30) => {
+  const gl = g.stage.renderer.getContext(), px = new Uint8Array(4), times = {};
+  const one = () => { const s = performance.now(); g.stage.render(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); return performance.now() - s; };
+  for (let i = 0; i < rounds; i++) for (const [name, v] of Object.entries({ base: { on() {}, off() {} }, ...variants })) { v.on(); if (i === 0) one(); one(); (times[name] ??= []).push(one()); v.off(); }
+  return Object.fromEntries(Object.entries(times).map(([k, a]) => [k, +a.sort((x, y) => x - y)[a.length >> 1].toFixed(1)]));
+};

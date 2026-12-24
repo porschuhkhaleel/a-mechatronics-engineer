@@ -1,6 +1,6 @@
 # A Mechatronics Engineer
 
-A first-person cartoon job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
+A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
 **Status:** milestone 1, the feel prototype (Student job 1).
@@ -17,6 +17,7 @@ npm run build    # type check and production build
 | `src/sim` | Circuit solver, bench, multimeter, damage, judging. No rendering code. |
 | `src/content` | Part values and jobs, as data |
 | `src/render` | Three.js scene, models, hands, wires |
+| `src/render/look.ts` | Every shared colour, surface, light level and 3D font. Start here to adjust the look |
 | `src/ui` | HTML overlays and sound |
 | `src/save` | Settings in localStorage |
 | `src/game` | Input, and everything that ties the rest together |
