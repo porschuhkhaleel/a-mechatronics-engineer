@@ -4,6 +4,9 @@ export class Sound {
   private out: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private beeper: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private purrer: GainNode | null = null;
+  /** The "Mozi purring" setting. */
+  purring = true;
   private volume = 0.7;
   private muted = false;
 
@@ -84,6 +87,34 @@ export class Sound {
     const n = Math.min(14, Math.ceil(text.length / 7));
     for (let i = 0; i < n; i++) this.tone(150 + Math.random() * 90, 0.07, { delay: i * 0.085, gain: 0.09, type: 'sawtooth', to: 130 + Math.random() * 90 });
   }
+  /** Small crunches, one per chew. */
+  crunch() { this.hiss(0.05, { freq: 1700 + Math.random() * 900, gain: 0.09, q: 1.5 }); }
+  sniff() { this.hiss(0.09, { freq: 2600, to: 3600, gain: 0.03, q: 0.8 }); }
+
+  /** Mozi's purr: soft noise chopped about 25 times a second, swelling and falling with each breath. Level 0 to 1. */
+  purr(level: number) {
+    if (!this.ctx || !this.out || !this.noise) return;
+    if (!this.purrer) {
+      if (level <= 0 || !this.purring) return;
+      const { ctx } = this, now = ctx.currentTime;
+      const src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), throb = ctx.createGain(), breath = ctx.createGain(), level0 = ctx.createGain();
+      src.buffer = this.noise; src.loop = true;
+      low.type = 'lowpass'; low.frequency.value = 420; low.Q.value = 0.8;
+      const wave = (type: OscillatorType, freq: number, depth: number, to: AudioParam) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = depth; o.connect(g).connect(to); o.start(now); return o; };
+      throb.gain.value = 0.5; breath.gain.value = 0.72; level0.gain.value = 0;
+      const pulse = wave('triangle', 25, 0.5, throb.gain);
+      wave('sine', 0.42, 0.28, breath.gain); // in and out
+      wave('sine', 0.42, 1.8, pulse.frequency); // a little faster breathing in
+      const body = ctx.createOscillator(), bodyGain = ctx.createGain();
+      body.type = 'triangle'; body.frequency.value = 75; bodyGain.gain.value = 0.35;
+      body.connect(bodyGain).connect(throb); body.start(now);
+      src.connect(low).connect(throb).connect(breath).connect(level0).connect(this.out);
+      src.start(now);
+      this.purrer = level0;
+    }
+    this.purrer.gain.setTargetAtTime(this.purring ? level * 0.6 : 0, this.ctx.currentTime, 0.12);
+  }
+
   beep(on: boolean) {
     if (!this.ctx || !this.out) return;
     if (!this.beeper) {

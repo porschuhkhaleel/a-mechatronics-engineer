@@ -13,7 +13,7 @@ export const HAND_FONT = '"Covered By Your Grace", cursive'; // anything written
 export const LIGHT = {
   /** Where the lamp's light comes from. Shadows on the desk point away from here. */
   lamp: new THREE.Vector3(3.6, 8.6, -4.6),
-  lampAim: new THREE.Vector3(-0.2, 0, 1.0),
+  lampAim: new THREE.Vector3(0.7, 0, 0.5),
   lampColour: 0xffc98a, lampLevel: 6.4,
   sky: 0x8fa3bd, floor: 0x40352c, fillLevel: 1.5,
   shadow: 0.62, // 0 = no shadows, 1 = black
@@ -54,6 +54,9 @@ export const PAINT = {
   skin: f(0xb07d5d, 'skin'), knuckle: f(0x9a6349, 'skin'), nail: f(0xcfa68c, 'plastic'),
   profSkin: f(0xd6a688, 'skin'), profShade: f(0xa2735d, 'skin'), profLip: f(0x8a5548, 'skin'), hair: f(0x857d74, 'fur'), hairLight: f(0xb3ada3, 'fur'),
   shirt: f(0x5f7080, 'cloth'), shirtDark: f(0x4c5b69, 'cloth'), coat: f(0xb9b5a6, 'cloth'), coatShade: f(0x98947f, 'cloth'), tie: f(0x5b2a2c, 'cloth'), collar: f(0x8b9aa6, 'cloth'),
+  // Mozi: charcoal grey, not black, with soft tabby shading
+  catCoat: f(0x5b5b62, 'fur'), catDark: f(0x3b3b42, 'fur'), catWhite: f(0xe4dfd4, 'fur'), catPink: f(0xd08a86, 'skin'), catEar: f(0x9a736e, 'skin'), catEye: f(0xbccb4a, 'plastic'), tongue: f(0xd4736f, 'skin'),
+  biscuit: f(0xa9743c, 'matte'), jarRim: f(0x8fa39d, 'plastic'),
 } satisfies Record<string, Finish>;
 
 /** Strong colour is kept for things that matter. */

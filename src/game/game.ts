@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { JobData } from '../content/jobs';
+import { Mozi, treatModel } from '../render/cat';
 import { Effects } from '../render/fx';
 import { Hand } from '../render/hands';
 import { MODE_NAMES, MeterView } from '../render/meterView';
@@ -16,6 +17,7 @@ import { formatReading } from '../sim/multimeter';
 import { colourBands, partName, type PartSpec } from '../sim/parts';
 import { Sound } from '../ui/audio';
 import { Hud, type Tool } from '../ui/hud';
+import { CatMood } from './catMood';
 import { freeSpot } from './placement';
 import { LeadView } from './wireViews';
 
@@ -26,7 +28,8 @@ const DRAG = 7;
 
 type Hover =
   | { kind: 'none' } | { kind: 'terminal'; id: string } | { kind: 'part'; id: string } | { kind: 'wire'; id: string }
-  | { kind: 'bin'; index: number } | { kind: 'probe'; colour: 'red' | 'black' } | { kind: 'meter' } | { kind: 'ticket' } | { kind: 'professor' };
+  | { kind: 'bin'; index: number } | { kind: 'probe'; colour: 'red' | 'black' } | { kind: 'meter' } | { kind: 'ticket' } | { kind: 'professor' }
+  | { kind: 'cat' } | { kind: 'treats' };
 
 interface Carry { view: PartView; id: string | null; spec: PartSpec; rot: number; offset: THREE.Vector3 }
 
@@ -37,6 +40,12 @@ export class Game {
   private professor = new Professor();
   private right = new Hand(1);
   private left = new Hand(-1);
+  private mozi = new Mozi();
+  private mood = new CatMood();
+  /** A treat between the fingers, and whether it is being held out to her. */
+  private treat: { model: THREE.Mesh; given: boolean } | null = null;
+  private petting: { last: THREE.Vector3 | null } | null = null;
+  private chew = 0;
   private meter: MeterView;
   private fx: Effects;
   private sound = new Sound();
@@ -80,7 +89,7 @@ export class Game {
     this.stage = new Stage(canvas);
     this.room = new Room(job.shelf, job.title, this.stage.shadow.target.texture);
     const { scene } = this.stage;
-    scene.add(this.room.group, this.professor.group, this.right.group, this.left.group, this.rings);
+    scene.add(this.room.group, this.professor.group, this.mozi.group, this.mozi.jar, this.right.group, this.left.group, this.rings);
     this.rings.count = 0; this.rings.renderOrder = 5; this.rings.frustumCulled = false; this.rings.raycast = () => {};
     this.meter = new MeterView(scene);
     this.fx = new Effects(scene);
@@ -112,6 +121,7 @@ export class Game {
     this.stage.renderer.setAnimationLoop((now) => {
       const dt = Math.min((now - this.last) / 1000, 0.1);
       this.countFrame((now - this.last) / 1000);
+      this.stage.watchSpeed((now - this.last) / 1000);
       this.last = now;
       this.update(dt);
       this.stage.render();
@@ -140,6 +150,7 @@ export class Game {
     this.stage.calm = this.fx.calm = s.reducedMotion;
     this.stage.setQuality(s.quality);
     this.sound.setVolume(s.volume, s.muted);
+    this.sound.purring = s.purring;
   }
   private get calm() { return this.hud.settings.reducedMotion; }
 
@@ -197,9 +208,9 @@ export class Game {
       if (e.button === 0) { this.press = { x: e.clientX, y: e.clientY, moved: false, part: null }; this.leftDown(); }
       if (e.button === 2) this.rightDown();
     });
-    addEventListener('pointerup', (e) => { if (e.button === 0) { this.look(); this.leftUp(); this.press = null; } });
+    addEventListener('pointerup', (e) => { if (e.button === 0) { this.look(); this.leftUp(); this.press = null; this.petting = null; } });
     addEventListener('contextmenu', (e) => e.preventDefault());
-    addEventListener('blur', () => { this.press = null; });
+    addEventListener('blur', () => { this.press = null; this.petting = null; });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (!this.started || this.locked) return;
@@ -231,14 +242,14 @@ export class Game {
     else if (k === ' ') { e.preventDefault(); this.stage.zoom = 0; }
     else if (k === 'delete' || k === 'backspace') this.rightDown();
     else if (k === 'escape') {
-      if (this.wiring || this.carry) this.dropEverything();
+      if (this.wiring || this.carry || this.treat) this.dropEverything();
       else if (this.tool !== 'hands') this.setTool('hands');
       else this.stage.zoom = 0;
     }
   }
 
   private setTool(tool: Tool) {
-    if (this.wiring || this.carry) this.dropEverything();
+    if (this.wiring || this.carry || this.treat) this.dropEverything();
     if (tool !== 'hands' && this.bench.meter[tool]) this.bench.placeProbe(tool, null);
     if (tool !== this.tool && this.started) this.sound.pick();
     this.tool = tool;
@@ -281,6 +292,7 @@ export class Game {
     const h = this.hover;
     if (this.wiring) { if (h.kind === 'terminal') this.finishWire(h.id); return; }
     if (this.carry) { this.putDown(); return; }
+    if (this.treat) { if (h.kind === 'cat') this.giveTreat(); else if (h.kind === 'treats') this.dropEverything(); return; }
     if (this.tool !== 'hands') {
       if (h.kind === 'terminal') { this.touchProbe(this.tool, h.id); return; }
       if (h.kind !== 'meter' && h.kind !== 'ticket' && h.kind !== 'professor' && h.kind !== 'probe') return;
@@ -294,6 +306,8 @@ export class Game {
       case 'ticket': this.sound.pick(); this.hud.open('ticket-box'); break;
       case 'professor': this.say(this.job.lines.idle[this.idleLine++ % this.job.lines.idle.length]); break;
       case 'meter': this.useMeter(); break;
+      case 'cat': this.petting = { last: null }; break;
+      case 'treats': this.takeTreat(); break;
     }
   }
 
@@ -311,7 +325,7 @@ export class Game {
 
   private rightDown() {
     if (this.locked) return;
-    if (this.wiring || this.carry) { this.dropEverything(); return; }
+    if (this.wiring || this.carry || this.treat) { this.dropEverything(); return; }
     const h = this.hover;
     if (h.kind === 'probe' || (h.kind === 'none' && this.tool !== 'hands')) {
       if (h.kind === 'probe') this.bench.placeProbe(h.colour, null);
@@ -362,6 +376,36 @@ export class Game {
       this.carry = null;
       this.sound.unclip();
     }
+    if (this.treat && !this.treat.given) { this.treat.model.removeFromParent(); this.treat = null; this.sound.unclip(); }
+  }
+
+  // ---- Mozi: company, and nothing else ----
+
+  private takeTreat() {
+    this.treat = { model: treatModel(), given: false };
+    this.stage.scene.add(this.treat.model);
+    this.sound.pick();
+  }
+  private giveTreat() {
+    if (this.treat && !this.treat.given && this.mood.feed()) this.treat.given = true;
+  }
+
+  private updateMozi(dt: number) {
+    const { mood, petting } = this, hand = petting && this.hover.kind === 'cat' ? this.onThing : null;
+    if (petting) {
+      if (hand && petting.last) mood.stroke(hand.distanceTo(petting.last));
+      petting.last = hand ? hand.clone() : null;
+    }
+    mood.update(dt);
+    this.chew -= dt;
+    if (this.chew <= 0 && (mood.phase === 'eat' || mood.phase === 'sniff')) {
+      if (mood.phase === 'eat') this.sound.crunch(); else this.sound.sniff();
+      this.chew = mood.phase === 'eat' ? 0.21 : 0.26;
+    }
+    if (this.treat?.given && mood.phase !== 'sniff') { this.treat.model.removeFromParent(); this.treat = null; }
+    this.sound.purr(mood.purr);
+    this.mozi.update(dt, this.time, mood, hand, this.onThing, this.calm);
+    this.mozi.hoverJar(this.hover.kind === 'treats');
   }
 
   // ---- parts ----
@@ -478,7 +522,7 @@ export class Game {
   private showResults(bench: number) {
     if (bench !== this.benchCount) return; // the bench was cleared in the meantime
     // Never interrupt somebody whose hands are full.
-    if (this.wiring || this.carry || this.flipping || this.press || this.tool !== 'hands') { this.after(1, () => this.showResults(bench)); return; }
+    if (this.wiring || this.carry || this.flipping || this.press || this.treat || this.tool !== 'hands') { this.after(1, () => this.showResults(bench)); return; }
     const facts: [string, string][] = [];
     for (const p of this.bench.parts) {
       const { amps, volts, watts } = this.bench.state(p.id);
@@ -531,6 +575,13 @@ export class Game {
   private findHover(): Hover {
     if (!this.started || this.locked || this.hud.modalOpen) return { kind: 'none' };
     const holding = this.wiring !== null || this.tool !== 'hands';
+    if (this.petting || this.treat) { // one thing at a time: she would notice
+      const roots = this.petting ? [this.mozi.group] : [this.mozi.group, this.mozi.jar];
+      const hit = this.ray.intersectObjects(roots, true)[0];
+      if (!hit) return { kind: 'none' };
+      this.onThing.copy(hit.point);
+      return { kind: hit.object.userData.cat ? 'cat' : 'treats' };
+    }
     const inHand = !this.carry;
     if (inHand) {
       let best = holding ? SNAP.holding : SNAP.idle, found: string | null = null;
@@ -546,6 +597,7 @@ export class Game {
 
     const wire = this.carry || this.tool !== 'hands' ? null : this.nearestWire();
     const roots: THREE.Object3D[] = [this.room.ticket, this.professor.group, this.meter.group, this.meter.probes.red.model, this.meter.probes.black.model];
+    if (!this.carry && this.tool === 'hands') roots.push(this.mozi.group, this.mozi.jar);
     for (const b of this.room.bins) roots.push(b.group);
     for (const v of this.views.values()) if (v !== this.carry?.view) roots.push(v.body);
     const hit = this.ray.intersectObjects(roots, true)[0];
@@ -562,6 +614,8 @@ export class Game {
       if (u.meter) return { kind: 'meter' };
       if (u.ticket) return { kind: 'ticket' };
       if (u.professor) return { kind: 'professor' };
+      if (u.cat) return { kind: 'cat' };
+      if (u.treats) return { kind: 'treats' };
     }
     return { kind: 'none' };
   }
@@ -595,6 +649,7 @@ export class Game {
     this.updateParts(dt);
     this.updateLeads(dt);
     this.updateMeter(dt);
+    this.updateMozi(dt);
     this.updateHands(dt);
     this.room.update(dt);
     this.professor.update(dt, this.time, this.onThing, this.calm);
@@ -707,6 +762,12 @@ export class Game {
     } else if (this.carry) {
       right.pose = 'grip';
       right.target.copy(this.carry.view.group.position).add(new THREE.Vector3(0.1, GRIP_HEIGHT[this.carry.spec.kind] + 0.15, 0.1));
+    } else if (this.treat) {
+      right.pose = 'offer';
+      if (this.treat.given) this.mozi.nose(right.target); else right.target.add(new THREE.Vector3(0, 0.45, 0.2));
+    } else if (this.petting || this.hover.kind === 'cat') {
+      right.pose = 'stroke';
+      this.mozi.strokeSpot(right.target).y += this.petting ? 0 : 0.14;
     } else if (this.tool !== 'hands') {
       right.pose = 'pinch';
       right.target.copy(this.meter.probes[this.tool].model.localToWorld(new THREE.Vector3(0.1, 1.1, 0)));
@@ -726,7 +787,8 @@ export class Game {
       left.target.set(-4.4 + this.onBench.x * 0.12, 0.55, 4.9 + this.onBench.z * 0.06);
     }
     if (!this.started) { right.pose = 'rest'; right.target.set(4.2, 0.55, 4.9); }
-    right.update(dt, this.stage.camera, this.calm, 45);
+    right.update(dt, this.stage.camera, this.calm, this.treat?.given || this.petting ? 16 : 45);
+    if (this.treat) right.fingertip(this.treat.model.position);
     left.update(dt, this.stage.camera, this.calm, 11);
   }
 
@@ -749,6 +811,8 @@ export class Game {
     } else if (h.kind === 'bin' && !this.carry) { label = this.describe(this.room.bins[h.index].spec); at = this.room.bins[h.index].group.position.clone().setY(1.4); }
     else if (h.kind === 'meter') { const mode = this.meter.modeAt(this.onThing); label = mode ? MODE_NAMES[mode] : 'Click for a closer look'; }
     else if (h.kind === 'probe') label = `${h.colour === 'red' ? 'Red' : 'Black'} probe`;
+    else if (h.kind === 'cat') { label = this.petting ? null : 'Mozi'; at = this.mozi.above(at); }
+    else if (h.kind === 'treats') label = 'Treat jar';
     const s = this.project(at);
     this.hud.label(this.started ? label : null, s.x, s.y - 26);
 
@@ -765,6 +829,8 @@ export class Game {
     const h = this.hover;
     if (this.locked) return '';
     if (this.carry) return 'Click the mat to put it down. R turns it, right-click lets go.';
+    if (this.treat) return this.treat.given ? '' : 'Click Mozi to give it to her. Esc puts it back.';
+    if (this.petting) return '';
     if (this.wiring) return h.kind === 'terminal' ? 'Click to clip on here.' : 'Now click the metal loop you want to join it to. Esc lets go.';
     if (this.tool !== 'hands') return `Click a metal loop to touch it with the ${this.tool} probe. Esc puts it away.`;
     switch (h.kind) {
@@ -775,6 +841,8 @@ export class Game {
       case 'probe': return 'Click to pick up this probe.';
       case 'meter': return 'Click a symbol to turn the dial.';
       case 'ticket': return 'Click to read the ticket.';
+      case 'cat': return 'Hold the button and move to stroke her.';
+      case 'treats': return 'Click to take a treat.';
     }
     if (!this.bench.parts.some((p) => p.spec.kind === 'led')) return 'Take an LED from the shelf at the back.';
     if (this.bench.wires.length === 0) return 'Click a metal loop, then another, to clip a lead between them.';

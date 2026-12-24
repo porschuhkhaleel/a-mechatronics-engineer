@@ -1,12 +1,12 @@
 import type { Quality } from '../render/stage';
 
-export interface Settings { volume: number; muted: boolean; quality: Quality; reducedMotion: boolean; textScale: number; showFps: boolean }
+export interface Settings { volume: number; muted: boolean; quality: Quality; reducedMotion: boolean; textScale: number; showFps: boolean; purring: boolean }
 
 const KEY = 'mechatronics.settings';
 
 export function loadSettings(): Settings {
   const base: Settings = {
-    volume: 0.7, muted: false, quality: 'medium', textScale: 1, showFps: false,
+    volume: 0.7, muted: false, quality: 'medium', textScale: 1, showFps: false, purring: true,
     reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   };
   try { return { ...base, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return base; }

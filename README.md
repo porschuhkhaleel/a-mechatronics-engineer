@@ -3,7 +3,8 @@
 A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
-**Status:** milestone 1, the feel prototype (Student job 1).
+**Status:** milestone 1, the feel prototype (Student job 1), restyled, plus Mozi the cat. She is
+pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`).
 
 ```
 npm install

@@ -154,6 +154,7 @@ export class Hand {
 
   /** Plays a reaction on top of whatever the hand was doing. */
   react(pose: PoseName, seconds: number, target: THREE.Vector3 | null = null) { this.override = { pose, time: seconds, target }; }
+  fingertip(out: THREE.Vector3) { return this.indexTip.getWorldPosition(out); }
   get reacting() { return this.override !== null; }
 
   update(dt: number, camera: THREE.Camera, calm: boolean, rate = 26) {

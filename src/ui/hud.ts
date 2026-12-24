@@ -47,6 +47,7 @@ export class Hud {
     bind('set-text', (el) => { settings.textScale = Number(el.value); });
     bind('set-quality', (el) => { settings.quality = el.value as Settings['quality']; });
     bind('set-motion', (el) => { settings.reducedMotion = el.checked; });
+    bind('set-purr', (el) => { settings.purring = el.checked; });
     bind('set-fps', (el) => { settings.showFps = el.checked; });
   }
 
@@ -56,6 +57,7 @@ export class Hud {
     $<HTMLInputElement>('set-text').value = String(s.textScale);
     $<HTMLInputElement>('set-quality').value = s.quality;
     $<HTMLInputElement>('set-motion').checked = s.reducedMotion;
+    $<HTMLInputElement>('set-purr').checked = s.purring;
     $<HTMLInputElement>('set-fps').checked = s.showFps;
     $('btn-mute').textContent = s.muted ? 'Unmute' : 'Mute';
     $('btn-mute').setAttribute('aria-pressed', String(s.muted));

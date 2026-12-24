@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { partName, type PartSpec, ohmsText } from '../sim/parts';
 import { FONT, HAND_FONT, LIGHT, PAINT, PRINT, deskMaterial } from './look';
+import { CAT_AT, JAR_AT } from './cat';
 import { PartView } from './partViews';
 import { DESK, Sculpt, age, card, ease, paint, setHot } from './sculpt';
 
@@ -12,6 +13,7 @@ export interface Bin { spec: PartSpec; group: THREE.Group; lift: number; hot: bo
 /** Dark smudges baked under things that never move: x, z, half width, half depth. */
 const RESTING: [number, number, number, number][] = [
   [0, -4.3, 5.9, 1.4], [-7.55, -3.55, 1.8, 1.3], [6.45, 1.25, 1.6, 2.3], [-7.35, 3.8, 1.4, 1.7], [-6.75, 0.6, 1.6, 2.0], [8.75, -5.0, 1.1, 0.9], [-9.1, -1.0, 0.8, 0.8],
+  [CAT_AT.x + 0.05, CAT_AT.z - 0.05, 1.3, 1.35], [JAR_AT.x, JAR_AT.z, 0.65, 0.6],
 ];
 
 function deskTexture() {
@@ -299,6 +301,7 @@ export class Room {
       .box(1.26, 0.05, 0.05, PAINT.steel, { p: [0, 0.07, 0.775], r: [-0.14, 0, 0] }, 0.01).box(0.05, 0.42, 0.05, PAINT.steel, { p: [-0.62, 0.27, 0.755], r: [-0.14, 0, 0] }, 0.01).box(0.05, 0.42, 0.05, PAINT.steel, { p: [0.62, 0.27, 0.755], r: [-0.14, 0, 0] }, 0.01);
     group.add(s.mesh());
     const isLed = spec.kind === 'led';
+    Sculpt.detail = 0.45;
     for (let k = 0; k < 3; k++) {
       // Only the body: no glow, no contact smudge.
       const { body } = new PartView(spec);
@@ -308,6 +311,7 @@ export class Room {
       body.traverse((o) => o.layers.set(0));
       group.add(body);
     }
+    Sculpt.detail = 1;
     const label = card(1.2, 0.4, paint(264, 88, (g) => {
       g.fillStyle = PRINT.card; g.fillRect(0, 0, 264, 88);
       g.strokeStyle = 'rgba(140,58,44,0.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 72); g.lineTo(264, 72); g.stroke();

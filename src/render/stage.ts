@@ -43,9 +43,9 @@ class DeskShadow {
     renderer.setRenderTarget(this.target);
     renderer.setClearColor(0xffffff, 1);
     if (on) {
-      scene.background = null; scene.overrideMaterial = this.flatten; scene.matrixWorldAutoUpdate = false;
+      scene.background = null; scene.overrideMaterial = this.flatten;
       renderer.render(scene, this.camera);
-      scene.background = background; scene.overrideMaterial = null; scene.matrixWorldAutoUpdate = true;
+      scene.background = background; scene.overrideMaterial = null;
     } else renderer.clear();
     renderer.setRenderTarget(null);
   }
@@ -63,18 +63,22 @@ export class Stage {
   focus = new THREE.Vector3(0, 0, 0.8);
   calm = false;
   private quality: Quality = 'medium';
+  /** Share of the pixel budget in use; drops when the computer cannot keep up. */
+  private share = 1;
+  private slowFor = 0;
   private zoomNow = 0;
   private focusNow = new THREE.Vector3(0, 0, 0.8);
   private lean = new THREE.Vector2();
   private shakeAmount = 0;
   private fill = new THREE.HemisphereLight(LIGHT.sky, LIGHT.floor, LIGHT.fillLevel);
-  private lamp = new THREE.SpotLight(LIGHT.lampColour, LIGHT.lampLevel, 0, 0.92, 1, 0);
+  private lamp = new THREE.SpotLight(LIGHT.lampColour, LIGHT.lampLevel, 0, 1.08, 1, 0);
   private dimTo = 1;
   private dimNow = 1;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.info.autoReset = false;
+    this.scene.matrixWorldAutoUpdate = false; // done once in render(), for both passes
     this.scene.background = new THREE.Color(0x14161a);
     this.lamp.position.copy(LIGHT.lamp);
     this.lamp.target.position.copy(LIGHT.lampAim);
@@ -82,11 +86,21 @@ export class Stage {
     this.scene.add(this.fill, this.lamp, this.lamp.target, this.ledLight);
   }
 
-  setQuality(q: Quality) { this.quality = q; this.resize(); }
+  setQuality(q: Quality) { if (q !== this.quality) this.share = 1; this.quality = q; this.resize(); }
+
+  /** Feed with real frame times. Two seconds below 50 fps costs a little sharpness, never less than half the pixels. */
+  watchSpeed(seconds: number) {
+    if (seconds > 0.2) return; // hidden tab or a one-off pause, not a slow computer
+    this.slowFor = Math.max(0, this.slowFor + (seconds > 0.02 ? seconds : -seconds * 2));
+    if (this.slowFor < 2 || this.share <= 0.5) return;
+    this.slowFor = 0;
+    this.share = Math.max(0.5, this.share * 0.8);
+    this.resize();
+  }
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt(PIXEL_BUDGET[this.quality] / (w * h))));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt((PIXEL_BUDGET[this.quality] * this.share) / (w * h))));
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     // Keep the whole desk in view on narrow windows.

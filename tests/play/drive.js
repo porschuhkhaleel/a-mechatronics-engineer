@@ -42,3 +42,11 @@ export const compare = (variants, rounds = 30) => {
   for (let i = 0; i < rounds; i++) for (const [name, v] of Object.entries({ base: { on() {}, off() {} }, ...variants })) { v.on(); if (i === 0) one(); one(); (times[name] ??= []).push(one()); v.off(); }
   return Object.fromEntries(Object.entries(times).map(([k, a]) => [k, +a.sort((x, y) => x - y)[a.length >> 1].toFixed(1)]));
 };
+export const cat = (y = 2.2) => { const p = g.mozi.group.position; return at(p.x, y, p.z + 0.35); };
+export const jar = () => { const p = g.mozi.jar.position; return at(p.x, 0.45, p.z); };
+/** Holds the button on Mozi and strokes her for a while. */
+export const stroke = (seconds, release = true) => {
+  const c = cat(); move(c); fire('pointerdown', c);
+  for (let t = 0; t < seconds; t += 1 / 60) { fire('pointermove', { x: c.x + Math.sin(t * 5) * 20, y: c.y + Math.cos(t * 5) * 12 }); step(1 / 60); }
+  if (release) fire('pointerup', c);
+};

@@ -70,6 +70,9 @@ export interface Place { p?: [number, number, number]; r?: [number, number, numb
 
 /** Collects finished primitives and merges them into one mesh, so a whole model is one draw call. */
 export class Sculpt {
+  /** 1 = close-up quality. Lower it while building things that are only ever seen small. */
+  static detail = 1;
+  private static sides(n: number) { return Math.max(5, Math.round(n * Sculpt.detail)); }
   private pieces: THREE.BufferGeometry[] = [];
 
   add(source: THREE.BufferGeometry, finish: Finish, { p = [0, 0, 0], r = [0, 0, 0], s = 1 }: Place = {}): this {
@@ -94,22 +97,22 @@ export class Sculpt {
     return this.add(new RoundedBoxGeometry(w, h, d, 1, Math.min(bevel, w / 2.1, h / 2.1, d / 2.1)), finish, place);
   }
   cyl(rTop: number, rBottom: number, h: number, finish: Finish, place?: Place, sides = 18) {
-    return this.add(new THREE.CylinderGeometry(rTop, rBottom, h, sides), finish, place);
+    return this.add(new THREE.CylinderGeometry(rTop, rBottom, h, Sculpt.sides(sides)), finish, place);
   }
   /** Turned part from a [radius, height] profile: chamfered knobs, posts and collars. */
   lathe(profile: [number, number][], finish: Finish, place?: Place, sides = 22) {
-    return this.add(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), sides), finish, place);
+    return this.add(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), Sculpt.sides(sides)), finish, place);
   }
   ball(radius: number, finish: Finish, place?: Place) {
     return this.add(new THREE.SphereGeometry(radius, radius < 0.2 ? 10 : 18, radius < 0.2 ? 7 : 12), finish, place);
   }
   ring(radius: number, tube: number, finish: Finish, place?: Place, sides = 18) {
-    return this.add(new THREE.TorusGeometry(radius, tube, 6, sides), finish, place);
+    return this.add(new THREE.TorusGeometry(radius, tube, Sculpt.sides(6), Sculpt.sides(sides)), finish, place);
   }
   /** Bent rod through points: legs, wires, lamp springs. */
   rod(points: [number, number, number][], radius: number, finish: Finish, place?: Place) {
     const curve = new THREE.CatmullRomCurve3(points.map((q) => new THREE.Vector3(...q)), false, 'catmullrom', 0.15);
-    return this.add(new THREE.TubeGeometry(curve, points.length * 4, radius, 7), finish, place);
+    return this.add(new THREE.TubeGeometry(curve, Sculpt.sides(points.length * 4), radius, Sculpt.sides(7)), finish, place);
   }
   /** Slotted screw head lying in the xz plane before rotation. */
   screw(x: number, y: number, z: number, r: [number, number, number] = [0, 0, 0], size = 0.075, finish: Finish = PAINT.steel) {
