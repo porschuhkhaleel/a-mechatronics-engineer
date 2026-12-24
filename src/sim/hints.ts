@@ -12,6 +12,7 @@ const LOOK: Record<Problem, string> = {
   short: 'Look at the path from battery plus to battery minus, and count what is in it. A bare wire does not count.',
   reversedLed: 'Look at the long leg of the LED, and follow it back. It should lead to battery plus.',
   tooDim: 'Look at the coloured bands on the resistor. The third band says how many zeros it has.',
+  meterAcross: 'Look at the two probes: they sit on both sides of the LED. Lift them off, or set the meter to V=.',
   tooBright: 'Look at the coloured bands on the resistor. The third band says how many zeros it has.',
   overdriven: 'Look at what stands between battery plus and the LED.',
   switchBypassed: 'Look at the leads on the two sides of the switch.',
@@ -39,6 +40,7 @@ export function hintFor(bench: Bench, goal: Goal): string {
     case 'short': return 'Do not flip that switch yet. Current can run from battery plus to battery minus without passing through anything that slows it.';
     case 'reversedLed': return 'Look at the two legs of the LED. One is longer, and that is the side that should face battery plus.';
     case 'tooDim': return goal.maxAmps ? 'Too little gets through. Work it out: the volts left over for the resistor, divided by the current you want.' : 'The loop is fine, but the resistor is holding back too much. Read the labels on the shelf: which one resists less?';
+    case 'meterAcross': return 'Your circuit may be fine. The meter is getting in the way: milliamps are counted in the loop, not across a part.';
     case 'tooBright': return 'Too much gets through. Work it out: the volts left over for the resistor, divided by the current you want.';
     case 'overdriven': return wired.some((p) => p.spec.kind === 'resistor')
       ? 'Your resistor is too small to protect this LED. Try the next size up.'

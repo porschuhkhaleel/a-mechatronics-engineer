@@ -19,7 +19,7 @@ import { Bench, WIRE_COLOURS, partOf, type FailureEvent, type WireColour } from 
 import { BOARD, holeAt, holeName, isHole, nearestHole, overBoard, seatOn, stripHoles, type Seat } from '../sim/board';
 import { applyFault, pickFaults, proofText, reportFor, type Applied, type Question } from '../sim/faults';
 import { helpFor } from '../sim/hints';
-import { ampsText, explainFailure, judge, measured, type MeasureTask } from '../sim/judge';
+import { acrossText, ampsText, explainFailure, judge, measured, meterAcross, type MeasureTask } from '../sim/judge';
 import { layOut } from '../sim/layout';
 import { formatReading } from '../sim/multimeter';
 import { TERMINALS, colourBands, partName, type PartSpec } from '../sim/parts';
@@ -253,6 +253,9 @@ export class Game {
     if (this.locked || this.tool !== 'hands' || !meter.red || !meter.black) { this.holding.time = 0; return; }
     let seen = '', act = () => {};
     if (reading.live) { seen = 'live'; act = () => this.once('live', () => { this.learn('live'); this.tell('That number is nonsense: the circuit is still powered. Switch off before you measure resistance.'); }); }
+    // Only worth working out when milliamps are really running through the meter.
+    const robbed = meter.mode === 'ma' && Math.abs(reading.value) > 0.0005 ? meterAcross(this.bench) : null;
+    if (robbed) { seen = 'across'; act = () => this.once('across', () => { this.learn('ammeter'); this.tell(acrossText(robbed)); }); }
     for (const task of this.undone) {
       const got = measured(this.bench, task);
       if (!got) continue;

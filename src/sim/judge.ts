@@ -35,7 +35,7 @@ export interface MeasureTask {
 }
 
 export type Problem =
-  | 'noLed' | 'openLoop' | 'reversedLed' | 'tooDim' | 'tooBright' | 'short' | 'burntLed' | 'overdriven' | 'switchBypassed' | 'dependent' | 'notOnBoard';
+  | 'noLed' | 'openLoop' | 'reversedLed' | 'tooDim' | 'tooBright' | 'short' | 'burntLed' | 'overdriven' | 'switchBypassed' | 'dependent' | 'notOnBoard' | 'meterAcross';
 
 export interface Verdict { passed: boolean; problem: Problem | null; text: string }
 
@@ -68,9 +68,20 @@ function symptom(bench: Bench, goal: Goal): string {
   return leds.length < goal.lit ? `This job needs ${goal.lit} LEDs glowing together, and there is only ${leds.length} here.` : 'They glow, but it does not match the drawing yet.';
 }
 
+/** An LED that is dark only because the meter, in mA mode, carries its current past it. */
+export function meterAcross(bench: Bench): Part | null {
+  const { meter } = bench;
+  if (meter.mode !== 'ma' || !meter.red || !meter.black) return null;
+  const without = bench.clone();
+  without.placeProbe('red', null); without.placeProbe('black', null);
+  return bench.parts.find((p) => isLed(p) && bench.light(p.id) < 5e-6 && without.light(p.id) > 5e-6) ?? null;
+}
+
+export const acrossText = (led: Part) => `In mA mode the meter is almost a plain wire, so the current goes through it and skips ${theLed(led)}. Take out one wire of the loop and let the two probes stand in for it.`;
+
 /** Says what the circuit is doing right now, in terms of its own numbers. */
 export function diagnose(bench: Bench, goal: Goal = LIT): Verdict {
-  const fail = (problem: Problem, text: string): Verdict => ({ passed: false, problem, text: goal.symptomsOnly && problem !== 'short' ? symptom(bench, goal) : text });
+  const fail = (problem: Problem, text: string): Verdict => ({ passed: false, problem, text: goal.symptomsOnly && problem !== 'short' && problem !== 'meterAcross' ? symptom(bench, goal) : text });
   const leds = bench.parts.filter(isLed);
   const alive = leds.filter((p) => !p.failed), lit = glowing(bench, goal), dark = alive.filter((p) => !lit.includes(p));
 
@@ -83,6 +94,8 @@ export function diagnose(bench: Bench, goal: Goal = LIT): Verdict {
       return fail('short', `${ampsText(amps)} is pouring straight out of the battery and back in. That is a short circuit: nothing in the path is holding the current down.`);
     }
   }
+  const robbed = meterAcross(bench);
+  if (robbed) return fail('meterAcross', acrossText(robbed));
   if (leds.length === 0) return fail('noLed', 'There is no LED on the bench yet. Take one from the shelf.');
   const missing = (goal.colours ?? []).find((c) => !leds.some((p) => p.spec.colour === c));
   if (missing) return fail('noLed', `This job asks for a ${missing} LED, and there is none on the bench.`);

@@ -4,7 +4,7 @@ import { PAGES } from '../src/content/notebook';
 import { Bench } from '../src/sim/bench';
 import { applyFault, candidates, claimHolds, pickFaults, present, proofValue, reportFor, repair, type Applied } from '../src/sim/faults';
 import { helpFor } from '../src/sim/hints';
-import { judge, measured } from '../src/sim/judge';
+import { judge, measured, meterAcross } from '../src/sim/judge';
 import { layOut, terminalOf, type Plan, type Tags } from '../src/sim/layout';
 import { Rng } from '../src/sim/rng';
 import type { PartSpec } from '../src/sim/parts';
@@ -307,5 +307,39 @@ describe('what the professor says he sees', () => {
   test('both weak, both dark', () => {
     expect(says(['flatBattery'], ['BAT'])).toBe('Both LEDs glow, but far too weakly.');
     expect(says(['deadSwitch'], ['SW'])).toBe('Both LEDs stay dark. Not even a flicker.');
+  });
+});
+
+describe('a meter in mA mode placed across an LED', () => {
+  const job = byId('student-4');
+  const probes = (ohms: number, red: string, black: string, mode: 'ma' | 'dcv' = 'ma') => {
+    const { b, tags } = start(job.start);
+    b.addPart({ kind: 'resistor', ohms }, 0, 0, 0, ['bb.g3', 'bb.g7']);
+    b.meter.mode = mode; b.placeProbe('red', red); b.placeProbe('black', black); switches(b, true);
+    return { b, tags };
+  };
+  test('is named as the reason the LED is dark, whatever the resistor', () => {
+    for (const ohms of [330, 560, 1000]) {
+      const v = judge(probes(ohms, 'bb.h7', 'bb.h8').b, job.goal);
+      expect(v).toMatchObject({ passed: false, problem: 'meterAcross' });
+      expect(v.text).not.toMatch(/no current|gap/i);
+    }
+  });
+  test('is noticed as soon as the probes touch, either way round', () => {
+    expect(meterAcross(probes(560, 'bb.h7', 'bb.h8').b)).not.toBeNull();
+    expect(meterAcross(probes(560, 'bb.h8', 'bb.h7').b)).not.toBeNull();
+  });
+  test('a voltmeter across it, or the meter in the loop, is fine', () => {
+    expect(meterAcross(probes(560, 'bb.h7', 'bb.h8', 'dcv').b)).toBeNull();
+    const { b, tags } = probes(560, 'bb.h8', 'bb.T-9');
+    b.removeWire(tags.W5);
+    expect(meterAcross(b)).toBeNull();
+    expect(judge(b, job.goal).passed).toBe(true);
+  });
+  test('is said in fault jobs too, because it is not one of the hidden faults', () => {
+    const j7 = byId('student-7'), { b } = start(j7.start);
+    b.meter.mode = 'ma'; b.placeProbe('red', 'bb.h7'); b.placeProbe('black', 'bb.h8');
+    expect(judge(b, j7.goal)).toMatchObject({ problem: 'meterAcross' });
+    expect(judge(b, j7.goal).text).toMatch(/meter/);
   });
 });
