@@ -172,6 +172,12 @@ export class Bench {
     const p = this.part(id);
     if (p) { p.closed = closed; this.revision++; }
   }
+  /** Opens every switch. Returns whether any of them was on. */
+  powerOff(): boolean {
+    const on = this.parts.filter((p) => p.spec.kind === 'switch' && p.closed);
+    for (const p of on) this.setSwitch(p.id, false);
+    return on.length > 0;
+  }
   placeProbe(colour: 'red' | 'black', terminal: string | null) {
     this.meter[colour] = terminal && this.hasTerminal(terminal) ? terminal : null;
   }

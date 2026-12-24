@@ -162,3 +162,15 @@ describe('light', () => {
     expect(b.light(d)).toBe(0);
   });
 });
+
+describe('switching off to take a part out', () => {
+  test('opens every closed switch, says whether there was one, and undo does not switch back on', () => {
+    const { b, R } = bench(), sw = b.addPart({ kind: 'switch' }, 0, 0, 0), r = R(330, 'h3', 'h7');
+    expect(b.powerOff()).toBe(false);
+    b.setSwitch(sw, true);
+    expect(b.powerOff()).toBe(true);
+    b.removePart(r); b.undo();
+    expect(b.part(r)).toBeTruthy();
+    expect(b.part(sw)!.closed).toBe(false);
+  });
+});

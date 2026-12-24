@@ -121,6 +121,8 @@ export class Game {
   private lastHint = '';
   private solutionSeen = false;
   private time = 0;
+  /** A message about what just happened. It takes the place of the usual advice for a moment. */
+  private notice = { text: '', until: 0 };
   private timers: { at: number; run: () => void }[] = [];
   private lcdClock = 0;
   private smokeClock = 0;
@@ -604,19 +606,27 @@ export class Game {
     if (h.kind === 'wire') { this.bench.removeWire(h.id); this.sound.unclip(); this.handled(); this.sync(); }
     if (h.kind === 'part') {
       this.fx.smoke(this.views.get(h.id)!.group.position.clone().setY(0.5), 4);
-      const live = this.wired(h.id);
-      this.bench.removePart(h.id); this.sound.drop(); if (live) this.handled(); this.sync();
+      if (this.wired(h.id)) this.powerOff();
+      this.bench.removePart(h.id); this.sound.drop(); this.sync();
     }
   }
 
   // ---- wiring ----
 
+  private note(text: string) { this.notice = { text, until: this.time + 3.5 }; }
+  /** The switch goes off by itself when a connected part is taken out, so that never costs the safety star. */
+  private powerOff() {
+    if (!this.bench.powerOff()) return;
+    this.flipToken++; // a verdict still on its way would be about a circuit that is gone
+    this.sound.clack();
+    this.note('Switched off for you, so you can work on it safely.');
+  }
   /** Whether anything is connected to a part, so that moving it changes the circuit. */
   private wired(id: string) { return !!this.bench.part(id)?.holes || this.bench.wires.some((w) => partOf(w.a) === id || partOf(w.b) === id); }
 
   private startWire(aimed: string) {
     const from = this.bench.freeEnd(aimed);
-    if (!from) { this.hud.tip('Every hole of this strip is full.'); this.sound.unclip(); return; }
+    if (!from) { this.note('Every hole of this strip is full.'); this.sound.unclip(); return; }
     const at = this.terminalAt(from);
     const lead = new LeadView(this.stage.scene, this.colour, at, this.onBench.clone(), 0.2, [endFor(from), this.bench.board ? 'pin' : 'clip']);
     lead.bite(0);
@@ -629,7 +639,7 @@ export class Game {
     if (!wiring || to === wiring.from) return;
     const id = this.bench.addWire(wiring.from, to, this.colour);
     this.wiring = null;
-    if (!id) { wiring.lead.dispose(); this.sound.unclip(); this.hud.tip('That does not join anything new.'); return; }
+    if (!id) { wiring.lead.dispose(); this.sound.unclip(); this.note('That does not join anything new.'); return; }
     // The lead in hand becomes the finished one, still swinging, unless it needs a different end.
     if (wiring.lead.ends[1] === endFor(to)) this.leads.set(id, wiring.lead); else wiring.lead.dispose();
     this.sync();
@@ -701,7 +711,7 @@ export class Game {
     const p = this.bench.part(id);
     if (!p || !this.views.has(id) || this.carry || this.tool !== 'hands') return;
     const unplugged = !!p.holes;
-    if (unplugged) { this.bench.movePart(id, p.x, p.z, p.rot); this.handled(); this.sync(); } // out of its holes the moment it is lifted
+    if (unplugged) { this.powerOff(); this.bench.movePart(id, p.x, p.z, p.rot); this.sync(); } // out of its holes the moment it is lifted
     this.carry = { view: this.views.get(id)!, id, spec: p.spec, rot: p.rot, unplugged, offset: new THREE.Vector3(p.x - this.onBench.x, 0, p.z - this.onBench.z).clampLength(0, 0.8) };
     this.sound.pick();
   }
@@ -711,16 +721,16 @@ export class Game {
     const x = this.onBench.x + carry.offset.x, z = this.onBench.z + carry.offset.z;
     if (z < MAT.minZ - 0.7) {
       // Dropped back on the shelf.
-      if (carry.id) { this.carry = null; const live = this.wired(carry.id); this.bench.removePart(carry.id); this.sound.drop(); if (live) this.handled(); this.sync(); }
+      if (carry.id) { this.carry = null; if (this.wired(carry.id)) this.powerOff(); this.bench.removePart(carry.id); this.sound.drop(); this.sync(); }
       else if (this.press?.moved || this.hover.kind === 'bin') this.dropEverything();
       return;
     }
     const seat = this.seatFor(carry), over = this.bench.board && overBoard(x, z, 0.1);
     const others = this.bench.parts.filter((p) => p.id !== carry.id && !p.holes).map((p) => ({ x: p.x, z: p.z, r: FOOTPRINT[p.spec.kind] }));
     const plugs = carry.spec.kind === 'led' || carry.spec.kind === 'resistor';
-    if (!seat && over && plugs) { this.hud.tip('No two free holes there. Try another spot on the board.'); this.sound.unclip(); return; }
+    if (!seat && over && plugs) { this.note('No two free holes there. Try another spot on the board.'); this.sound.unclip(); return; }
     const spot = seat ?? freeSpot({ x, z, r: FOOTPRINT[carry.spec.kind] }, others, MAT, this.bench.board ? BOARD_AREA : undefined);
-    if (!spot) { this.hud.tip('No room there. Right-click something you do not need to clear it.'); return; }
+    if (!spot) { this.note('No room there. Right-click something you do not need to clear it.'); return; }
     this.carry = null;
     const rot = seat ? Math.round(carry.rot / 2) * 2 : carry.rot;
     let id = carry.id;
@@ -1201,7 +1211,7 @@ export class Game {
 
     const near = this.project(this.meter.screenCentre);
     this.hud.fuse(this.bench.meter.fuseBlown, near.x - 30, near.y - 88);
-    this.hud.tip(this.advice());
+    this.hud.tip(this.time < this.notice.until ? this.notice.text : this.advice());
   }
 
   private describe(spec: PartSpec, bandsOnly = false) {
