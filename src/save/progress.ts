@@ -1,12 +1,20 @@
 /** What the player has done so far. Kept in this browser, and in a file if they ask for one. */
 export type Stars = [diagnosis: boolean, parts: boolean, safety: boolean];
 export interface JobRecord { stars: Stars; plays: number; /** Fault ids of the last round, so a replay brings something else. */ faults?: string[] }
-export interface Progress { jobs: Record<string, JobRecord>; pages: string[] }
+export interface Progress {
+  jobs: Record<string, JobRecord>; pages: string[];
+  /** Euros, things bought, and those in use. */
+  money: number; owned: string[]; using: string[];
+  /** Jobs opened early, by skipping what comes before them. */
+  opened: string[];
+  /** Finished tutorials. */
+  lessons: string[];
+}
 
 const KEY = 'mechatronics.progress', GAME = 'A Mechatronics Engineer';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const freshProgress = (): Progress => ({ jobs: {}, pages: [] });
+export const freshProgress = (): Progress => ({ jobs: {}, pages: [], money: 0, owned: [], using: [], opened: [], lessons: [] });
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const words = (x: unknown) => (Array.isArray(x) ? x.filter((w): w is string => typeof w === 'string') : []);
@@ -15,7 +23,9 @@ const words = (x: unknown) => (Array.isArray(x) ? x.filter((w): w is string => t
 function clean(raw: unknown): Progress {
   const p = freshProgress();
   if (!isObject(raw)) return p;
-  p.pages = [...new Set(words(raw.pages))];
+  for (const k of ['pages', 'owned', 'using', 'opened', 'lessons'] as const) p[k] = [...new Set(words(raw[k]))];
+  p.using = p.using.filter((id) => p.owned.includes(id));
+  if (typeof raw.money === 'number' && raw.money > 0 && Number.isFinite(raw.money)) p.money = Math.floor(raw.money);
   if (isObject(raw.jobs)) for (const [id, r] of Object.entries(raw.jobs)) {
     if (!isObject(r) || !Array.isArray(r.stars)) continue;
     p.jobs[id] = { stars: [0, 1, 2].map((i) => (r.stars as unknown[])[i] === true) as Stars, plays: typeof r.plays === 'number' && r.plays > 0 ? Math.floor(r.plays) : 1 };
@@ -39,8 +49,26 @@ export function recordJob(p: Progress, id: string, stars: Stars, faults?: string
   return { ...p, jobs: { ...p.jobs, [id]: record } };
 }
 /** Order is the career order. The first job is always open, the rest open one by one. */
-export const isOpen = (p: Progress, order: string[], id: string) => { const i = order.indexOf(id); return i === 0 || !!p.jobs[id] || !!p.jobs[order[i - 1]]; };
-export const nextJob = (p: Progress, order: string[]) => order.find((id) => !p.jobs[id]) ?? order[order.length - 1];
+export const isOpen = (p: Progress, order: string[], id: string) => { const i = order.indexOf(id); return i === 0 || !!p.jobs[id] || p.opened.includes(id) || !!p.jobs[order[i - 1]]; };
+/** The first unfinished job, counting from the last place that was opened early. */
+export const nextJob = (p: Progress, order: string[]) => {
+  const from = Math.max(0, ...p.opened.map((id) => order.indexOf(id)));
+  return order.slice(from).find((id) => !p.jobs[id]) ?? order.find((id) => !p.jobs[id]) ?? order[order.length - 1];
+};
+/** Opens a job without finishing the ones before it. */
+export const openEarly = (p: Progress, id: string): Progress => (p.opened.includes(id) ? p : { ...p, opened: [...p.opened, id] });
+
+/** Buys something, or leaves everything as it is when it is owned already or too dear. New things are put to use at once. */
+export function buy(p: Progress, item: { id: string; price: number; kind: string }, all: { id: string; kind: string }[]): Progress {
+  if (p.owned.includes(item.id) || p.money < item.price) return p;
+  return use({ ...p, money: p.money - item.price, owned: [...p.owned, item.id] }, item, all, true);
+}
+/** Puts something you own to use or away. Only one pair of gloves fits. */
+export function use(p: Progress, item: { id: string; kind: string }, all: { id: string; kind: string }[], on: boolean): Progress {
+  if (!p.owned.includes(item.id)) return p;
+  const rivals = on && item.kind === 'gloves' ? all.filter((g) => g.kind === 'gloves').map((g) => g.id) : [item.id];
+  return { ...p, using: [...p.using.filter((id) => !rivals.includes(id)), ...(on ? [item.id] : [])] };
+}
 export const starCount = (p: Progress) => Object.values(p.jobs).reduce((n, j) => n + j.stars.filter(Boolean).length, 0);
 
 export const exportSave = (progress: Progress, notes: string) => JSON.stringify({ game: GAME, version: 1, ...progress, notes }, null, 2);

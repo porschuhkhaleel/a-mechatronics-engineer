@@ -12,7 +12,7 @@ export interface PartPlan {
   dead?: boolean;
 }
 /** Ends are "TAG.pin" for a loose part or a hole such as "j3" or "T+3". */
-export interface WirePlan { tag: string; a: string; b: string; colour: WireColour; zone?: string; name?: string }
+export interface WirePlan { tag: string; a: string; b: string; colour: WireColour; zone?: string; name?: string; /** Snapped inside from the start. */ broken?: boolean }
 export interface Plan { board?: boolean; parts: PartPlan[]; wires: WirePlan[] }
 /** Plan tags to the ids of what is on the bench now. */
 export type Tags = Record<string, string>;
@@ -29,6 +29,9 @@ export function layOut(bench: Bench, plan: Plan, tags: Tags = {}): Tags {
     else tags[p.tag] = bench.addPart(p.spec, p.x ?? 0, p.z ?? 0, p.rot);
     if (p.dead) bench.tamperPart(tags[p.tag], { failed: true, stress: 1 });
   }
-  for (const w of plan.wires) tags[w.tag] = bench.addWire(terminalOf(tags, w.a), terminalOf(tags, w.b), w.colour)!;
+  for (const w of plan.wires) {
+    tags[w.tag] = bench.addWire(terminalOf(tags, w.a), terminalOf(tags, w.b), w.colour)!;
+    if (w.broken) bench.tamperWire(tags[w.tag], { broken: true });
+  }
   return tags;
 }
