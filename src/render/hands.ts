@@ -24,11 +24,11 @@ const POSES: Record<PoseName, Pose> = {
 interface Chain { base: THREE.Vector3; yaw: number; pitch: number; lengths: number[]; radii: number[] }
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const CHAINS: Chain[] = [
-  { base: v(-0.55, 0.05, -1.08), yaw: 0.1, pitch: 0, lengths: [0.5, 0.33, 0.25], radii: [0.218, 0.2, 0.182, 0.148] },
-  { base: v(-0.178, 0.085, -1.17), yaw: 0.02, pitch: 0, lengths: [0.56, 0.37, 0.26], radii: [0.225, 0.205, 0.185, 0.15] },
-  { base: v(0.196, 0.06, -1.12), yaw: -0.05, pitch: 0, lengths: [0.52, 0.35, 0.25], radii: [0.214, 0.195, 0.178, 0.146] },
-  { base: v(0.54, -0.02, -0.97), yaw: -0.15, pitch: 0, lengths: [0.4, 0.27, 0.21], radii: [0.188, 0.172, 0.156, 0.13] },
-  { base: v(-0.39, -0.09, -0.26), yaw: 0.95, pitch: 0, lengths: [0.48, 0.41, 0.3], radii: [0.3, 0.245, 0.222, 0.172] },
+  { base: v(-0.66, 0.05, -1.08), yaw: 0.12, pitch: 0, lengths: [0.5, 0.34, 0.26], radii: [0.252, 0.232, 0.212, 0.174] },
+  { base: v(-0.215, 0.09, -1.17), yaw: 0.03, pitch: 0, lengths: [0.56, 0.38, 0.27], radii: [0.26, 0.238, 0.216, 0.176] },
+  { base: v(0.235, 0.065, -1.12), yaw: -0.06, pitch: 0, lengths: [0.52, 0.36, 0.26], radii: [0.248, 0.227, 0.208, 0.171] },
+  { base: v(0.645, -0.02, -0.97), yaw: -0.17, pitch: 0, lengths: [0.4, 0.28, 0.22], radii: [0.218, 0.2, 0.182, 0.152] },
+  { base: v(-0.48, -0.1, -0.26), yaw: 0.95, pitch: 0, lengths: [0.5, 0.42, 0.31], radii: [0.345, 0.285, 0.258, 0.2] },
 ];
 const THUMB = 4, scratch = new THREE.Vector3();
 /** Bones: forearm, hand, then three per chain. */
@@ -41,19 +41,19 @@ const SLEEVE_FROM = 2.75, SLEEVE_LENGTH = 7.4;
 
 function buildHand(): THREE.BufferGeometry {
   const { skin, knuckle, nail } = PAINT, clay = new Clay();
-  clay.limb([0, 0, 3.3], [0, 0, 1.5], 0.41, 0.39, skin).limb([0, 0, 1.7], [0, 0, 0.12], 0.43, 0.37, skin, { blend: 0.2 })
-    .ball([-0.22, 0.09, 1.75], [0.37, 0.39, 1.1], skin, { rot: [0, 0.05, 0], blend: 0.1 }).ball([0.25, 0.0, 1.9], [0.35, 0.41, 1.0], skin, { rot: [0, -0.07, 0], blend: 0.1 }) // forearm muscle, both sides
-    .limb([0.08, 0.45, 1.7], [0.04, 0.385, 0.7], 0.03, 0.022, skin, { blend: 0.05 }) // vein
-    .limb([-0.05, 0.37, 0.95], [-0.02, 0.33, 0.05], 0.05, 0.03, skin, { blend: 0.07 }) // tendon over the wrist
-    .ball([0.28, 0.17, 0.08], 0.13, skin, { blend: 0.12 }) // wrist bone
-    .ball([0, -0.02, -0.55], [0.62, 0.31, 0.64], skin, { blend: 0.14 })
-    .ball([0.41, -0.14, -0.42], [0.27, 0.25, 0.46], skin, { blend: 0.12 }) // heel of the hand
-    .ball([-0.4, -0.14, -0.42], [0.29, 0.26, 0.4], skin, { rot: [0, 0.5, 0], blend: 0.1 }); // thumb muscle
+  clay.limb([0, 0, 3.3], [0, 0, 1.5], 0.5, 0.46, skin).limb([0, 0, 1.7], [0, 0, 0.12], 0.5, 0.42, skin, { blend: 0.2 })
+    .ball([-0.29, 0.09, 1.75], [0.45, 0.44, 1.1], skin, { rot: [0, 0.05, 0], blend: 0.1 }).ball([0.32, 0.0, 1.9], [0.43, 0.46, 1.0], skin, { rot: [0, -0.07, 0], blend: 0.1 }) // forearm muscle, both sides
+    .limb([0.08, 0.51, 1.7], [0.04, 0.44, 0.7], 0.03, 0.022, skin, { blend: 0.05 }) // vein
+    .limb([-0.05, 0.43, 0.95], [-0.02, 0.375, 0.05], 0.05, 0.03, skin, { blend: 0.07 }) // tendon over the wrist
+    .ball([0.34, 0.19, 0.08], 0.14, skin, { blend: 0.12 }) // wrist bone
+    .ball([0, -0.02, -0.55], [0.76, 0.335, 0.66], skin, { blend: 0.14 })
+    .ball([0.5, -0.15, -0.42], [0.32, 0.28, 0.48], skin, { blend: 0.12 }) // heel of the hand
+    .ball([-0.49, -0.15, -0.42], [0.34, 0.29, 0.42], skin, { rot: [0, 0.5, 0], blend: 0.1 }); // thumb muscle
   CHAINS.forEach((c, i) => {
     const dir = heading(c), at = c.base.clone();
     if (i !== THUMB) {
-      clay.limb([c.base.x * 0.45, 0.02, -0.12], [at.x, at.y, at.z], 0.235, c.radii[0] * 1.02, skin, { blend: 0.07 })
-        .limb([c.base.x * 0.5, 0.28, -0.3], [at.x, at.y + 0.172, at.z + 0.05], 0.028, 0.048, skin, { blend: 0.05 }); // tendon
+      clay.limb([c.base.x * 0.45, 0.02, -0.12], [at.x, at.y, at.z], 0.27, c.radii[0] * 1.02, skin, { blend: 0.07 })
+        .limb([c.base.x * 0.5, 0.31, -0.3], [at.x, at.y + 0.205, at.z + 0.05], 0.028, 0.048, skin, { blend: 0.05 }); // tendon
     }
     c.lengths.forEach((len, j) => {
       const end = at.clone().addScaledVector(dir, len);
@@ -71,12 +71,12 @@ function buildHand(): THREE.BufferGeometry {
   const p = v(0, 0, 0), soft = THREE.MathUtils.smoothstep;
   for (let i = 0; i < pos.count; i++) {
     p.fromBufferAttribute(pos, i);
-    let bones: [number, number][] = [[1, 1]], best = 0.52;
+    let bones: [number, number][] = [[1, 1]], best = 0.6;
     CHAINS.forEach((c, n) => {
       const dir = heading(c), d = p.clone().sub(c.base), s = d.dot(dir), away = d.addScaledVector(dir, -s).length();
       if (s < -0.099 || away > best) return;
       best = away;
-      const hold = n === THUMB ? 1 - soft(away, 0.34, 0.52) : 1;
+      const hold = n === THUMB ? 1 - soft(away, 0.4, 0.6) : 1;
       let from = 1, start = 0;
       bones = [];
       c.lengths.forEach((len, j) => {
@@ -98,14 +98,14 @@ function buildHand(): THREE.BufferGeometry {
 /** Work shirt, rolled to the forearm, with creases that bunch up behind the roll. */
 function buildSleeve(): THREE.BufferGeometry {
   const { shirt, shirtDark } = PAINT, clay = new Clay();
-  clay.limb([0, 0, 0.3], [0, 0, SLEEVE_LENGTH], 0.47, 0.54, shirt)
-    .ball([0, 0, 0.16], [0.56, 0.53, 0.18], shirtDark, { rot: [0.08, 0.05, 0], blend: 0.04 })
-    .ball([0.01, 0.01, 0.36], [0.575, 0.545, 0.16], shirt, { rot: [-0.06, -0.05, 0], blend: 0.03 });
+  clay.limb([0, 0, 0.3], [0, 0, SLEEVE_LENGTH], 0.58, 0.95, shirt)
+    .ball([0, 0, 0.16], [0.69, 0.64, 0.2], shirtDark, { rot: [0.08, 0.05, 0], blend: 0.04 })
+    .ball([0.01, 0.01, 0.36], [0.705, 0.655, 0.18], shirt, { rot: [-0.06, -0.05, 0], blend: 0.03 });
   for (let i = 0; i < 9; i++) {
-    const z = 0.68 + i * 0.36 + (i % 3) * 0.08, r = 0.48 + z * 0.012, lean = ((i * 37) % 11) / 11 - 0.5;
+    const z = 0.68 + i * 0.36 + (i % 3) * 0.08, r = 0.575 + z * 0.052, lean = ((i * 37) % 11) / 11 - 0.5;
     clay.ball([lean * 0.1, 0.03, z], [r * 1.06, r * 1.05, 0.08 + (i % 2) * 0.05], i % 3 ? shirt : shirtDark, { rot: [lean * 0.9, 0.35 - lean, 0], blend: 0.09 });
   }
-  clay.ball([0, 0, -0.1], [0.46, 0.46, 0.2], shirtDark, { cut: true, blend: 0.03 });
+  clay.ball([0, 0, -0.1], [0.58, 0.55, 0.2], shirtDark, { cut: true, blend: 0.03 });
   return clay.geometry(0.115);
 }
 
@@ -116,8 +116,8 @@ export interface Surface {
 }
 /** The volume of the hand as balls: [bone, x, y, z, radius]. */
 const FLESH: [number, number, number, number, number][] = [
-  [0, 0, 0, 0.5, 0.37], [0, 0, 0, 1.1, 0.43], [0, 0, 0, 1.8, 0.47], [1, 0, 0, 0, 0.35],
-  ...[-0.33, 0, 0.36].flatMap((x): [number, number, number, number, number][] => [[1, x, -0.05, -0.35, 0.3], [1, x, -0.01, -0.72, 0.28]]),
+  [0, 0, 0, 0.5, 0.43], [0, -0.16, 0, 1.1, 0.46], [0, 0.18, 0, 1.1, 0.46], [0, -0.2, 0, 1.8, 0.5], [0, 0.22, 0, 1.8, 0.5], [1, 0, 0, 0, 0.42],
+  ...[-0.44, 0, 0.47].flatMap((x): [number, number, number, number, number][] => [[1, x, -0.05, -0.35, 0.33], [1, x, -0.01, -0.72, 0.31]]),
   ...CHAINS.flatMap((c, i) => [0, 1, 2].map((j): [number, number, number, number, number] => [boneOf(i, j), 0, 0, 0, c.radii[j]])),
   ...CHAINS.map((c, i): [number, number, number, number, number] => [boneOf(i, 2), 0, 0, -c.lengths[2], c.radii[3]]),
 ];
@@ -152,7 +152,7 @@ export class Hand {
   private wrap = [0, 0, 0, 0];
 
   constructor(private side: 1 | -1) {
-    this.group.scale.setScalar(0.68);
+    this.group.scale.setScalar(0.72);
     this.group.scale.x *= side;
     const [arm, hand] = [new THREE.Bone(), new THREE.Bone()];
     arm.add(hand);
@@ -167,9 +167,9 @@ export class Hand {
         parent = bone;
       }
     }
-    this.indexTip.position.z = -CHAINS[0].lengths[2] - 0.13;
+    this.indexTip.position.z = -CHAINS[0].lengths[2] - 0.15;
     this.bones[boneOf(0, 2)].add(this.indexTip);
-    this.palmTip.position.set(0, -0.36, -0.95);
+    this.palmTip.position.set(0, -0.38, -0.95);
     hand.add(this.palmTip);
 
     const skin = new THREE.SkinnedMesh((handGeometry ??= buildHand()), solid);

@@ -905,7 +905,7 @@ export class Game {
       case 'meter': return 'Click a symbol to turn the dial.';
       case 'ticket': return 'Click to read the ticket.';
       case 'notes': return 'Click to write in your notebook.';
-      case 'cat': return 'Move over her to stroke her.';
+      case 'cat': return 'Pet her';
       case 'treats': return 'Click to take a treat.';
     }
     if (!this.bench.parts.some((p) => p.spec.kind === 'led')) return 'Take an LED from the shelf at the back.';
