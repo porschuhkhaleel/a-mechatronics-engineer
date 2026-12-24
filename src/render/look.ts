@@ -53,6 +53,10 @@ export const PAINT = {
   mug: f(0xb9b2a0, 'plastic'),
   skin: f(0xb07d5d, 'skin'), knuckle: f(0x9a6349, 'skin'), nail: f(0xcfa68c, 'plastic'),
   profSkin: f(0xd6a688, 'skin'), profShade: f(0xa2735d, 'skin'), profLip: f(0x8a5548, 'skin'), hair: f(0x857d74, 'fur'), hairLight: f(0xb3ada3, 'fur'),
+  // Berta: headscarf, checked shirt, dungarees
+  bertaSkin: f(0xd99a78, 'skin'), bertaShade: f(0xa66a50, 'skin'), bertaLip: f(0x9a4d44, 'skin'), ginger: f(0x9c5a34, 'fur'), gingerLight: f(0xb9a08c, 'fur'),
+  scarf: f(0x8a3b34, 'cloth'), scarfDark: f(0x6b2c29, 'cloth'), checked: f(0xa9573f, 'cloth'), overall: f(0x3d5068, 'cloth'), overallDark: f(0x31425a, 'cloth'),
+  gloveLeather: f(0xa8763f, 'cloth'), gloveBlue: f(0x4478b8, 'rubber'), duck: f(0xe2b62a, 'plastic'), beak: f(0xc9642a, 'plastic'), tin: f(0x8d9a9c, 'metal'),
   shirt: f(0x5f7080, 'cloth'), shirtDark: f(0x4c5b69, 'cloth'), coat: f(0xb9b5a6, 'cloth'), coatShade: f(0x98947f, 'cloth'), tie: f(0x5b2a2c, 'cloth'), collar: f(0x8b9aa6, 'cloth'),
   // Mozi: charcoal grey, not black, with soft tabby shading
   catCoat: f(0x5b5b62, 'fur'), catDark: f(0x3b3b42, 'fur'), catWhite: f(0xe4dfd4, 'fur'), catPink: f(0xd08a86, 'skin'), catEar: f(0x9a736e, 'skin'), catEye: f(0xbccb4a, 'plastic'), tongue: f(0xd4736f, 'skin'),
@@ -71,12 +75,12 @@ export const SIGNAL = {
     violet: 0x7a43b0, grey: 0x85858a, white: 0xe8e6de, gold: 0xb8892c,
   } as Record<string, number>,
   resistor: f(0xc9ab7c, 'plastic'),
-  /** Electricity view: colour for 0 V, half way and 9 V. The number is always written next to it. */
+  /** Electricity view: colour for 0 V, half way and a full battery. The number is always written next to it. */
   volts: [0x3f7fd0, 0xb9b2c0, 0xf07a2c],
 };
 const low = new THREE.Color(SIGNAL.volts[0]), mid = new THREE.Color(SIGNAL.volts[1]), high = new THREE.Color(SIGNAL.volts[2]);
-export function voltColour(volts: number, out = new THREE.Color()): THREE.Color {
-  const t = Math.max(0, Math.min(1, volts / 9));
+export function voltColour(volts: number, full = 9, out = new THREE.Color()): THREE.Color {
+  const t = Math.max(0, Math.min(1, volts / full));
   return t < 0.5 ? out.copy(low).lerp(mid, t * 2) : out.copy(mid).lerp(high, t * 2 - 1);
 }
 

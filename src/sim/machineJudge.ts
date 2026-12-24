@@ -101,6 +101,8 @@ export function judgeMachine(bench: Bench, goal: MachineGoal): Verdict {
   const { amps, run: r, name } = running(ahead), speed = rpm(r.out);
   const see = (problem: Problem, text: string) => no(problem, goal.symptomsOnly ? machineSymptom(ahead, goal.minRpm) : text);
   for (const p of ahead.parts) if (isBattery(p) && ahead.state(p.id).amps > 30) return no('short', `${ampsText(ahead.state(p.id).amps)} is pouring out of the battery and straight back in. That is a short circuit.`);
+  // Driven down while it stands on the floor, a hoist does nothing at all: its end switch is open.
+  if (data.hoist && r.height <= 0 && amps < 0.02 && ahead.state(motor.id).volts < -1) return no('backwards', `The ${name} is trying to go down, and it is down already. Swap the two leads on the motor, and the current runs through it the other way.`);
   if (amps < 0.02 && Math.abs(r.omega) < 1) return see('stopped', gap(ahead));
   if (Math.abs(speed) < 1) return see('stalled', `The motor gets ${ampsText(amps)} and does not turn. It is stalled: ${data.hoist ? 'the load needs more torque than it has, so give it slower gears.' : 'something is holding it.'}`);
   if (Math.sign(speed) !== goal.way) return no('backwards', `The ${name} turns backwards. Swap the two leads on the motor, and the current runs through it the other way.`);

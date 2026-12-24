@@ -14,11 +14,20 @@ const STOPS: { mode: MeterMode; angle: number; label: string }[] = [
   { mode: 'acv', angle: -0.4, label: 'V~' },
   { mode: 'ohm', angle: 0.4, label: 'Ω' },
   { mode: 'cont', angle: 1.15, label: '•))' },
-  { mode: 'ma', angle: 2.05, label: 'mA=' },
+  { mode: 'ma', angle: 1.76, label: 'mA=' },
+  { mode: 'amp', angle: 2.36, label: '10A=' },
 ];
 export const MODE_NAMES: Record<MeterMode, string> = {
-  off: 'Off', dcv: 'Volts, DC (steady)', acv: 'Volts, AC (alternating)', ohm: 'Resistance', cont: 'Continuity: beeps if connected', ma: 'Current, DC (in the loop only)',
+  off: 'Off', dcv: 'Volts, DC (steady)', acv: 'Volts, AC (alternating)', ohm: 'Resistance', cont: 'Continuity: beeps if connected', ma: 'Small current, DC (in the loop only, 500 mA at most)', amp: 'Big current, DC (in the loop only, 10 A at most)',
 };
+
+/** Clamp meter: jaws that go round one lead. The tip of the jaws is the origin. */
+export function clampModel(): THREE.Group {
+  const g = new THREE.Group(), s = new Sculpt();
+  s.ring(0.3, 0.075, PAINT.charcoal, { p: [0, 0, 0] }, 24).box(0.62, 0.34, 0.2, PAINT.ochre, { p: [0, 0.42, 0] }, 0.06).box(0.56, 1.05, 0.26, PAINT.charcoal, { p: [0, 1.05, 0] }, 0.07).box(0.4, 0.24, 0.02, PAINT.putty, { p: [0, 1.32, 0.135] }, 0.01).box(0.16, 0.3, 0.12, PAINT.ochre, { p: [-0.36, 0.72, 0], r: [0, 0, 0.3] }, 0.03);
+  g.add(s.mesh()); g.traverse((o) => { o.raycast = () => {}; }); g.visible = false;
+  return g;
+}
 
 const SEGMENTS: Record<string, string> = {
   '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', '-': 'g', O: 'abcdef', L: 'fed',
@@ -77,10 +86,10 @@ export class MeterView {
       g.strokeStyle = SIGNAL_CSS; g.lineWidth = 3; g.beginPath(); g.arc(px(DIAL.x), px(DIAL.y), px(0.7), 0.42, 0.72); g.stroke();
       for (const s of STOPS) {
         const [x, y] = spot(s.angle, DIAL.labels);
-        g.fillStyle = s.mode === 'ma' ? '#e07a5c' : s.mode === 'off' ? '#a8a294' : '#e2dac4';
-        g.font = `600 ${s.mode === 'off' ? 25 : 33}px ${FONT}`; g.fillText(s.label, x, y + 2);
+        g.fillStyle = s.mode === 'ma' || s.mode === 'amp' ? '#e07a5c' : s.mode === 'off' ? '#a8a294' : '#e2dac4';
+        g.font = `600 ${s.mode === 'off' ? 25 : s.mode === 'amp' ? 29 : 33}px ${FONT}`; g.fillText(s.label, x, y + 2);
       }
-      g.fillStyle = '#a8a294'; g.font = `500 17px ${FONT}`; g.fillText('COM', px(0.84), px(3.72)); g.fillText('V Ω mA', px(1.98), px(3.68)); g.fillText('500 mA fuse', px(1.98), px(3.82) - 1);
+      g.fillStyle = '#a8a294'; g.font = `500 17px ${FONT}`; g.fillText('COM', px(0.84), px(3.72)); g.fillText('V Ω A', px(1.98), px(3.66)); g.fillText('mA: 500 mA fuse', px(1.86), px(3.82) - 1);
       g.fillStyle = PRINT.sticky; g.save(); g.translate(px(0.34), px(3.62)); g.rotate(0.05); g.fillRect(-38, -19, 78, 40); g.fillStyle = PRINT.ink; g.font = `400 25px ${HAND_FONT}`; g.fillText('no. 7', 0, 2); g.restore();
       age(g, 1.2);
     }).texture);
@@ -134,6 +143,9 @@ export class MeterView {
   }
   get screenCentre() { return this.tilted.localToWorld(new THREE.Vector3(0, 0, -0.3)); }
 
+  /** Where a dial position is, for pointing at it. */
+  dialSpot(mode: MeterMode) { const { angle } = STOPS.find((s) => s.mode === mode)!; return this.tilted.localToWorld(new THREE.Vector3(DIAL.x - FACE_W / 2 + Math.sin(angle) * DIAL.labels, 0.12, DIAL.y - FACE_H / 2 - Math.cos(angle) * DIAL.labels)); }
+
   /** Which dial position a click on the face means, or null for the display area. */
   modeAt(world: THREE.Vector3): MeterMode | null {
     const p = this.tilted.worldToLocal(world.clone());
@@ -160,7 +172,7 @@ export class MeterView {
     const inner = g.createLinearGradient(0, 0, 0, 40); inner.addColorStop(0, 'rgba(10,14,10,0.5)'); inner.addColorStop(1, 'rgba(10,14,10,0)'); g.fillStyle = inner; g.fillRect(0, 0, 320, 40);
     if (mode !== 'off') {
       g.fillStyle = PRINT.lcdInk;
-      const h = 72, w = 38, y = 46;
+      const digits = r.text.replace('.', '').length, h = 72, w = digits > 4 ? 236 / digits - 11 : 38, y = 46; // the better meter has more to show
       let x = 246;
       for (let i = r.text.length - 1; i >= 0; i--) {
         if (r.text[i] === '.') { g.fillRect(x - 7, y + h - 9, 9, 9); continue; }
@@ -169,7 +181,7 @@ export class MeterView {
       }
       g.font = `600 34px ${FONT}`; g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillText(r.unit, 252, 116);
       g.font = `600 23px ${FONT}`;
-      g.fillText({ dcv: 'DC', acv: 'AC', ohm: 'Ω', cont: r.beep ? '•)))' : '•)', ma: 'DC', off: '' }[mode], 18, 34);
+      g.fillText({ dcv: 'DC', acv: 'AC', ohm: 'Ω', cont: r.beep ? '•)))' : '•)', ma: 'DC', amp: 'DC', off: '' }[mode], 18, 34);
       if (r.live) { g.fillRect(86, 12, 216, 28); g.fillStyle = PRINT.lcd; g.fillText('⚠ CIRCUIT LIVE', 96, 34); }
     }
     texture.needsUpdate = true;

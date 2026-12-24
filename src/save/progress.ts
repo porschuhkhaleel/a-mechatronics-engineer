@@ -55,6 +55,8 @@ export const nextJob = (p: Progress, order: string[]) => {
   const from = Math.max(0, ...p.opened.map((id) => order.indexOf(id)));
   return order.slice(from).find((id) => !p.jobs[id]) ?? order.find((id) => !p.jobs[id]) ?? order[order.length - 1];
 };
+/** The tutorial a new player still has to do before the first job, or null. */
+export const dueLesson = (p: Progress) => (Object.keys(p.jobs).length ? null : ['volts', 'amps'].find((id) => !p.lessons.includes(id)) ?? null);
 /** Opens a job without finishing the ones before it. */
 export const openEarly = (p: Progress, id: string): Progress => (p.opened.includes(id) ? p : { ...p, opened: [...p.opened, id] });
 

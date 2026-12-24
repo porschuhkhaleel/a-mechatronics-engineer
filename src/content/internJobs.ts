@@ -82,7 +82,8 @@ export const INTERN: JobData[] = [
       { id: 'light', text: 'Current with the 5 kg toolbox', mode: 'amp', part: 'motor', way: 1, kg: 5, done: '{value} with the toolbox. Now hang the crate on it, and listen.', hint: 'Meter on 10A=, in the loop with the motor. It only counts while the load is going up.', look: 'Switch off, take out the lead between the switch and the hoist, probes on the two bare ends. The toolbox has to be on the hook.' },
       { id: 'heavy', text: 'Current with the 25 kg crate, going up', mode: 'amp', part: 'motor', way: 1, kg: 25, done: '{value} with five times the weight. Slower, but the motor stays cool.', page: 'gears', hint: 'The crate has to move first. Which pair of gears trades the most speed for strength?', look: 'The smallest gear on the motor and the biggest on the drum: 10 teeth driving 80 is eight times slower and eight times stronger.' },
     ],
-    start: { parts: bench('hoist', 'the hoist'), wires: LOOP },
+    // Further forward than usual, so that nothing stands in front of the drawers.
+    start: { parts: [at('BAT', BAT12, -3.7, 1.1, 'the battery'), at('SW', SWITCH, -0.6, 2.6, 'the switch'), at('M', motor('hoist'), 2.9, 1.9, 'the hoist', 'hoist')], wires: LOOP },
     shelf: [gear(10), gear(20), gear(40), gear(80), { kind: 'weight', kg: 5 }, { kind: 'weight', kg: 25 }],
     pages: { fail: ['stall'], done: ['gears'] },
     lines: {

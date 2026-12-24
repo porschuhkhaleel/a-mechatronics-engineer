@@ -1,15 +1,18 @@
 import * as THREE from 'three';
 import { partName, type PartSpec, ohmsText } from '../sim/parts';
+import { Clay } from './clay';
 import { boardModel } from './boardView';
 import { FONT, HAND_FONT, LIGHT, PAINT, PRINT, deskMaterial } from './look';
 import { CAT_AT, JAR_AT } from './cat';
-import { PartView } from './partViews';
+import { FOOTPRINT, PartView } from './partViews';
 import { DESK, Sculpt, age, card, ease, paint, setHot } from './sculpt';
 
 /** The area where parts may be placed. */
 export const MAT = { minX: -4.9, maxX: 4.7, minZ: -2.1, maxZ: 4.0 };
 
 const SLOTS = 6, SLOT = 1.66;
+/** What fits on a drawer label. */
+const shortName = (s: PartSpec) => (s.kind === 'switch' ? (s.amps ? 'Switch, 0.5 A' : 'Switch') : s.kind === 'fuse' ? `Fuse ${s.amps} A` : s.kind === 'gear' ? `${s.teeth} teeth` : s.kind === 'transistor' ? 'Transistor' : s.kind === 'bearing' ? 'Bearing' : s.kind === 'hbridge' ? 'H-bridge' : s.kind === 'relay' ? 'Relay' : partName(s));
 export interface Bin { spec: PartSpec; group: THREE.Group; lift: number; hot: boolean }
 
 /** Dark smudges baked under things that never move: x, z, half width, half depth. */
@@ -135,7 +138,54 @@ function wallTexture() {
   }).texture;
 }
 
+/** Painted brick, a roller door on the yard, tool board and the firm's sign. */
+function workshopTexture() {
+  const W = 2048, H = 640;
+  return paint(W, H, (g) => {
+    const U = W / 46, X = (x: number) => (x + 23) * U, Y = (y: number) => (6.2 - y) * U;
+    const box = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(X(x), Y(y), w * U, h * U); };
+    g.fillStyle = '#4a4238'; g.fillRect(0, 0, W, H);
+    for (let row = 0, y = 0; y < H; y += 15, row++) for (let x = -(row % 2) * 19; x < W; x += 38) { g.fillStyle = `rgba(${Math.random() > 0.5 ? '110,92,72' : '30,24,20'},${0.05 + Math.random() * 0.14})`; g.fillRect(x + 1, y + 1, 36, 13); g.fillStyle = 'rgba(18,14,12,0.4)'; g.fillRect(x, y + 14, 38, 1.4); g.fillRect(x + 37, y, 1.4, 15); }
+    box(-23, 0.7, 46, 8, '#2b3a38'); box(-23, 0.76, 46, 0.09, '#8a7a3e'); // oil-proof dado and its yellow line
+    // roller door, half up: dusk in the yard
+    box(-15.2, 5.6, 6.2, 7, '#24282a'); const sky = g.createLinearGradient(0, Y(3.2), 0, Y(0.4)); sky.addColorStop(0, '#5d5966'); sky.addColorStop(1, '#a8744a');
+    g.fillStyle = sky; g.fillRect(X(-14.9), Y(3.1), 5.6 * U, 4 * U);
+    box(-14.9, 1.5, 5.6, 3, '#26241f'); g.fillStyle = '#1b1a1a'; g.fillRect(X(-13.6), Y(2.15), 2.4 * U, 1.1 * U); g.fillRect(X(-13.2), Y(2.75), 1.5 * U, 0.8 * U); box(-13.0, 2.55, 0.5, 0.45, '#8d7f6a'); // a van that has been here since spring
+    for (let i = 0; i < 9; i++) box(-14.9, 5.5 - i * 0.27, 5.6, 0.24, i % 2 ? '#5a625f' : '#4b5350');
+    // tool board: every tool has its outline, and some have only that
+    box(-4.2, 4.6, 6.6, 3.5, '#6a5233'); g.fillStyle = 'rgba(30,20,12,0.45)'; for (let x = -4.0; x < 2.3; x += 0.3) for (let y = 4.45; y > 1.2; y -= 0.3) { g.beginPath(); g.arc(X(x), Y(y), 1.4, 0, 7); g.fill(); }
+    const tool = (x: number, y: number, draw: (fill: boolean) => void, here = true) => { g.save(); g.translate(X(x), Y(y)); g.strokeStyle = 'rgba(226,214,180,0.75)'; g.lineWidth = 2; draw(false); if (here) { g.fillStyle = '#2a2b2d'; g.translate(3, 2); draw(true); } g.restore(); };
+    const spanner = (n: number) => (fill: boolean) => { g.beginPath(); g.arc(0, 0, n * 0.55, 0.9, Math.PI * 2 + 2.2); g.lineTo(-n * 0.2, n * 3); g.arc(0, n * 3.4, n * 0.5, -2, 5.1); g.closePath(); if (fill) g.fill(); else g.stroke(); };
+    [16, 14, 12, 10, 8].forEach((n, i) => tool(-3.7 + i * 0.58, 4.1, spanner(n), i !== 2));
+    const hammer = (fill: boolean) => { g.beginPath(); g.rect(-26, -8, 52, 18); g.rect(-5, 10, 10, 62); if (fill) g.fill(); else g.stroke(); };
+    tool(-0.2, 4.1, hammer); tool(1.4, 4.1, hammer, false);
+    const saw = (fill: boolean) => { g.beginPath(); g.moveTo(-50, 0); g.lineTo(46, -8); g.lineTo(46, 12); g.lineTo(-50, 26); g.closePath(); g.rect(48, -16, 30, 36); if (fill) g.fill(); else g.stroke(); };
+    tool(0.3, 2.0, saw);
+    g.fillStyle = 'rgba(226,214,180,0.85)'; g.font = `400 26px ${HAND_FONT}`; g.fillText('WHO has the 12?', X(-3.95), Y(1.85)); g.fillText('and my hammer', X(-3.95), Y(1.35));
+    // the sign
+    g.save(); g.translate(X(-0.9), Y(5.5)); g.rotate(-0.008); g.fillStyle = '#233a4a'; g.fillRect(-172, -26, 344, 50); g.strokeStyle = '#c9b88a'; g.lineWidth = 2.5; g.strokeRect(-166, -20, 332, 38);
+    g.fillStyle = '#dccfa6'; g.font = `700 30px ${FONT}`; g.textAlign = 'center'; g.fillText('Knopf & Daughter', -34, 9); g.font = `500 20px ${FONT}`; g.fillText('repairs since 1961', 112, 7, 100); g.restore();
+    // calendar
+    box(4.6, 2.9, 1.0, 1.4, '#c9bfa4'); box(4.6, 2.9, 1.0, 0.6, '#7a6a4c'); g.fillStyle = '#3a332a'; for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) g.fillRect(X(4.7 + c * 0.14), Y(2.1 - r * 0.15), 3, 3);
+    const lamp = g.createRadialGradient(X(4.6), Y(1.6), 10, X(4.6), Y(1.6), 11 * U);
+    lamp.addColorStop(0, 'rgba(255,178,96,0.42)'); lamp.addColorStop(0.35, 'rgba(230,150,80,0.16)'); lamp.addColorStop(1, 'rgba(200,120,60,0)');
+    g.globalCompositeOperation = 'screen'; g.fillStyle = lamp; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'multiply';
+    const edge = g.createRadialGradient(X(1), Y(1.5), 6 * U, X(1), Y(1.5), 18 * U); edge.addColorStop(0, 'rgba(232,226,214,1)'); edge.addColorStop(1, 'rgba(62,60,66,1)');
+    g.fillStyle = edge; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'source-over';
+  }).texture;
+}
+
+/** What the ticket says about who asks and for when. */
+export interface Place { id: string; place: string; setBy: string; due: string }
+
 export class Room {
+  private wall!: THREE.MeshBasicMaterial;
+  private walls: Record<string, THREE.Texture> = {};
+  private supplyNote!: THREE.Mesh;
+  /** Things bought for the desk. */
+  readonly trinkets: Record<string, THREE.Object3D> = {};
   readonly group = new THREE.Group();
   readonly bins: Bin[] = [];
   readonly ticket = new THREE.Group();
@@ -158,19 +208,34 @@ export class Room {
     this.buildClock();
     this.buildTicket();
     this.buildNotebook();
+    this.buildTrinkets();
     this.board.visible = false;
     this.group.add(this.board);
   }
 
   /** Fills the drawers, writes the ticket and sets out the breadboard for a job. */
-  setJob(shelf: PartSpec[], title: string, stamp: string, options: { board: boolean; blankLabels: boolean }) {
+  setJob(shelf: PartSpec[], title: string, stamp: string, place: Place, options: { board: boolean; blankLabels: boolean }) {
+    this.wall.map = this.walls[place.id] ??= place.id === 'student' ? wallTexture() : workshopTexture();
+    this.supplyNote.visible = place.id === 'student';
     for (const b of this.bins.splice(0)) {
       b.group.removeFromParent();
       b.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.name !== 'rim') { m.geometry.dispose(); (m.material as THREE.MeshLambertMaterial).map?.dispose(); } });
     }
     shelf.forEach((spec, i) => this.addBin(spec, (i - (shelf.length - 1) / 2) * SLOT, i, options.blankLabels));
     this.board.visible = options.board;
-    this.drawTicket(title, stamp);
+    this.drawTicket(title, stamp, place);
+  }
+
+  /** Only for looks: a duck and a tin robot. */
+  private buildTrinkets() {
+    const duck = new Clay().ball([0, 0.3, 0], [0.42, 0.28, 0.34], PAINT.duck).ball([-0.34, 0.44, 0], [0.16, 0.13, 0.12], PAINT.duck, { blend: 0.1 }).ball([0.22, 0.68, 0], 0.23, PAINT.duck, { blend: 0.06 }).limb([0.4, 0.66, 0], [0.55, 0.64, 0], 0.075, 0.05, PAINT.beak, { blend: 0.02 }).ball([0.0, 0.36, 0.3], [0.22, 0.13, 0.07], PAINT.duck, { blend: 0.03 }).mesh(0.045);
+    const eyes = new Sculpt().ball(0.035, PAINT.black, { p: [0.33, 0.76, 0.17] }).ball(0.035, PAINT.black, { p: [0.33, 0.76, -0.17] }).mesh({ rim: false });
+    duck.add(eyes); duck.position.set(-5.72, 0, -2.35); duck.rotation.y = -0.75; duck.scale.setScalar(0.95);
+    const s = new Sculpt().box(0.56, 0.62, 0.36, PAINT.tin, { p: [0, 0.72, 0] }, 0.05).box(0.44, 0.34, 0.32, PAINT.tin, { p: [0.02, 1.24, 0], r: [0, 0, 0.05] }, 0.04).box(0.3, 0.2, 0.02, PAINT.oxblood, { p: [0, 0.76, 0.185] }, 0.01).cyl(0.02, 0.02, 0.22, PAINT.steel, { p: [0.06, 1.5, 0], r: [0, 0, -0.2] }, 6).ball(0.05, PAINT.duck, { p: [0.09, 1.62, 0] });
+    for (const x of [-1, 1]) s.box(0.17, 0.4, 0.2, PAINT.darkSteel, { p: [x * 0.15, 0.24, 0] }, 0.03).box(0.21, 0.1, 0.32, PAINT.oxblood, { p: [x * 0.15, 0.06, 0.04] }, 0.03).rod([[x * 0.3, 0.92, 0], [x * 0.44, 0.76, 0.06], [x * 0.42, 0.56, 0.16]], 0.05, PAINT.steel).cyl(0.055, 0.055, 0.04, PAINT.duck, { p: [x * 0.1 + 0.02, 1.28, 0.17], r: [1.57, 0, 0] }, 12).cyl(0.022, 0.022, 0.05, PAINT.black, { p: [x * 0.1 + 0.02, 1.28, 0.18], r: [1.57, 0, 0] }, 8);
+    const robot = s.mesh(); robot.position.set(-9.05, 0, 0.85); robot.rotation.y = 0.55;
+    Object.assign(this.trinkets, { duck, robot });
+    for (const o of [duck, robot]) { o.visible = false; this.group.add(o); }
   }
 
   private label(w: number, h: number, pos: [number, number, number], rot: [number, number, number], pw: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, opts = {}) {
@@ -185,7 +250,8 @@ export class Room {
     const desk = new THREE.Mesh(new THREE.PlaneGeometry(DESK.maxX - DESK.minX, DESK.maxZ - DESK.minZ), deskMaterial(deskTexture(), shadow));
     desk.rotation.x = -Math.PI / 2;
     desk.position.set((DESK.minX + DESK.maxX) / 2, 0, (DESK.minZ + DESK.maxZ) / 2);
-    const wall = card(46, 14.4, wallTexture(), { unlit: true });
+    const wall = card(46, 14.4, (this.walls.student = wallTexture()), { unlit: true });
+    this.wall = wall.material as THREE.MeshBasicMaterial;
     wall.position.set(0, -1, -11);
     desk.renderOrder = wall.renderOrder = 1; // drawn last, so hidden parts of them cost nothing
     this.group.add(desk, wall, new Sculpt()
@@ -241,7 +307,7 @@ export class Room {
       g.fillStyle = PRINT.sticky; g.fillRect(0, 0, 204, 156); g.fillStyle = PRINT.ink; g.textAlign = 'center';
       g.font = `400 46px ${HAND_FONT}`; g.fillText('Not yet.', 102, 62); g.font = `400 34px ${HAND_FONT}`; g.fillText('I will notice.  W.', 102, 112, 184); age(g);
     }).texture);
-    note.position.set(-0.55, 0.52, 0.94); note.rotation.set(-0.1, 0, 0.07); box.add(note);
+    note.position.set(-0.55, 0.52, 0.94); note.rotation.set(-0.1, 0, 0.07); box.add(note); this.supplyNote = note;
     box.position.set(...at); box.rotation.y = turn;
     this.group.add(box);
   }
@@ -314,7 +380,7 @@ export class Room {
       .cyl(0.04, 0.04, 1.42, m, { p: [-0.69, 0.76, 0], r: [Math.PI / 2, 0, 0] }, 8).cyl(0.04, 0.04, 1.42, m, { p: [0.69, 0.76, 0], r: [Math.PI / 2, 0, 0] }, 8)
       .box(1.26, 0.05, 0.05, PAINT.steel, { p: [0, 0.07, 0.775], r: [-0.14, 0, 0] }, 0.01).box(0.05, 0.42, 0.05, PAINT.steel, { p: [-0.62, 0.27, 0.755], r: [-0.14, 0, 0] }, 0.01).box(0.05, 0.42, 0.05, PAINT.steel, { p: [0.62, 0.27, 0.755], r: [-0.14, 0, 0] }, 0.01);
     group.add(s.mesh());
-    const isLed = spec.kind === 'led', bulky = spec.kind === 'battery9v' || spec.kind === 'switch';
+    const isLed = spec.kind === 'led', bulky = FOOTPRINT[spec.kind] > 1.1 || spec.kind === 'battery9v' || spec.kind === 'weight' || (spec.kind === 'gear' && spec.teeth > 20);
     Sculpt.detail = 0.45;
     for (let k = 0; k < (bulky ? 1 : 3); k++) {
       // Only the body: no glow, no contact smudge.
@@ -323,6 +389,10 @@ export class Room {
       body.position.set((k - 1) * 0.36 + (isLed ? 0.03 : 0), isLed ? 0.08 : 0.26 + k * 0.1, (k % 2) * 0.28 - 0.18);
       body.rotation.set(0.35, isLed ? 0.4 * k : 0.9 + k * 0.5, isLed ? 0.2 * (k - 1) : 0.12);
       if (bulky) { body.scale.setScalar(0.56); body.position.set(0, 0.1, -0.1); body.rotation.set(spec.kind === 'switch' ? 0.5 : 0.12, -0.25, 0.05); }
+      if (spec.kind === 'gear') { body.scale.setScalar(spec.teeth > 40 ? 0.55 : spec.teeth > 20 ? 0.9 : spec.teeth > 10 ? 0.95 : 1.3); if (bulky) body.position.set(0, spec.teeth > 40 ? 0.12 : 0.2, -0.15); }
+      if (spec.kind === 'weight') { body.scale.setScalar(spec.kg > 10 ? 0.95 : 1.1); body.position.set(0, 0.2, -0.1); }
+      if (spec.kind === 'motor') { body.scale.setScalar(0.4); body.position.set(0, 0.15, -0.1); }
+      if (spec.kind === 'transistor') body.scale.setScalar(0.55);
       body.traverse((o) => o.layers.set(0));
       group.add(body);
     }
@@ -330,10 +400,10 @@ export class Room {
     const label = card(1.2, 0.4, paint(264, 88, (g) => {
       g.fillStyle = PRINT.card; g.fillRect(0, 0, 264, 88);
       g.strokeStyle = 'rgba(140,58,44,0.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 72); g.lineTo(264, 72); g.stroke();
-      g.fillStyle = PRINT.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${spec.kind === 'resistor' ? 60 : bulky ? 44 : 48}px ${FONT}`;
+      g.fillStyle = PRINT.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${spec.kind === 'resistor' || spec.kind === 'fuse' ? 60 : bulky ? 44 : 48}px ${FONT}`;
       if (blank && spec.kind === 'resistor') { // somebody soaked the label off
         g.fillStyle = 'rgba(70,84,110,0.16)'; for (let k = 0; k < 5; k++) { g.beginPath(); g.ellipse(40 + k * 48, 42, 40, 20 + (k % 3) * 8, 0, 0, 7); g.fill(); }
-      } else g.fillText(spec.kind === 'resistor' ? ohmsText(spec.ohms) : spec.kind === 'switch' ? 'Switch' : partName(spec), 132, 40, 240);
+      } else g.fillText(spec.kind === 'resistor' ? ohmsText(spec.ohms) : shortName(spec), 132, 40, 240);
       age(g);
     }).texture);
     label.position.set(0, 0.29, 0.768); label.rotation.x = -0.14;
@@ -370,14 +440,14 @@ export class Room {
     age(g); texture.needsUpdate = true;
   }
 
-  private drawTicket(title: string, stamp: string) {
+  private drawTicket(title: string, stamp: string, place: Place) {
     const { g, texture } = this.sheet;
     g.fillStyle = PRINT.card; g.fillRect(0, 0, 436, 560); g.textAlign = 'left';
     g.fillStyle = PRINT.ink; g.font = `700 46px ${FONT}`; g.fillText('Job ticket', 30, 72);
-    g.font = `500 20px ${FONT}`; g.fillStyle = PRINT.faded; g.fillText('Dept. of Electrical Engineering', 30, 102);
+    g.font = `500 20px ${FONT}`; g.fillStyle = PRINT.faded; g.fillText(place.place, 30, 102);
     g.strokeStyle = PRINT.ink; g.lineWidth = 2.5; g.beginPath(); g.moveTo(30, 118); g.lineTo(406, 118); g.stroke();
     const row = (y: number, name: string, value: string) => { g.font = `500 20px ${FONT}`; g.fillStyle = PRINT.faded; g.fillText(name, 30, y); g.font = `400 42px ${HAND_FONT}`; g.fillStyle = '#27324a'; g.fillText(value, 122, y + 4, 284); g.strokeStyle = 'rgba(60,52,40,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(118, y + 12); g.lineTo(406, y + 12); g.stroke(); };
-    row(166, 'Task', title); row(220, 'Set by', 'Wattnot'); row(274, 'Due', 'before I retire');
+    row(166, 'Task', title); row(220, 'Set by', place.setBy); row(274, 'Due', place.due);
     g.strokeStyle = 'rgba(39,50,74,0.55)'; g.lineWidth = 2.2;
     for (let i = 0; i < 4; i++) { g.beginPath(); for (let x = 32; x < 392 - (i % 3) * 70; x += 7) g.lineTo(x, 330 + i * 34 + Math.sin(x * 1.7 + i) * 4 * (x % 5 ? 1 : 0.2)); g.stroke(); }
     g.save(); g.translate(300, 500); g.rotate(-0.16); g.strokeStyle = g.fillStyle = PRINT.stamp; g.globalAlpha = 0.75; g.lineWidth = 4; g.strokeRect(-88, -31, 176, 58); g.font = `700 34px ${FONT}`; g.textAlign = 'center'; g.fillText(stamp, 0, 10); g.restore();

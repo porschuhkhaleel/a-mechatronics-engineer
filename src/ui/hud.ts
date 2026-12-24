@@ -7,22 +7,29 @@ import type { Stars } from '../save/progress';
 import { saveSettings, type Settings } from '../save/settings';
 import type { Question } from '../sim/faults';
 
-export type Tool = 'hands' | 'red' | 'black';
+export type Tool = 'hands' | 'red' | 'black' | 'clamp';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const node = (tag: string, text: string) => { const n = document.createElement(tag); n.textContent = text; return n; };
 
 const button = (text: string, run?: () => void, close = true) => { const b = node('button', text) as HTMLButtonElement; b.className = 'btn'; if (close) b.dataset.close = ''; if (run) b.onclick = run; return b; };
+const euros = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n)} €`;
 const row = (...items: HTMLElement[]) => { const r = node('div', ''); r.className = 'row'; r.append(...items); return r; };
 /** Our own drawings only, never player text. */
 const drawing = (svg: string) => { const d = document.createElement('div'); d.innerHTML = svg; return d; };
 
 export interface JobRow { id: string; title: string; stars: Stars | null; open: boolean; current: boolean }
+export interface RankRows { heading: string; note: string; rows: JobRow[]; skip?: { text: string; id: string } }
+export interface LessonRow { id: string; title: string; about: string; done: boolean }
+export interface GoodsRow { id: string; name: string; text: string; price: number; owned: boolean; using: boolean; afford: boolean }
+/** leave: what the way out is called, or null when there is none yet. */
+export interface LessonCard { title: string; step: number; steps: number; said: string; text: string; leave: string | null }
 export interface TaskRow { text: string; done: boolean; value?: string }
-export interface Result { stars: Stars; why: [string, string, string]; learned: string; promotion?: string; next?: { title: string; go: () => void }; redo: () => void }
+export interface Result { stars: Stars; why: [string, string, string]; learned: string; promotion?: { to: string; words: string }; pay?: { lines: { text: string; euros: number }[]; total: number; money: number }; xp: { gained: number; total: number }; next?: { title: string; go: () => void }; redo: () => void }
 export interface Answer { steps: string[]; why: string; diagram: string; title: string }
 export interface Tag { x: number; y: number; text: string; colour: string }
 
 export interface HudEvents {
+  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void;
   flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
  
   tool(t: Tool): void; colour(c: WireColour): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; notes(text: string): void; settings(s: Settings): void;
@@ -57,7 +64,11 @@ export class Hud {
     $('btn-settings').onclick = () => this.open('settings-box');
     $('btn-flow').onclick = () => on.flow();
     $('btn-jobs').onclick = () => on.jobs();
-    $('new-page').onclick = () => { this.pageTime = 0; $('new-page').hidden = true; this.openNotes('pages'); };
+    $('btn-lessons').onclick = $('btn-learn').onclick = () => on.lessons();
+    $('btn-shop').onclick = () => on.shop();
+    $('btn-thermal').onclick = () => on.thermal();
+    $('btn-scope').onclick = () => on.scope();
+    $('new-page').onclick = () => { this.pageTime = 0; $('new-page').hidden = true; this.slipRun(); };
     $('btn-save-file').onclick = () => on.saveFile();
     $('btn-load-file').onclick = () => $<HTMLInputElement>('load-file').click();
     $<HTMLInputElement>('load-file').onchange = async (e) => {
@@ -75,7 +86,9 @@ export class Hud {
       const outside = (e: MouseEvent) => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
       let began = false;
       d.addEventListener('pointerdown', (e) => { began = outside(e); });
-      d.addEventListener('click', (e) => { if ((began && outside(e)) || (e.target as HTMLElement).dataset.close !== undefined) d.close(); });
+      d.addEventListener('cancel', (e) => { if (d.dataset.must !== undefined) e.preventDefault(); });
+      d.addEventListener('close', () => delete d.dataset.must);
+      d.addEventListener('click', (e) => { if ((began && outside(e) && d.dataset.must === undefined) || (e.target as HTMLElement).dataset.close !== undefined) d.close(); });
     }
     // Buttons must not keep keyboard focus, or Space would press them again.
     $('hud').addEventListener('click', (e) => (e.target as HTMLElement).closest('button')?.blur());
@@ -159,23 +172,92 @@ export class Hud {
       words.append(node('b', `${name}. `), node('span', r.why[i])); li.append(words); stars.append(li);
     });
     const extra: HTMLElement[] = [];
-    if (r.promotion) { const box = node('div', ''); box.className = 'promotion'; box.append(node('strong', 'Promoted to Intern'), node('em', r.promotion)); extra.push(box); }
+    if (r.promotion) { const box = node('div', ''); box.className = 'promotion'; box.append(node('strong', `Promoted to ${r.promotion.to}`), node('em', r.promotion.words));
+      if (!r.next) box.append(node('small', 'Your next workplace is not built yet. Until then every job can be played again, with other faults.')); extra.push(box); }
+    if (r.pay) {
+      const t = document.createElement('table'); t.className = 'pay';
+      for (const [k, v] of [...r.pay.lines.map((l) => [l.text, euros(l.euros)]), ['Paid out', euros(r.pay.total)]]) { const tr = document.createElement('tr'); tr.append(node('td', k), node('td', v)); t.append(tr); }
+      extra.push(t);
+    }
+    const sums = node('p', `${r.xp.gained ? `${r.xp.gained} new experience, ${r.xp.total} in all.` : `${r.xp.total} experience in all.`}${r.pay ? ` You now have ${euros(r.pay.money)}.` : ''}`); sums.className = 'sums';
     const go = r.next ? [button(`Next job: ${r.next.title}`, r.next.go)] : [];
-    $('report-box').replaceChildren(node('h2', `${title}: done`), ...extra, stars, node('p', r.learned), ...answers, row(...go, button('Keep tinkering'), button('Do this job again', r.redo)));
+    $('report-box').replaceChildren(node('h2', `${title}: done`), ...extra.filter((e) => e.tagName !== 'TABLE'), stars, ...extra.filter((e) => e.tagName === 'TABLE'), sums, node('p', r.learned), ...answers, row(...go, button('Keep tinkering'), button('Do this job again', r.redo)));
     this.open('report-box'); $('report-box').scrollTop = 0;
   }
 
-  showJobs(rows: JobRow[], stars: number) {
+  showJobs(ranks: RankRows[], stars: number) {
+    const total = ranks.reduce((n, r) => n + r.rows.length * 3, 0);
+    $('jobs-box').replaceChildren(node('h2', 'All jobs'), node('p', `${stars} of ${total} stars. Finish a job to open the next one; a star once earned is yours to keep.`), ...ranks.flatMap((r) => {
+      const list = document.createElement('ol');
+      r.rows.forEach((j, i) => {
+        const li = document.createElement('li'), marks = node('i', j.stars ? j.stars.map((s) => (s ? '★' : '☆')).join('') : '');
+        if (j.stars) marks.setAttribute('aria-label', `${j.stars.filter(Boolean).length} of 3 stars`);
+        li.classList.toggle('shut', !j.open); li.classList.toggle('here', j.current);
+        li.append(node('b', String(i + 1)), node('span', j.title), marks, j.open ? button(j.stars ? 'Play again' : 'Start', () => this.on.pickJob(j.id)) : node('small', 'Locked'));
+        list.append(li);
+      });
+      const { skip } = r;
+      return [node('h3', r.heading), node('p', r.note), list, ...(skip ? [row(button(skip.text, () => this.on.skipTo(skip.id)))] : [])];
+    }), row(button('Close')));
+    this.open('jobs-box'); $('jobs-box').querySelector('.here')?.scrollIntoView({ block: 'center' });
+  }
+
+  // ---- tutorials ----
+
+  showLessons(rows: LessonRow[], started: boolean) {
     const list = document.createElement('ol');
-    rows.forEach((j, i) => {
-      const li = document.createElement('li'), marks = node('i', j.stars ? j.stars.map((s) => (s ? '★' : '☆')).join('') : '');
-      if (j.stars) marks.setAttribute('aria-label', `${j.stars.filter(Boolean).length} of 3 stars`);
-      li.classList.toggle('shut', !j.open); li.classList.toggle('here', j.current);
-      li.append(node('b', String(i + 1)), node('span', j.title), marks, j.open ? button(j.stars ? 'Play again' : 'Start', () => this.on.pickJob(j.id)) : node('small', 'Locked'));
+    for (const l of rows) {
+      const li = document.createElement('li'), words = document.createElement('div'), mark = node('b', l.done ? '✓' : '');
+      if (l.done) mark.setAttribute('aria-label', 'done');
+      words.append(node('strong', l.title), node('small', l.about));
+      li.append(mark, words, button(l.done ? 'Again' : 'Start', () => this.on.lesson(l.id)));
       list.append(li);
-    });
-    $('jobs-box').replaceChildren(node('h2', 'Student year'), node('p', `${stars} of ${rows.length * 3} stars. Finish a job to open the next one; a star once earned is yours to keep.`), list, row(button('Close')));
-    this.open('jobs-box');
+    }
+    $('lessons-box').replaceChildren(node('h2', 'Tutorial'), node('p', started ? 'A minute or two each, as often as you like. Your job waits exactly as you left it.' : 'A minute or two each, as often as you like.'), list, row(...(started ? [button('Read the notebook pages', () => this.openNotes('pages'))] : []), button('Close')));
+    this.open('lessons-box');
+  }
+  /** The step to do now, or null when no tutorial is running. */
+  lesson(card: LessonCard | null) {
+    const box = $('lesson');
+    box.hidden = !card;
+    for (const id of ['btn-hint', 'btn-ticket']) $(id).hidden = !!card;
+    for (const id of ['btn-jobs', 'btn-lessons']) $(id).hidden = !!card && !card.leave;
+    if (!card) { this.pointers([]); return; }
+    const said = node('p', card.said); said.className = 'said'; said.hidden = !card.said;
+    box.replaceChildren(node('h2', card.title), node('small', `Step ${card.step} of ${card.steps}`), said, node('p', card.text), row(button('Start over', () => this.on.againLesson(), false), ...(card.leave ? [button(card.leave, () => this.on.leaveLesson(), false)] : [])));
+  }
+  lessonDone(title: string, words: string, picture: string, go: { text: string; run: () => void }[]) {
+    $('lessons-box').replaceChildren(node('h2', `${title}: done`), drawing(picture), node('p', words), node('p', 'The Tutorial button at the top brings this back whenever you need it.'), row(...go.map((b) => button(b.text, b.run))));
+    this.open('lessons-box');
+    $('lessons-box').dataset.must = ''; // one of the buttons says where to go next
+  }
+  /** Bouncing arrows at the things a tutorial talks about. */
+  pointers(at: { x: number; y: number }[]) {
+    const box = $('pointers');
+    while (box.children.length < at.length) box.append(document.createElement('i'));
+    [...box.children].forEach((el, i) => { const e = el as HTMLElement, p = at[i]; e.hidden = !p; if (p) { e.style.left = `${Math.round(p.x)}px`; e.style.top = `${Math.round(p.y)}px`; } });
+  }
+
+  // ---- shop ----
+
+  wallet(money: number, open: boolean) { const b = $('btn-shop'); b.hidden = !open; b.textContent = `Shop, ${euros(money)}`; }
+  gear(clamp: boolean, thermal: boolean, scope: boolean) { $('btn-clamp').hidden = !clamp; $('btn-thermal').hidden = !thermal; $('btn-scope').hidden = !scope; }
+  lamps(thermal: boolean, scope: boolean) { $('btn-thermal').setAttribute('aria-pressed', String(thermal)); $('btn-scope').setAttribute('aria-pressed', String(scope)); $('scope').hidden = !scope; }
+  get scopeCanvas() { return $<HTMLCanvasElement>('scope'); }
+  showShop(money: number, shelves: { heading: string; rows: GoodsRow[] }[]) {
+    const at = $('shop-box').scrollTop;
+    $('shop-box').replaceChildren(node('h2', 'Tool shop'), node('p', `You have ${euros(money)}. No job ever needs anything from here.`), ...shelves.flatMap((s) => {
+      const list = document.createElement('ul');
+      for (const g of s.rows) {
+        const li = document.createElement('li'), words = document.createElement('div');
+        words.append(node('strong', g.name), node('small', g.text));
+        const b = g.owned ? button(g.using ? 'Put away' : 'Use', () => this.on.use(g.id, !g.using), false) : button(g.afford ? 'Buy' : 'Too dear', () => this.on.buy(g.id), false);
+        b.disabled = !g.owned && !g.afford; b.setAttribute('aria-label', `${b.textContent} ${g.name}`);
+        li.append(words, node('b', g.owned ? 'yours' : euros(g.price)), b); list.append(li);
+      }
+      return [node('h3', s.heading), list];
+    }), row(button('Close')));
+    this.open('shop-box'); $('shop-box').scrollTop = at;
   }
 
   warn(look: string, cost: string) { $('warn-look').textContent = look; $('warn-cost').textContent = cost; this.open('warn-box'); }
@@ -194,6 +276,7 @@ export class Hud {
     box.replaceChildren(...rows.map((t) => { const li = node('li', ''); li.className = t.done ? 'done' : ''; li.append(node('span', t.text)); if (t.value) li.append(node('b', t.value)); return li; }));
   }
 
+  scaleTop(volts: number) { $('scale-top').textContent = `${volts} V`; }
   /** The electricity button and its legend. left is how many looks remain, null for as many as you like. */
   flowState(allowed: boolean, on: boolean, left: number | null) {
     const b = $<HTMLButtonElement>('btn-flow');
@@ -223,7 +306,10 @@ export class Hud {
   progressSaid(text: string) { $('save-state').textContent = text; }
 
   private pageTime = 0;
-  newPage(title: string) { const b = $('new-page'); b.textContent = `New in your notebook: ${title}`; b.hidden = true; void b.offsetWidth; b.hidden = false; this.pageTime = 9; }
+  private slipRun = () => {};
+  newPage(title: string) { this.slip(`New in your notebook: ${title}`, () => this.openNotes('pages')); }
+  /** A slip of paper that can be clicked for a few seconds. */
+  slip(text: string, run: () => void) { this.slipRun = run; const b = $('new-page'); b.textContent = text; b.hidden = true; void b.offsetWidth; b.hidden = false; this.pageTime = 9; }
   /** Newest page first. */
   setPages(pages: Page[]) {
     $('tab-pages').textContent = `Pages (${pages.length})`;

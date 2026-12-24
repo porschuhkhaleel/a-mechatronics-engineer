@@ -23,7 +23,7 @@ export function bill(bench: Bench, started: string[], attempt: Attempt): PayLine
 /** What a job pays. A replay pays less, stars count once, and there is always something left. */
 export function payslip(job: JobData, stars: Stars, before: Progress['jobs'][string] | undefined, costs: PayLine[]): Payslip | null {
   if (!job.fee) return null;
-  const lines: PayLine[] = [{ text: before ? 'Fee, second visit' : 'Fee', euros: before ? Math.round(job.fee * 0.4) : job.fee }];
+  const lines: PayLine[] = [{ text: before ? 'Fee, repeat visit' : 'Fee', euros: before ? Math.round(job.fee * 0.4) : job.fee }];
   const fresh = stars.filter((s, i) => s && !before?.stars[i]).length;
   if (fresh) lines.push({ text: `${fresh} new ${fresh === 1 ? 'star' : 'stars'}`, euros: fresh * PER_STAR });
   lines.push(...costs);

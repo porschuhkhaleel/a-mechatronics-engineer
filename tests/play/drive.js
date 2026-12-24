@@ -27,11 +27,76 @@ export const reset = () => { document.querySelector('dialog[open]')?.close(); g.
 /** Opens all jobs in this page only (nothing is saved until a report is filed) and starts one. variant 0 is what a new player gets. */
 export const job = (n) => {
   document.querySelector('dialog[open]')?.close();
-  for (let i = 1; i < n; i++) g.progress.jobs[`student-${i}`] ??= { stars: [false, false, false], plays: 1 };
-  if (!g.started) g.begin(`student-${n}`); else g.startJob(`student-${n}`);
+  const id = typeof n === 'string' ? n : `student-${n}`, all = [...Array(8)].map((_, i) => `student-${i + 1}`).concat([...Array(8)].map((_, i) => `intern-${i + 1}`));
+  for (const x of all.slice(0, all.indexOf(id))) g.progress.jobs[x] ??= { stars: [false, false, false], plays: 1 };
+  if (!g.started) g.begin(id); else g.startJob(id);
   document.querySelector('dialog[open]')?.close();
   step(4);
 };
+const drawerOf = (want) => g.room.bins.findIndex((b) => Object.entries(want).every(([k, v]) => b.spec[k] === v));
+/** Tags of the job on the bench: tag -> part id. */
+const tagsNow = () => { const parts = g.bench.parts; return Object.fromEntries(g.job.start.parts.map((p, i) => [p.tag, g.startIds[i] ?? parts[i]?.id])); };
+const pointOf = (p) => { const v = g.views.get(p.id), at = v.group.position.clone(); at.y = 0.5; return g.project(at); };
+export const spotPoint = (id, spot) => g.project(g.views.get(id).spotAt(spot));
+/** Finds a pixel near a point where hovering gives what is wanted. */
+export const aim = (p, want, reach = 60) => {
+  for (let r = 0; r <= reach; r += 8) for (let a = 0; a < (r ? 12 : 1); a++) { const q = { x: p.x + Math.cos(a / 12 * 6.283) * r, y: p.y + Math.sin(a / 12 * 6.283) * r }; fire('pointermove', q); step(1 / 60); if (want(g.hover)) return q; }
+  return null;
+};
+const press = (q, button = 0) => { fire('pointerdown', q, button); fire('pointerup', q, button); step(0.25); };
+export const spot = (id, name, button = 0) => { const q = aim(spotPoint(id, name), (h) => h.kind === 'spot' && h.spot === name); if (!q) return `cannot reach ${name}`; press(q, button); return said(); };
+export const gate = (id, i) => { let q = null; g.views.get(id).group.traverse((o) => { if (!q && o.userData.gate === i) { const at = o.getWorldPosition(new g.onBench.constructor()); q = aim(g.project(at), (h) => h.kind === 'gate' && h.gate === i, 40); } }); if (!q) return 'cannot reach'; press(q); return g.bench.part(id).gates.join(); };
+export const onto = (want, id) => { click(bin(drawerOf(want))); const at = pointOf(g.bench.part(id)), q = aim(at, (h) => h.kind === 'onto', 90); if (!q) { key('Escape'); return 'cannot drop'; } press(q); return 'ok'; };
+export const mainSwitch = (on, wait = 2.4) => { const p = g.bench.parts.find((x) => x.spec.kind === 'switch'); if (p.closed !== on) { const q = aim(body(p), (h) => h.kind === 'part' && h.id === p.id); press(q); step(wait); } };
+/** Dial by clicking it. */
+export const dial = (mode) => { click(g.project(g.meter.dialSpot(mode))); step(0.9); if (g.bench.meter.mode !== mode) { click(g.project(g.meter.dialSpot(mode))); step(0.6); } key('Escape'); g.stage.zoom = 0; step(0.8); return g.bench.meter.mode; };
+/** Carries out the written solution of the job with real clicks. Returns what went wrong and what the meter said. */
+export const solve = () => {
+  const tags = tagsNow(), leads = {}, log = [];
+  g.job.start.wires.forEach((w, i) => { leads[w.tag] = g.bench.wires[i]?.id; });
+  const end = (t) => { const [n, pin] = t.split('.'); return `${tags[n]}.${pin}`; };
+  let x = -1.6;
+  for (const m of g.job.solution.do) {
+    if (m.remove) { const w = g.bench.wires.find((q) => q.id === leads[m.remove]); if (!w || pull(w.a) !== true) if (g.bench.wires.some((q) => q.id === leads[m.remove])) log.push(`could not pull ${m.remove}`); }
+    else if (m.wire) { const n = g.bench.wires.length; join(end(m.wire[0]), end(m.wire[1])); if (g.bench.wires.length !== n + 1) log.push(`no wire ${m.wire}`); if (m.tag) leads[m.tag] = g.bench.wires.at(-1).id; }
+    else if (m.swap) { const how = onto(m.part, tags[m.swap]); if (how !== 'ok') log.push(`${how} ${m.swap}`); tags[m.swap] = g.bench.parts.at(-1).id; }
+    else if (m.part) { const n = g.bench.parts.length; const free = [[-1.4, -1.3], [0.4, -1.6], [-0.2, 1.0], [0.4, 3.0], [1.3, 1.4]].find(([a, b]) => g.bench.parts.every((p) => Math.hypot(p.x - a, p.z - b) > 1.5)) ?? [x, 1]; click(bin(drawerOf(m.part))); click(mat(...free)); step(0.4); if (g.bench.parts.length !== n + 1) log.push(`no part ${JSON.stringify(m.part)}`); tags[m.tag] = g.bench.parts.at(-1).id; }
+    else if (m.fit) { mainSwitch(false); const how = onto(m.spare, tags[m.fit]); if (how !== 'ok') log.push(`${how} ${JSON.stringify(m.spare)}`); }
+    else if (m.gates) { m.on.forEach((v, i) => { if (!!g.bench.part(tags[m.gates]).gates[i] !== v) { const r = gate(tags[m.gates], i); if (r === 'cannot reach') log.push(`gate ${i} ${r}`); } }); }
+    else if (m.task) {
+      const t = g.job.tasks.find((q) => q.id === m.task);
+      if (m.red) { mainSwitch(false); if (dial(t.mode) !== t.mode) log.push(`dial ${t.mode}`); key('2'); click(terminal(end(m.red))); key('3'); click(terminal(end(m.black))); key('1'); }
+      mainSwitch(true); for (let i = 0; i < 40 && !g.readings.has(m.task); i++) step(0.25);
+      log.push(`${m.task}: ${g.readings.get(m.task) ?? 'NOT TAKEN, meter ' + JSON.stringify(g.bench.reading())}`);
+      if (m.red && m !== g.job.solution.do.at(-1)) mainSwitch(false);
+    }
+  }
+  mainSwitch(true); step(16);
+  return { log, works: g.works, done: g.celebrated, dialog: dialog(), failed: g.bench.parts.filter((p) => p.failed).map((p) => p.spec.kind), lost: g.attempt.partsLost, said: said(), tip: document.getElementById('tip').textContent };
+};
+/** Does the steps of the tutorial that is running, following only its arrows. */
+export const lesson = () => {
+  const seen = [], T = () => document.querySelector('#lesson')?.textContent ?? '';
+  for (let i = 0; g.lesson && g.lesson.step < g.lesson.data.steps.length && i < 30; i++) {
+    const l = g.lesson, n = l.step, st = l.data.steps[n], text = st.text, at = (a) => { const [k, w] = a.split(':'); if (k === 'dial' || k === 'wire') return a; const [t, pin] = a.split('.'); return pin ? `${l.tags[t]}.${pin}` : l.tags[t]; };
+    seen.push(`${n + 1} arrows ${[...document.querySelectorAll('#pointers i')].filter((e) => !e.hidden).length}`);
+    for (const a of st.aim.filter((q) => q.startsWith('dial:'))) dial(a.slice(5));
+    for (const a of st.aim.filter((q) => q.startsWith('wire:'))) { const w = g.bench.wires.find((q) => q.id === l.tags[a.slice(5)]); if (w) pull(w.a); }
+    if (st.aim[0] === 'SW') { const p = g.bench.parts.find((q) => q.spec.kind === 'switch'); mainSwitch(!p.closed, 1); }
+    const ends = st.aim.filter((q) => q.includes('.')).map(at);
+    if (/lift both/.test(text)) { for (const c of ['red', 'black']) { const t = g.bench.meter[c]; if (t) { key(c === 'red' ? '2' : '3'); step(0.1); if (g.bench.meter[c]) click(terminal(t), 2); key('Escape'); key('1'); } } }
+    else if (/^(Put a lead|Clip)/.test(text)) join(...ends);
+    else if (/other way round/.test(text)) { key('2'); click(terminal(ends[1])); key('3'); click(terminal(ends[0])); key('1'); }
+    else if (ends.length === 2) { key('2'); click(terminal(ends[0])); key('3'); click(terminal(ends[1])); key('1'); }
+    else if (ends.length === 1) { key(/black/i.test(text) ? '3' : '2'); click(terminal(ends[0])); key('1'); }
+    step(1.2);
+    if (g.lesson?.step === n) { seen.push(`STUCK at ${n + 1}: ${text}`); break; }
+    seen.push(T().slice(0, 170));
+  }
+  step(4);
+  return { seen, dialog: dialog(), box: document.querySelector('dialog[open]')?.textContent.slice(0, 260) };
+};
+export const press2 = (text) => { const b = [...document.querySelectorAll('button')].find((q) => q.offsetParent && q.textContent.startsWith(text)); b?.click(); step(1); return !!b; };
 const between = (a, b) => { const p = g.terminalAt(`bb.${a}`), q = g.terminalAt(`bb.${b}`); return mat((p.x + q.x) / 2, (p.z + q.z) / 2); };
 /** Takes a part from a drawer and plugs it into two holes, first leg first. */
 export const plug = (i, a, b) => {

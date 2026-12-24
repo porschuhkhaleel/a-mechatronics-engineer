@@ -82,6 +82,16 @@ describe('machines', () => {
     expect(good.r.out).toBeGreaterThan(0.5); expect(good.i).toBeLessThan(2);
     expect(lift([20, 80], 25).i).toBeGreaterThan(2);
   });
+  test('driven down onto the floor, an end switch stops the hoist, and it can still go up again', () => {
+    const { b, m, bat } = loop('hoist');
+    b.wires.slice().forEach((w) => b.removeWire(w.id)); b.addWire(`${bat}.+`, `${m}.-`, 'red'); b.addWire(`${m}.+`, `${bat}.-`, 'black');
+    run(b, 6);
+    expect(Math.abs(b.state(m).amps)).toBeLessThan(0.01);
+    expect(b.part(m)!.failed).toBe(false);
+    const up = loop('hoist');
+    run(up.b, 1);
+    expect(up.b.part(up.m)!.run!.height).toBeGreaterThan(0.1);
+  });
   test('the hoist holds its load with the power off, and stops at the top', () => {
     const { b, m } = lift([20, 40], 5);
     run(b, 8);

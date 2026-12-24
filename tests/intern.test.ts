@@ -158,3 +158,10 @@ describe('the final job', () => {
   });
   test('gives no goggles and only a nudge', () => expect(job).toMatchObject({ electricity: 0, hints: 'nudge' }));
 });
+
+test('a hoist wired backwards is told so, although its end switch stops it on the floor', () => {
+  const job = byId(2), plan = { ...job.start, wires: job.start.wires.map((w) => ({ ...w, a: w.a.replace('M.-', 'M.x'), b: w.b.replace('M.+', 'M.-') })).map((w) => ({ ...w, a: w.a.replace('M.x', 'M.+') })) };
+  const { b, tags } = start(plan);
+  b.fit(tags.M, { kg: 25, gears: [10, 80] });
+  expect(judge(b, job.goal).problem).toBe('backwards');
+});

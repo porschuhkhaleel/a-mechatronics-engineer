@@ -19,14 +19,18 @@
         <button id="btn-notes" class="btn">Notebook</button>
         <button id="btn-flow" class="btn lamp" aria-pressed="false" title="E">Electricity</button>
         <button id="btn-jobs" class="btn">All jobs</button>
+        <button id="btn-lessons" class="btn">Tutorial</button>
+        <button id="btn-shop" class="btn" hidden>Shop</button>
         <button id="btn-mute" class="btn" aria-pressed="false">Mute</button>
         <button id="btn-settings" class="btn">Settings</button>
       </div>
       <div id="bubble" role="status" aria-live="polite" hidden></div>
       <ul id="tasks" aria-label="What this job asks for" hidden></ul>
+      <section id="lesson" aria-live="polite" hidden></section>
+      <div id="pointers" aria-hidden="true"></div>
       <button id="new-page" class="slip" hidden></button>
       <div id="tags" aria-hidden="true"></div>
-      <div id="scale" hidden><span>0 V</span><i></i><span>9 V</span><em>Dots show current. The labels are volts against battery minus.</em></div>
+      <div id="scale" hidden><span>0 V</span><i></i><span id="scale-top">9 V</span><em>Dots show current. The labels are volts against battery minus.</em></div>
       <div id="label" hidden></div>
       <button id="fuse" class="btn" hidden>Fuse blown. Put in a new one</button>
       <div id="dock">
@@ -35,25 +39,31 @@
           <button class="btn tool" data-tool="hands"><kbd>1</kbd> Hands</button>
           <button class="btn tool" data-tool="red"><kbd>2</kbd> Red probe</button>
           <button class="btn tool" data-tool="black"><kbd>3</kbd> Black probe</button>
+          <button class="btn tool" data-tool="clamp" id="btn-clamp" hidden><kbd>4</kbd> Clamp</button>
+          <button class="btn lamp" id="btn-thermal" aria-pressed="false" hidden><kbd>T</kbd> Thermal</button>
+          <button class="btn lamp" id="btn-scope" aria-pressed="false" hidden><kbd>O</kbd> Scope</button>
           <span id="swatches" role="group" aria-label="Clip lead colour"></span>
           <button class="btn" id="btn-undo" title="Ctrl+Z">Undo</button>
           <button class="btn" id="btn-redo" title="Ctrl+Y">Redo</button>
         </div>
       </div>
+      <canvas id="scope" aria-label="Oscilloscope" hidden></canvas>
       <div id="fps" hidden></div>
     </div>
 
     <main id="title">
       <h1>A Mechatronics Engineer</h1>
       <p>Wire it, measure it, flip the switch. Sometimes it even works.</p>
-      <div class="row"><button id="btn-start" class="btn">Sit down at the bench</button><button id="btn-choose" class="btn">Choose a job</button></div>
+      <div class="row"><button id="btn-start" class="btn">Sit down at the bench</button><button id="btn-choose" class="btn">Choose a job</button><button id="btn-learn" class="btn">Tutorial</button></div>
       <p id="next-up"></p>
-      <p class="small">This is a game, not safety training. The 9 V battery here is harmless, but mains electricity and real machines are not. Learn those from a qualified person.</p>
+      <p class="small">This is a game, not safety training. A 9 V battery is harmless, but a car battery, mains electricity and real machines are not. Learn those from a qualified person.</p>
     </main>
 
     <dialog id="ticket-box" class="paper"></dialog>
     <dialog id="report-box" class="paper"></dialog>
     <dialog id="jobs-box" class="paper"></dialog>
+    <dialog id="lessons-box" class="paper"></dialog>
+    <dialog id="shop-box" class="paper"></dialog>
     <dialog id="warn-box" class="paper">
       <h2>Show the solution?</h2>
       <p id="warn-look"></p>
@@ -94,6 +104,9 @@
         <dt>Click or drag a part</dt><dd>Move it</dd>
         <dt>Right-click</dt><dd>Remove, or let go</dd>
         <dt>R</dt><dd>Turn a part</dd>
+        <dt>Click a belt, bearing or gear</dt><dd>Try it by hand, power off</dd>
+        <dt>Drop a new part on an old one</dt><dd>Swap it, leads and all</dd>
+        <dt>Click, right-click a tension screw</dt><dd>Tighter, looser</dd>
         <dt>C</dt><dd>Change lead colour</dd>
         <dt>Move over Mozi</dt><dd>Pet her</dd>
         <dt>Click the notebook</dt><dd>Write notes, saved as you type</dd>

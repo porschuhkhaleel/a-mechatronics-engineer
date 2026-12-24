@@ -4,7 +4,8 @@ The game never changes a reading to help the player. This is the full list of
 places where the simulation is simpler than real life. It grows with each milestone.
 
 ## Circuits
-- Steady DC only. Every change settles instantly; nothing has inductance or capacitance yet.
+- Steady DC only, and currents settle instantly. The one exception is a relay coil at the moment it
+  is switched off, see below. Motor windings have no inductance.
 - The solver leaves out temperature effects: an LED's forward voltage and a resistor's
   value do not drift as they warm up.
 - LEDs follow the diode equation plus a fixed series resistance, fitted to the datasheet
@@ -46,10 +47,12 @@ places where the simulation is simpler than real life. It grows with each milest
 - Every part fails open. Real LEDs and resistors sometimes fail short or drift instead.
 - A shorted 9 V battery dies in about 5 seconds. A real one gets dangerously hot over a
   minute or more, and can leak or burst.
-- The switch cannot be damaged.
+- The big toggle switch cannot be damaged; the small 0.5 A panel switch can.
+- A clip lead burns through at about twice 7.5 A after some seconds. It does not melt its neighbours.
 
 ## Multimeter
-- One mA range with one fuse. Real meters often have a separate 10 A socket.
+- Red stays in one socket for everything. On a real meter the 10 A range has a socket of its own,
+  and forgetting to move the lead back is a classic way to blow a fuse. Here a blown fuse takes out both ranges.
 - Readings are exact apart from the limited digits and last-digit flicker. A real budget
   meter is also off by about 0.5 to 1 %.
 - On a live circuit the resistance reading is wrong for the right reason (the outside
@@ -57,6 +60,32 @@ places where the simulation is simpler than real life. It grows with each milest
 - The resistance test voltage is 0.5 V, too low to light an LED. There is no diode mode.
 - A probe left in the air reads zero. A real one picks up a few stray millivolts.
 - AC volts always reads zero, because nothing on the bench is AC yet.
+
+## Motors and machines
+- One 12 V motor drives every machine: 2 ohm winding, back-EMF, brush friction, inertia. Torque is
+  strictly proportional to current, and the winding does not change its resistance as it warms up.
+- A burnt motor is an open winding. Real ones often short a few turns first and limp along.
+- Fans load the motor with the square of the speed, hoists with a constant weight, conveyors with friction.
+- Belts either grip or slip at a fixed torque set by one of five tension notches. They do not stretch or wear.
+- Too much tension only adds drag. In real life it also wears the bearing out over months.
+- A worn bearing is extra drag and noise. It never seizes while you watch.
+- Gears are changed by dropping a new one on. No shafts, keys or centre distances to worry about.
+- The hoist holds its load as if it had a brake whenever no current flows, and has an end switch at
+  either end. With the power off for a while, it lets the hook down by itself so nobody has to wait.
+- Fast machines are drawn turning slower than they do, or the eye would see them stand still.
+
+## Relays, transistors, fuses
+- A relay pulls in at once above 8 V or so and drops out well below that. Contacts do not bounce, weld or wear.
+- When a coil is cut off, the kick is worked out from the energy in it and a little stray capacitance.
+  It lasts one instant. The oscilloscope draws it as one spike without the ringing a real one shows.
+- The transistor is only ever fully on or fully off, and dies from too many volts or amps, not from heat.
+- Fuses open after a time that depends on how far over their rating they are. Real ones spread by tens of percent.
+- The H-bridge is four switches worked by hand. Real ones are transistors with protection against closing two on a side.
+
+## Tools from the shop
+- The clamp meter reads DC exactly. A real one needs zeroing and drifts by some hundredths of an amp.
+- The thermal camera shows one temperature per part, and parts warm up much faster than real ones.
+- The oscilloscope has one channel, sets its scale by itself and is as patient as the screen allows.
 
 ## Presentation
 - Parts are drawn far larger than life. Leads drape over the battery and the switch, but pass

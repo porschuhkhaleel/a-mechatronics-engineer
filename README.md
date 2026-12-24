@@ -3,15 +3,17 @@
 A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
-**Status:** milestone 2, the complete Student rank: breadboard, eight jobs, faults, reports, stars,
-notebook, hints, electricity view, saving. XP, pay and the other ranks come later. Mozi the cat is
+**Status:** milestone 3. Student rank (eight jobs on 9 V) and Intern rank (eight jobs on 12 V: motors, gears,
+fuses, relays, flyback diodes, an H-bridge, belts and bearings), with pay, experience and a tool shop.
+A first launch starts with two short multimeter tutorials; the Tutorial button brings them back at any time. Mozi the cat is
 pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`).
 
 Hints read the bench as it stands (`src/sim/hints.ts`); a second click offers the job's `solution`
 from `src/content/jobs.ts`. Notes and progress are kept in this
 browser only; Settings can save them to a file and load them again (`src/save`).
 
-A job is one entry in `src/content/jobs.ts`. Faults are data in `src/content/faults.ts`: each names the
+A job is one entry in `src/content/jobs.ts` or `src/content/internJobs.ts`, a machine one in `machines.ts`, a
+tutorial one in `lessons.ts`, a shop item one in `shop.ts`. Faults are data in `src/content/faults.ts`: each names the
 measurement that proves it, and the tests check that the claim is true on the simulated board.
 
 ```

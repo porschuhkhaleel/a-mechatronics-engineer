@@ -1,34 +1,43 @@
 import * as THREE from 'three';
-import { JOBS, jobFor, type JobData } from '../content/jobs';
+import { ALL_JOBS, JOBS, RANKS, jobFor, rankOf, type JobData } from '../content/jobs';
+import { LESSONS, See, lessonFor, lessonPicture, type Lesson } from '../content/lessons';
+import { MACHINES } from '../content/machines';
+import { GOODS, goods } from '../content/shop';
 import { PAGES, page } from '../content/notebook';
 import { Mozi, treatModel } from '../render/cat';
 import { Effects } from '../render/fx';
 import { Flow, type Path } from '../render/flow';
-import { Hand } from '../render/hands';
+import { Berta } from '../render/berta';
+import { Hand, wearGloves, type Glove } from '../render/hands';
 import { voltColour } from '../render/look';
-import { MODE_NAMES, MeterView } from '../render/meterView';
+import { MODE_NAMES, MeterView, clampModel } from '../render/meterView';
 import { BULK, FOOTPRINT, GRIP_HEIGHT, PartView, targetRing } from '../render/partViews';
 import { blocks } from '../render/ropes';
 import { Professor } from '../render/professor';
 import { MAT, Room } from '../render/room';
 import { DESK, ease } from '../render/sculpt';
 import { Stage } from '../render/stage';
-import { exportSave, importSave, isOpen, loadProgress, nextJob, recordJob, saveProgress, starCount } from '../save/progress';
+import { buy, dueLesson, exportSave, importSave, isOpen, loadProgress, nextJob, openEarly, recordJob, saveProgress, starCount, use } from '../save/progress';
 import type { Settings } from '../save/settings';
 import { Bench, WIRE_COLOURS, partOf, type FailureEvent, type WireColour } from '../sim/bench';
 import { BOARD, holeAt, holeName, isHole, nearestHole, overBoard, seatOn, stripHoles, type Seat } from '../sim/board';
 import { applyFault, pickFaults, proofText, reportFor, type Applied, type Question } from '../sim/faults';
 import { helpFor } from '../sim/hints';
-import { acrossText, ampsText, explainFailure, judge, measured, meterAcross, type MeasureTask } from '../sim/judge';
+import { heatSpots } from '../sim/heat';
+import { feel, theMachine, type Spot } from '../sim/machineJudge';
+import { fitFor, rpm } from '../sim/mechanics';
+import { acrossText, ampsText, clamped, explainFailure, forMachine, judge, measured, meterAcross, type MeasureTask } from '../sim/judge';
 import { layOut } from '../sim/layout';
 import { formatReading } from '../sim/multimeter';
-import { TERMINALS, colourBands, partName, type PartSpec } from '../sim/parts';
+import { TERMINALS, colourBands, isBattery, isSpare, partName, type PartSpec } from '../sim/parts';
 import { Rng } from '../sim/rng';
 import { Sound } from '../ui/audio';
 import { Hud, type Tool } from '../ui/hud';
+import { Scope } from '../ui/scope';
 import { Attempt } from './attempt';
 import { CatMood } from './catMood';
 import { freeSpot } from './placement';
+import { bill, experience, payslip } from './wallet';
 import { LeadView, endFor } from './wireViews';
 
 const TURN = Math.PI / 4;
@@ -37,14 +46,18 @@ const SNAP = { idle: 30, holding: 72 };
 const DRAG = 7;
 /** Seconds the electricity view stays on where it is rationed. */
 const GOGGLES = 9;
-const ORDER = JOBS.map((j) => j.id);
+const ORDER = ALL_JOBS.map((j) => j.id);
+const SPOT_NAMES: Record<Spot, string> = { motor: 'Motor', belt: 'Belt', bearing: 'Bearing', gears: 'Gears', load: 'Load', jam: 'A bolt that does not belong there', screw: 'Tension screw' };
+const minus = (text: string) => text.replace('-', '−');
 const BOARD_AREA = { minX: BOARD.x - BOARD.halfW, maxX: BOARD.x + BOARD.halfW, minZ: BOARD.z - BOARD.halfD, maxZ: BOARD.z + BOARD.halfD };
 const anySeed = () => (Math.random() * 2 ** 31) | 0;
 
 type Hover =
   | { kind: 'none' } | { kind: 'terminal'; id: string } | { kind: 'part'; id: string } | { kind: 'wire'; id: string }
   | { kind: 'bin'; index: number } | { kind: 'probe'; colour: 'red' | 'black' } | { kind: 'meter' } | { kind: 'ticket' } | { kind: 'notes' } | { kind: 'professor' }
-  | { kind: 'cat' } | { kind: 'treats' };
+  | { kind: 'cat' } | { kind: 'treats' }
+  /** A piece of a machine, a switch of an H-bridge, and the part that what is carried would go onto. */
+  | { kind: 'spot'; id: string; spot: Spot } | { kind: 'gate'; id: string; gate: number } | { kind: 'onto'; id: string };
 
 interface Carry { view: PartView; id: string | null; spec: PartSpec; rot: number; offset: THREE.Vector3; /** Was pulled out of the breadboard to be carried. */ unplugged?: boolean }
 
@@ -58,7 +71,7 @@ export class Game {
   private faults: Applied[] = [];
   /** Readings taken so far, by task. */
   private readings = new Map<string, string>();
-  private holding = { task: '', time: 0 };
+  private holding = { task: '', time: 0, value: 0 };
   private told = new Set<string>();
   private report: { facts: [string, string][]; questions: Question[] } | null = null;
   private flow = new Flow();
@@ -69,7 +82,22 @@ export class Game {
   private seat: Seat | null = null;
   private stage: Stage;
   private room: Room;
+  /** Whoever hands out the jobs of this rank. */
   private professor = new Professor();
+  private bosses: Record<string, Professor> = { student: this.professor };
+  /** The tutorial that is running, and the job that waits for it to end. */
+  private lesson: { data: Lesson; tags: Record<string, string>; step: number; held: number; said: string; /** The job waiting behind the first tutorials, which cannot be skipped. */ intro: string | null } | null = null;
+  private stash: (() => void) | null = null;
+  private startIds: string[] = [];
+  private clamp = clampModel();
+  private thermalOn = false;
+  private scopeOn = false;
+  private scope!: Scope;
+  private seenKick = 0;
+  /** °C on screen for each place, which lags behind like a real warm thing. */
+  private warmth = new Map<string, number>();
+  private relays = new Map<string, boolean>();
+  private idleHoist = 0;
   private right = new Hand(1);
   private left = new Hand(-1);
   private mozi = new Mozi();
@@ -102,7 +130,7 @@ export class Game {
   private colour: WireColour = 'red';
   private wiring: { from: string; lead: LeadView } | null = null;
   private carry: Carry | null = null;
-  private press: { x: number; y: number; moved: boolean; part: string | null } | null = null;
+  private press: { x: number; y: number; moved: boolean; part: string | null; spot?: Spot } | null = null;
 
   private started = false;
   private locked = false;
@@ -136,6 +164,7 @@ export class Game {
     this.rings.count = 0; this.rings.renderOrder = 5; this.rings.frustumCulled = false; this.rings.raycast = () => {};
     this.meter = new MeterView(scene);
     this.fx = new Effects(scene);
+    scene.add(this.clamp);
     canvas.classList.add('titled');
 
     this.hud = new Hud({
@@ -148,6 +177,16 @@ export class Game {
       solution: () => this.showSolution(),
       flow: () => this.toggleFlow(),
       jobs: () => this.showJobs(),
+      lessons: () => { if (!this.started && dueLesson(this.progress)) this.begin(nextJob(this.progress, ORDER)); else this.showLessons(); },
+      lesson: (id) => this.startLesson(id, null),
+      leaveLesson: () => this.leaveLesson(),
+      againLesson: () => { if (this.lesson) this.startLesson(this.lesson.data.id, this.lesson.intro); },
+      shop: () => this.showShop(),
+      buy: (id) => { const was = this.progress; this.progress = buy(was, goods(id)!, GOODS); if (was !== this.progress) { this.sound.coins(); this.save(); this.useGoods(); } this.showShop(); },
+      use: (id, on) => { this.progress = use(this.progress, goods(id)!, GOODS, on); this.sound.pick(); this.save(); this.useGoods(); this.showShop(); },
+      skipTo: (id) => { this.progress = openEarly(this.progress, id); this.save(); this.useGoods(); if (this.started) this.startJob(id); else this.begin(id); },
+      thermal: () => this.toggleThermal(),
+      scope: () => this.toggleScope(),
       pickJob: (id) => { if (this.started) this.startJob(id); else this.begin(id); },
       report: () => this.openReport(this.benchCount),
       saveFile: () => {
@@ -163,18 +202,20 @@ export class Game {
       replaceProgress: () => {
         if (!this.pending) return;
         this.progress = this.pending.progress; this.hud.notes = this.pending.notes; this.pending = null;
-        this.save(); this.showPages();
+        this.save(); this.showPages(); this.useGoods();
         if (this.started) this.startJob(nextJob(this.progress, ORDER)); else this.titleLine();
       },
       notes: (text) => this.room.showNotes(text),
       settings: (s) => this.applySettings(s),
     }, settings);
+    this.scope = new Scope(this.hud.scopeCanvas);
     this.hud.applySettings();
     this.room.showNotes(this.hud.notes);
     this.showPages();
     this.save();
     this.titleLine();
     this.layJob(nextJob(this.progress, ORDER));
+    this.useGoods();
     this.stage.warmUp();
     this.listen(canvas);
   }
@@ -194,40 +235,211 @@ export class Game {
   // ---- jobs ----
 
   private titleLine() {
-    const id = nextJob(this.progress, ORDER), n = ORDER.indexOf(id) + 1;
-    this.hud.onStart(n === 1 ? '' : `Up next, job ${n} of ${ORDER.length}: ${jobFor(id).title}`, () => this.begin(nextJob(this.progress, ORDER)), () => this.showJobs());
+    const id = nextJob(this.progress, ORDER), rank = rankOf(id), n = rank.jobs.findIndex((j) => j.id === id) + 1;
+    this.hud.onStart(dueLesson(this.progress) ? '' : `Up next, ${rank.title} job ${n} of ${rank.jobs.length}: ${jobFor(id).title}`, () => this.begin(nextJob(this.progress, ORDER)), () => this.showJobs());
   }
   /** Leaves the title page. Must run from a click, or browsers keep the sound off. */
-  private begin(id: string) {
+  private enter() {
     this.started = true;
     this.hud.leaveTitle();
     this.stage.renderer.domElement.classList.remove('titled');
     this.sound.start();
     this.sound.jingle();
     this.stayUntil = this.time + 2;
+  }
+  private begin(id: string) {
+    // Somebody who has never been here learns to hold the probes first, whatever job they picked.
+    const first = dueLesson(this.progress);
+    this.enter();
+    if (first) { this.startLesson(first, id); return; }
     this.startJob(id);
+    if (!this.progress.lessons.length) this.after(5, () => this.hud.slip('New: a tutorial for the multimeter', () => this.showLessons()));
   }
   private startJob(id: string) {
     if (!isOpen(this.progress, ORDER, id)) return;
+    this.endLesson(); this.stash = null;
     this.layJob(id);
     this.job.pages.start?.forEach((p) => this.learn(p));
     this.hud.open('ticket-box');
-    const greet = () => { if (this.hud.modalOpen) this.after(0.3, greet); else this.summon(() => this.say(this.job.lines.intro)); };
+    const bench = this.benchCount, greet = () => { if (bench !== this.benchCount) return; if (this.hud.modalOpen) this.after(0.3, greet); else this.summon(() => this.say(this.job.lines.intro)); };
     this.after(0.3, greet);
   }
   /** Puts a job on the desk: shelf, ticket, parts and hidden faults. */
   private layJob(id: string) {
     this.job = jobFor(id, this.progress.jobs[id]?.plays ?? 0);
     const { shelf, title, start, bandsOnly } = this.job;
+    const rank = rankOf(id);
+    this.setBoss(rank.id);
     this.setUpBench();
-    this.room.setJob(shelf, title, 'OPEN', { board: !!start.board, blankLabels: bandsOnly === 'all' });
+    this.room.setJob(shelf, title, 'OPEN', rank, { board: !!start.board, blankLabels: bandsOnly === 'all' });
     this.hud.setTicket(this.job, false);
     this.showTasks();
     this.stage.zoom = 0;
   }
   private showJobs() {
-    this.hud.showJobs(JOBS.map((j) => ({ id: j.id, title: j.title, stars: this.progress.jobs[j.id]?.stars ?? null, open: isOpen(this.progress, ORDER, j.id), current: this.started && j.id === this.job.id })), starCount(this.progress));
+    this.hud.showJobs(RANKS.map((r, i) => ({
+      heading: r.heading,
+      note: i ? 'Berta Knopf\'s repair shop: motors, relays, gears and belts. Jobs here pay, and there is a tool shop.' : 'Professor Wattnot\'s lab: circuits on nine volts.',
+      rows: r.jobs.map((j) => ({ id: j.id, title: j.title, stars: this.progress.jobs[j.id]?.stars ?? null, open: isOpen(this.progress, ORDER, j.id), current: this.started && !this.lesson && j.id === this.job.id })),
+      skip: isOpen(this.progress, ORDER, r.jobs[0].id) ? undefined : { text: 'I know this already, skip to the workshop', id: r.jobs[0].id },
+    })), starCount(this.progress));
   }
+  /** Brings in the boss of a rank. The first time, they have to be built. */
+  private setBoss(rank: string) {
+    const next = (this.bosses[rank] ??= new Berta());
+    if (next === this.professor) return;
+    const here = this.professor.here;
+    this.professor.group.visible = false;
+    this.professor = next;
+    if (!next.group.parent) this.stage.scene.add(next.group);
+    if (here) next.come(); else next.go();
+  }
+
+  // ---- tutorials ----
+
+  private showLessons() {
+    this.hud.showLessons(LESSONS.map((l) => ({ id: l.id, title: l.title, about: l.about, done: this.progress.lessons.includes(l.id) })), this.started);
+  }
+  /** Lays out a practice circuit. Whatever was on the bench is kept and comes back afterwards. */
+  private startLesson(id: string, intro: string | null) {
+    if (this.locked || !lessonFor(id)) return;
+    if (!this.started) this.enter(); else if (!this.lesson && !this.stash) this.keepJob();
+    const data = lessonFor(id)!;
+    this.clearDesk();
+    this.professor.go();
+    this.bench = new Bench({ seed: 4 });
+    const tags = layOut(this.bench, data.start);
+    this.bench.clearHistory();
+    if (data.on) this.bench.setSwitch(tags.SW, true);
+    this.lesson = { data, tags, step: 0, held: 0, said: '', intro };
+    this.hud.tasks([]);
+    this.room.setJob([], data.title, 'PRACTICE', RANKS[0], { board: false, blankLabels: false });
+    this.job = { ...JOBS[0], title: data.title, start: data.start, tasks: undefined, faults: undefined, electricity: 'on', pages: {}, shelf: [] };
+    this.flowLeft = null; this.setFlow(false); this.hud.scaleTop(9);
+    this.stage.zoom = 0;
+    this.useGoods();
+    this.sync();
+    this.showLessonStep();
+  }
+  private keepJob() {
+    const { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, flowOn, lastHint, solutionSeen, startIds, professor } = this;
+    const rank = rankOf(job.id);
+    this.stash = () => {
+      this.clearDesk();
+      Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, startIds, professor });
+      this.room.setJob(job.shelf, job.title, 'OPEN', rank, { board: !!job.start.board, blankLabels: job.bandsOnly === 'all' });
+      this.hud.setTicket(job, report !== null);
+      this.setFlow(flowOn && flowLeft === null); this.hud.scaleTop(bench.supply);
+      this.showTasks(); this.sync();
+      if (finishing && !celebrated) this.after(1, () => this.finish());
+    };
+  }
+  private endLesson() { if (this.lesson) { this.lesson = null; this.hud.lesson(null); } }
+  private leaveLesson() {
+    const intro = this.lesson?.intro;
+    this.endLesson();
+    const back = this.stash; this.stash = null;
+    if (back && !intro) back(); else this.startJob(intro ?? nextJob(this.progress, ORDER));
+  }
+  private showLessonStep() {
+    const l = this.lesson!, { steps, title } = l.data;
+    this.hud.lesson({ title, step: l.step + 1, steps: steps.length, said: l.said, text: steps[l.step].text, leave: l.intro ? (dueLesson(this.progress) ? null : 'To my first job') : this.stash ? 'Back to my job' : 'Leave' });
+  }
+  private updateLesson(dt: number) {
+    const l = this.lesson;
+    if (!l || l.step >= l.data.steps.length) return;
+    const step = l.data.steps[l.step];
+    l.held = !this.flipping && step.done(new See(this.bench, l.tags)) ? l.held + dt : 0;
+    if (l.held > 0.45) {
+      const reading = this.bench.reading();
+      l.said = step.then?.replace('{value}', minus(`${reading.text} ${reading.unit}`)) ?? '';
+      l.held = 0; l.step++;
+      this.sound.ding();
+      if (l.step < l.data.steps.length) this.showLessonStep(); else { this.hud.pointers([]); this.after(l.said ? 2.4 : 0.8, () => { if (this.lesson === l) this.finishLesson(); }); }
+      if (l.step >= l.data.steps.length && l.said) this.tell(l.said);
+      return;
+    }
+    this.hud.pointers(this.hud.modalOpen ? [] : this.aims(step.aim, l.tags).map((at) => this.project(at)));
+  }
+  /** Where the arrows go. Ends that have their probe need none, unless that would leave no arrow at all. */
+  private aims(all: string[], tags: Record<string, string>) {
+    const { red, black } = this.bench.meter, taken = (a: string) => { const [tag, pin] = a.split('.'), t = `${tags[tag]}.${pin}`; return !!pin && (red === t || black === t); };
+    const free = all.filter((a) => !taken(a));
+    return (free.length ? free : all).map((a) => this.aimAt(a, tags)).filter((v) => v !== null);
+  }
+  private aimAt(aim: string, tags: Record<string, string>): THREE.Vector3 | null {
+    const [kind, what] = aim.split(':');
+    if (kind === 'dial') return this.meter.dialSpot(what as 'dcv');
+    if (kind === 'wire') { const lead = this.leads.get(tags[what]); return lead ? lead.points[lead.points.length >> 1].clone() : null; }
+    const [tag, pin] = aim.split('.'), id = tags[tag];
+    if (!this.bench.part(id)) return null;
+    if (!pin) return this.views.get(id)!.group.position.clone().setY(1.3);
+    return this.terminalAt(`${id}.${pin}`);
+  }
+  private finishLesson() {
+    const { data, intro } = this.lesson!, next = LESSONS[LESSONS.indexOf(data) + 1];
+    if (this.hud.modalOpen || this.wiring || this.carry) { const l = this.lesson; this.after(0.6, () => { if (this.lesson === l) this.finishLesson(); }); return; }
+    this.progress = { ...this.progress, lessons: [...new Set([...this.progress.lessons, data.id])] };
+    this.save(); this.learn(data.page);
+    this.sound.jingle();
+    this.right.react('thumbsUp', 1.6, this.thumbs(1));
+    const home = { text: intro ? 'To my first job' : this.stash ? 'Back to my job' : 'To the jobs', run: () => this.leaveLesson() };
+    const on = next && { text: `Next: ${next.title}`, run: () => this.startLesson(next.id, intro) };
+    // At the start, volts and amps both have to be done; the rest can wait until it is needed.
+    const due = intro && dueLesson(this.progress);
+    this.hud.lessonDone(data.title, data.end, lessonPicture(data), !on ? [home] : due ? [{ text: `Next: ${lessonFor(due)!.title}`, run: () => this.startLesson(due, intro) }] : intro ? [home, on] : [on, home]);
+  }
+
+  // ---- shop ----
+
+  private get inShop() { return isOpen(this.progress, ORDER, RANKS[1].jobs[0].id); }
+  private has(id: string) { return this.progress.using.includes(id); }
+  private showShop() {
+    const { money, owned, using } = this.progress, rows = (tool: boolean) => GOODS.filter((g) => (g.kind === 'tool') === tool).map((g) => ({ ...g, name: g.key ? `${g.name} (key ${g.key})` : g.name, owned: owned.includes(g.id), using: using.includes(g.id), afford: money >= g.price }));
+    this.hud.showShop(money, [{ heading: 'Measuring tools', rows: rows(true) }, { heading: 'Nice to have', rows: rows(false) }]);
+  }
+  /** Puts everything owned and switched on where it belongs. */
+  private useGoods() {
+    this.bench.meter.fine = this.has('fineMeter');
+    wearGloves((GOODS.find((g) => g.kind === 'gloves' && this.has(g.id))?.id ?? null) as Glove);
+    for (const [id, o] of Object.entries(this.room.trinkets)) o.visible = this.has(id);
+    if (!this.has('thermal')) this.thermalOn = false;
+    if (!this.has('scope')) this.scopeOn = false;
+    if (!this.has('clamp') && this.tool === 'clamp') this.setTool('hands');
+    this.hud.gear(this.has('clamp'), this.has('thermal'), this.has('scope'));
+    this.hud.lamps(this.thermalOn, this.scopeOn);
+    this.hud.wallet(this.progress.money, this.inShop);
+  }
+  private toggleThermal() { if (!this.has('thermal')) return; this.thermalOn = !this.thermalOn; if (!this.thermalOn) this.hud.tags([]); this.sound.dial(); this.hud.lamps(this.thermalOn, this.scopeOn); }
+  private toggleScope() { if (!this.has('scope')) return; this.scopeOn = !this.scopeOn; this.sound.dial(); this.hud.lamps(this.thermalOn, this.scopeOn); }
+  private updateTools(dt: number) {
+    const { kick, meter } = this.bench;
+    if (this.has('thermal')) {
+      const spots = heatSpots(this.bench);
+      for (const h of spots) this.warmth.set(h.id, ease(this.warmth.get(h.id) ?? 22, h.celsius, 0.45, dt));
+      if (this.thermalOn) this.hud.tags(this.hud.modalOpen ? [] : spots.flatMap((h) => {
+        const view = this.views.get(h.part), t = this.warmth.get(h.id)!;
+        return view ? [{ ...this.project(view.spotAt(h.spot === 'bearing' ? 'bearing' : 'motor')), text: `${h.spot === 'bearing' ? 'Bearing ' : ''}${Math.round(t)} °C`, colour: `#${voltColour(t - 22, 80).getHexString()}` }] : [];
+      }));
+    }
+    const fresh = kick && kick.count !== this.seenKick ? kick : null;
+    this.seenKick = kick?.count ?? 0;
+    if (this.scopeOn) {
+      const { red, black } = meter, both = red !== null && black !== null;
+      this.scope.push(dt, both ? this.bench.between(red, black) : 0, both && fresh ? fresh.between(red, black) : null);
+      this.scope.draw(both);
+    }
+    for (const p of this.bench.parts) if (p.spec.kind === 'relay') { if (this.relays.has(p.id) && this.relays.get(p.id) !== p.closed) this.sound.relay(p.closed); this.relays.set(p.id, p.closed); }
+    const m = theMachine(this.bench), w = m?.run;
+    if (!m || !w || !this.started) { this.sound.machine(0, 0, 0, 0, 0); return; }
+    const { bearing, ratio } = MACHINES[m.spec.machine], turning = Math.min(1, Math.abs(w.out) * ratio / 60);
+    this.sound.machine(Math.abs(w.omega), Math.abs(this.bench.state(m.id).amps) / 2, w.slipping && Math.abs(w.omega) > 5 ? 1 : 0, m.fit?.bearing === 'worn' && bearing[1] ? turning : 0, MACHINES[m.spec.machine].fan ? turning : 0);
+    // Nobody wants to wait below: with the power off, the brake is let go and the hook comes down.
+    const held = !!MACHINES[m.spec.machine].hoist && w.height > 0 && Math.abs(this.bench.state(m.id).amps) < 0.01 && !('both' in this.job.goal && this.job.goal.both);
+    this.idleHoist = held ? this.idleHoist + dt : 0;
+    if (this.idleHoist > 1.2) this.bench.tamperPart(m.id, { run: { ...w, omega: 0, out: -5, height: Math.max(0, w.height - dt * 0.5) } });
+  }
+
   private save() {
     const stars = starCount(this.progress);
     this.hud.progressSaid(saveProgress(this.progress) ? `${stars} ${stars === 1 ? 'star' : 'stars'}, kept in this browser.` : 'This browser will not keep your progress. Save it to a file before you leave.');
@@ -251,26 +463,28 @@ export class Game {
 
   /** Watches the probes for the measurements a job asks for. A reading has to be held for a moment. */
   private updateTasks(dt: number) {
-    const reading = this.bench.reading(), { meter } = this.bench;
-    if (this.locked || this.tool !== 'hands' || !meter.red || !meter.black) { this.holding.time = 0; return; }
-    let seen = '', act = () => {};
+    const reading = this.bench.reading(), { meter } = this.bench, clip = this.tool === 'clamp' && this.hover.kind === 'wire' ? this.hover.id : null;
+    if (this.lesson || this.locked || this.tool === 'red' || this.tool === 'black') { this.holding.time = 0; return; }
+    let seen = '', value = 0, act = () => {};
     if (reading.live) { seen = 'live'; act = () => this.once('live', () => { this.learn('live'); this.tell('That number is nonsense: the circuit is still powered. Switch off before you measure resistance.'); }); }
     // Only worth working out when milliamps are really running through the meter.
     const robbed = meter.mode === 'ma' && Math.abs(reading.value) > 0.0005 ? meterAcross(this.bench) : null;
     if (robbed) { seen = 'across'; act = () => this.once('across', () => { this.learn('ammeter'); this.tell(acrossText(robbed)); }); }
     for (const task of this.undone) {
-      const got = measured(this.bench, task);
+      const got = clip ? clamped(this.bench, clip, task) : measured(this.bench, task);
       if (!got) continue;
-      seen = task.id + got.backwards;
-      act = () => { if (got.backwards) this.once('minus', () => { this.learn('minus'); this.tell('Right place, but there is a minus sign. Your two probes are the other way round, so swap them.'); }); else this.took(task, `${reading.text} ${reading.unit}`); };
+      seen = task.id + got.backwards; value = got.value;
+      act = () => { if (got.backwards) this.once('minus', () => { this.learn('minus'); this.tell('Right place, but there is a minus sign. Your two probes are the other way round, so swap them.'); }); else this.took(task, task.mode === 'watch' ? `${Math.round(got.value)} rpm` : clip ? this.clampText(got.value) : `${reading.text} ${reading.unit}`); };
       break;
     }
-    if (seen !== this.holding.task) this.holding = { task: seen, time: 0 };
+    // A motor that is still speeding up has no number worth writing down yet.
+    if (seen !== this.holding.task || Math.abs(value - this.holding.value) > 0.015 * Math.abs(value)) this.holding = { task: seen, time: 0, value };
     if (!seen) return;
     const before = this.holding.time;
     this.holding.time += dt;
     if (before < 0.6 && this.holding.time >= 0.6) act();
   }
+  private clampText(amps: number) { const f = formatReading(Math.abs(amps), 'amp', 0, true); return `${f.text} ${f.unit}`; }
   private once(key: string, run: () => void) { if (!this.told.has(key)) { this.told.add(key); run(); } }
   private took(task: MeasureTask, value: string) {
     this.readings.set(task.id, value);
@@ -287,37 +501,43 @@ export class Game {
   /** The circuit was changed by hand. Doing that with the power on costs the safety star, once explained. */
   private handled() {
     const power = this.bench.parts.some((p) => p.spec.kind === 'switch' && p.closed);
-    if (this.report === null && !this.celebrated && this.attempt.edited(power)) {
+    if (!this.lesson && this.report === null && !this.celebrated && this.attempt.edited(power)) {
       this.learn('isolate');
-      this.after(0.4, () => this.tell('You changed the wiring with the power on. Nine volts forgives you, a factory will not: switch off first.'));
+      this.after(0.4, () => this.tell(this.bench.supply > 9 ? 'You changed the wiring with the power on. Here things turn and leads melt, so switch off first.' : 'You changed the wiring with the power on. Nine volts forgives you, a factory will not: switch off first.'));
     }
   }
 
   // ---- set-up ----
 
-  private setUpBench() {
+  /** Takes everything off the desk, ready for the next layout. */
+  private clearDesk() {
     this.dropEverything();
     for (const v of this.views.values()) v.dispose();
     for (const l of this.leads.values()) l.dispose();
     this.views.clear(); this.leads.clear();
     this.timers = [];
     this.flipping = null; this.locked = false; this.hud.suspense(false); this.hud.hush();
-
+    this.readings = new Map(); this.told = new Set(); this.report = null;
+    this.works = this.celebrated = this.finishing = false;
+    this.warmth.clear(); this.relays.clear(); this.seenKick = 0; this.idleHoist = 0;
+    this.lastHint = ''; this.solutionSeen = false;
+    this.benchCount++;
+    this.flipToken++;
+    this.setTool('hands');
+  }
+  private setUpBench() {
+    this.clearDesk();
     const seed = anySeed(), { start, faults, electricity } = this.job;
     this.bench = new Bench({ seed });
     const tags = layOut(this.bench, start);
     this.faults = faults ? pickFaults(start, faults, new Rng(seed), this.progress.jobs[this.job.id]?.faults).map((c) => applyFault(this.bench, tags, c)) : [];
     this.bench.clearHistory();
     this.attempt = new Attempt();
-    this.readings.clear(); this.told.clear(); this.report = null;
-    this.works = this.celebrated = this.finishing = false;
+    this.startIds = this.bench.parts.map((p) => p.id);
+    this.useGoods();
+    this.hud.scaleTop(this.bench.supply);
     this.flowLeft = typeof electricity === 'number' ? electricity : null;
     this.setFlow(electricity === 'on');
-    this.lastHint = '';
-    this.solutionSeen = false;
-    this.benchCount++;
-    this.flipToken++;
-    this.setTool('hands');
     this.sync();
   }
 
@@ -337,24 +557,27 @@ export class Game {
   private updateFlow(dt: number) {
     if (this.flowOn && this.time > this.flowUntil) { this.setFlow(false); this.sound.unclip(); }
     if (!this.flowOn) { if (this.flow.dots.count) this.flow.update(dt, [], true); return; }
-    const { bench } = this, paths: Path[] = [], colourAt = (t: string) => voltColour(bench.voltsAt(t) ?? 0);
+    const { bench } = this, paths: Path[] = [], full = bench.supply, colourAt = (t: string) => voltColour(bench.voltsAt(t) ?? 0, full);
     for (const w of bench.wires) {
       const lead = this.leads.get(w.id);
       if (lead) paths.push({ id: w.id, points: [this.terminalAt(w.a), ...lead.points, this.terminalAt(w.b)], amps: bench.wireAmps(w.id), colour: colourAt(w.a) });
     }
     for (const [id, view] of this.views) {
-      if (view.spec.kind === 'battery9v' || this.carry?.id === id) continue;
-      const a = view.terminalWorld(0), b = view.terminalWorld(1), over = view.spec.kind === 'led' ? 0.25 : view.spec.kind === 'switch' ? 0.45 : 0.36;
-      const lift = (f: number) => a.clone().lerp(b, f).add(new THREE.Vector3(0, over, 0));
-      paths.push({ id, points: [a, lift(0.2), lift(0.8), b], amps: bench.state(id).amps, colour: colourAt(view.terminals[0].id) });
+      if (isBattery(view) || this.carry?.id === id) continue;
+      const over = view.spec.kind === 'led' ? 0.25 : view.spec.kind === 'switch' ? 0.45 : view.spec.kind === 'fuse' ? 0.6 : 0.36;
+      for (const path of bench.paths(id)) {
+        const a = this.terminalAt(path.from), b = this.terminalAt(path.to), lift = (f: number) => a.clone().lerp(b, f).add(new THREE.Vector3(0, over, 0));
+        const middle = view.spec.kind === 'motor' ? [view.spotAt('motor').add(new THREE.Vector3(-0.2, 0.42, 0)), view.spotAt('motor').add(new THREE.Vector3(0.2, 0.42, 0))] : [lift(0.2), lift(0.8)];
+        paths.push({ id: path.id, points: [a, ...middle, b], amps: path.amps, colour: colourAt(path.from) });
+      }
     }
     for (const f of bench.stripFlows()) paths.push({ id: f.from + f.to, points: [f.from, f.to].map((h) => this.terminalAt(h).add(new THREE.Vector3(0, 0.03, 0))), amps: f.amps, colour: colourAt(f.from) });
     this.flow.update(dt, paths, this.calm);
-    this.hud.tags(this.started && !this.hud.modalOpen ? bench.nets().flatMap((net) => {
+    if (!this.thermalOn) this.hud.tags(this.started && !this.hud.modalOpen ? bench.nets().flatMap((net) => {
       if (net.volts === null) return [];
       // Loose terminals first, then the hole furthest back, where fewest things stand in front of it.
       const spot = net.terminals.map((t) => ({ hole: isHole(t), at: this.terminalAt(t) })).sort((p, q) => Number(p.hole) - Number(q.hole) || p.at.z - q.at.z)[0];
-      return [{ ...this.project(spot.at.setY(spot.at.y + (spot.hole ? 0.5 : 0.2))), text: `${Math.abs(net.volts) < 0.05 ? '0' : net.volts.toFixed(1)} V`.replace('-', '−'), colour: `#${voltColour(net.volts).getHexString()}` }];
+      return [{ ...this.project(spot.at.setY(spot.at.y + (spot.hole ? 0.5 : 0.2))), text: `${Math.abs(net.volts) < 0.05 ? '0' : net.volts.toFixed(1)} V`.replace('-', '−'), colour: `#${voltColour(net.volts, full).getHexString()}` }];
     }) : []);
   }
 
@@ -400,7 +623,7 @@ export class Game {
 
   // ---- speech and timing ----
 
-  private say(text: string) { this.hud.say(text); this.sound.mumble(text); this.professor.speak(Math.min(2.6, text.length / 28)); }
+  private say(text: string) { this.hud.say(text); this.sound.mumble(text, this.professor instanceof Berta ? 0.82 : 1); this.professor.speak(Math.min(2.6, text.length / 28)); }
   /** Feedback that is not worth fetching the professor for: his words if he is here, otherwise a slip of paper. */
   private tell(text: string, foot = '') { if (this.professor.here && !foot) this.say(text); else this.hud.say(text, 'note', foot); }
 
@@ -418,7 +641,7 @@ export class Game {
   }
 
   private hint() {
-    if (this.locked) return;
+    if (this.locked || this.lesson) return;
     if (this.solutionSeen) { this.showSolution(); return; }
     const { nudge, look } = helpFor(this.bench, this.job.goal, { plan: this.job.start, faults: this.faults, task: this.undone[0] });
     this.sound.tick();
@@ -494,6 +717,9 @@ export class Game {
     if (k === '1') this.setTool('hands');
     else if (k === '2') this.setTool('red');
     else if (k === '3') this.setTool('black');
+    else if (k === '4' && this.has('clamp')) this.setTool('clamp');
+    else if (k === 't') this.toggleThermal();
+    else if (k === 'o') this.toggleScope();
     else if (k === 'r') this.rotate(e.shiftKey ? -1 : 1);
     else if (k === 'c') this.cycleColour();
     else if (k === 'e') this.toggleFlow();
@@ -508,7 +734,7 @@ export class Game {
 
   private setTool(tool: Tool) {
     if (this.wiring || this.carry || this.treat) this.dropEverything();
-    if (tool !== 'hands' && this.bench.meter[tool]) this.bench.placeProbe(tool, null);
+    if ((tool === 'red' || tool === 'black') && this.bench.meter[tool]) this.bench.placeProbe(tool, null);
     if (tool !== this.tool && this.started) this.sound.pick();
     this.tool = tool;
     this.hud.tools(tool, this.colour, this.bench.canUndo, this.bench.canRedo);
@@ -557,12 +783,15 @@ export class Game {
     if (this.carry) { this.putDown(); return; }
     if (this.treat) { if (h.kind === 'cat') this.giveTreat(); else if (h.kind === 'treats') this.dropEverything(); return; }
     if (this.tool !== 'hands') {
-      if (h.kind === 'terminal') { this.touchProbe(this.tool, h.id); return; }
-      if (h.kind !== 'meter' && h.kind !== 'ticket' && h.kind !== 'notes' && h.kind !== 'professor' && h.kind !== 'probe') return;
+      if (h.kind === 'terminal' && this.tool !== 'clamp') { this.touchProbe(this.tool, h.id); return; }
+      const working = this.tool === 'clamp' && (h.kind === 'gate' || (h.kind === 'part' && this.bench.part(h.id)?.spec.kind === 'switch'));
+      if (!working && h.kind !== 'meter' && h.kind !== 'ticket' && h.kind !== 'notes' && h.kind !== 'professor' && h.kind !== 'probe') return;
     }
     switch (h.kind) {
       case 'terminal': this.startWire(h.id); break;
       case 'part': this.press!.part = h.id; break;
+      case 'spot': this.press!.part = h.id; this.press!.spot = h.spot; break;
+      case 'gate': { const p = this.bench.part(h.id)!; this.bench.setGate(h.id, h.gate, !p.gates![h.gate]); this.sound.relay(!!this.bench.part(h.id)!.gates![h.gate]); break; }
       case 'bin': this.takeFromBin(h.index); break;
       case 'wire': this.bench.recolourWire(h.id, this.colour); this.sound.tick(); this.sync(); break;
       case 'probe': this.setTool(h.colour); break;
@@ -582,7 +811,8 @@ export class Game {
       if (this.wiring && this.hover.kind === 'terminal') this.finishWire(this.hover.id);
       else if (this.carry) this.putDown();
     } else if (press.part) {
-      if (this.bench.part(press.part)?.spec.kind === 'switch') this.flip(press.part);
+      if (press.spot) this.tryByHand(press.part, press.spot, 1);
+      else if (this.bench.part(press.part)?.spec.kind === 'switch') this.flip(press.part);
       else this.pickUp(press.part);
     }
   }
@@ -604,11 +834,66 @@ export class Game {
       return;
     }
     if (h.kind === 'wire') { this.powerOff(); this.bench.removeWire(h.id); this.sound.unclip(); this.sync(); }
+    if (h.kind === 'spot' && h.spot === 'screw') { this.tryByHand(h.id, 'screw', -1); return; }
+    if ((h.kind === 'part' || h.kind === 'spot') && this.bench.part(h.id)?.spec.kind === 'motor') { this.note('That belongs to the customer. It stays.'); this.sound.unclip(); return; }
     if (h.kind === 'part') {
       this.fx.smoke(this.views.get(h.id)!.group.position.clone().setY(0.5), 4);
       if (this.wired(h.id)) this.powerOff();
       this.bench.removePart(h.id); this.sound.drop(); this.sync();
     }
+  }
+
+  // ---- machines ----
+
+  /** A hand on a piece of a machine: fine with the power off, a lesson with it on. */
+  private tryByHand(id: string, spot: Spot, by: number) {
+    const p = this.bench.part(id);
+    if (!p?.run || p.spec.kind !== 'motor') return;
+    const data = MACHINES[p.spec.machine], view = this.views.get(id)!, at = view.spotAt(spot);
+    if (p.failed && spot === 'motor') {
+      this.powerOff();
+      const next = this.bench.swapPart(id, p.spec)!;
+      for (const f of this.faults) if (f.id === id) f.id = next;
+      this.sound.ratchet(); this.sync(); this.views.get(next)!.bounce(0.7);
+      this.tell('New motor, same machine. Find out what it was fighting before you switch on again.');
+      return;
+    }
+    if (Math.abs(p.run.omega) > 2 || Math.abs(this.bench.state(id).amps) > 0.05) {
+      this.sound.yelp(); this.right.react('flinch', 1.1); this.left.react('flinch', 0.7); this.stage.shake(0.12);
+      this.fx.sparks(at, 5);
+      this.powerOff();
+      const first = !this.celebrated && this.report === null && this.attempt.edited(true);
+      this.after(0.5, () => this.tell(first ? 'Fingers! Count them for me. Never reach into a machine with the power on: switch off, wait until it stands still, then feel.' : 'Again? It nearly had your glove. Switch off first.'));
+      return;
+    }
+    if (spot === 'jam') { this.bench.fit(id, { jam: false }); this.sound.ratchet(); this.sync(); this.tell('Out it comes: a bolt, wedged in tight. Somebody is missing that.'); return; }
+    if (spot === 'screw') {
+      const now = p.fit!.tension!, want = Math.max(0, Math.min(4, now + by));
+      if (want === now) { this.note(by > 0 ? 'It will not go any tighter.' : 'It will not go any looser.'); this.sound.unclip(); return; }
+      this.bench.fit(id, { tension: want }); this.sound.ratchet(); this.sync();
+      this.note(feel(this.bench.part(id)!, 'belt')); return;
+    }
+    this.sound.tick();
+    this.tell(feel(p, spot) || (data.hoist ? `${p.fit?.kg} kg on the hook. Set another load on the hoist to change it.` : 'It turns freely by hand.'));
+  }
+  /** Sets what is carried onto a part: a spare onto a machine, or a new part in the place of an old one. */
+  private putOnto(id: string) {
+    const { carry } = this, p = this.bench.part(id)!, { spec } = carry!;
+    if (isSpare(spec)) {
+      const change = p.spec.kind === 'motor' && fitFor(p.spec.machine, p.fit!, spec as { kind: 'bearing' });
+      if (!change) { this.note('That does not go on this one.'); this.sound.unclip(); return; }
+      this.powerOff();
+      this.bench.fit(id, change);
+      if (spec.kind === 'bearing') this.attempt.builtIn(spec);
+      else this.bench.tamperPart(id, { run: { ...p.run!, omega: 0, out: 0, height: 0 } });
+      this.dropEverything(); this.sync();
+      this.views.get(id)!.bounce(0.5); this.sound.ratchet();
+      return;
+    }
+    if (this.wired(id)) this.powerOff();
+    const next = this.bench.swapPart(id, spec)!;
+    this.dropEverything(); this.sync();
+    this.views.get(next)!.bounce(0.9); this.sound.drop(); this.sound.clipSnap();
   }
 
   // ---- wiring ----
@@ -719,10 +1004,13 @@ export class Game {
   private putDown() {
     const { carry } = this;
     if (!carry) return;
+    if (this.hover.kind === 'onto') { this.putOnto(this.hover.id); return; }
+    if (isSpare(carry.spec) && this.hover.kind !== 'bin' && this.onBench.z > MAT.minZ - 0.7) { this.note(theMachine(this.bench) ? 'That goes onto the machine.' : 'Nothing here to put that on.'); if (this.press?.moved) this.dropEverything(); return; }
     const x = this.onBench.x + carry.offset.x, z = this.onBench.z + carry.offset.z;
     if (z < MAT.minZ - 0.7) {
       // Dropped back on the shelf.
-      if (carry.id) { this.carry = null; if (this.wired(carry.id)) this.powerOff(); this.bench.removePart(carry.id); this.sound.drop(); this.sync(); }
+      if (carry.spec.kind === 'motor') { this.carry = null; this.note('That belongs to the customer. It stays.'); this.sound.unclip(); }
+      else if (carry.id) { this.carry = null; if (this.wired(carry.id)) this.powerOff(); this.bench.removePart(carry.id); this.sound.drop(); this.sync(); }
       else if (this.press?.moved || this.hover.kind === 'bin') this.dropEverything();
       return;
     }
@@ -803,12 +1091,12 @@ export class Game {
   }
 
   private reactToResult() {
-    if (this.brokeSinceFlip) return; // the bang already told the story
+    if (this.brokeSinceFlip || this.lesson) return; // the bang already told the story
     const verdict = judge(this.bench, this.job.goal);
     if (!verdict.passed) {
       this.tell(verdict.text);
       this.job.pages.fail?.forEach((p) => this.learn(p));
-      if (['overdriven', 'switchBypassed', 'dependent', 'tooBright', 'notOnBoard'].includes(verdict.problem!)) { this.professor.react('tense', 2); this.sound.hum(); return; }
+      if (['overdriven', 'switchBypassed', 'dependent', 'tooBright', 'notOnBoard', 'overload', 'wouldDie', 'fuseTooBig', 'noFuse', 'slips', 'tooSlow', 'wrongLoad'].includes(verdict.problem!)) { this.professor.react('tense', 2); this.sound.hum(); return; }
       this.sound.fail();
       this.right.react('droop', 1.3); this.left.react('droop', 1.3);
       return;
@@ -821,7 +1109,8 @@ export class Game {
       if (!first) return;
       this.sound.ding();
       this.right.react('thumbsUp', 1.6, this.thumbs(1));
-      this.tell(`It works. Now the meter: ${this.undone[0].text[0].toLowerCase()}${this.undone[0].text.slice(1)}.`);
+      const { mode, text } = this.undone[0], ask = `${text[0].toLowerCase()}${text.slice(1)}.`;
+      this.tell(mode === 'watch' ? `The wiring is right. Now show me ${ask}` : `It works. Now the meter: ${ask}`);
       return;
     }
     if (this.celebrated) { this.cheer(1); return; }
@@ -854,6 +1143,8 @@ export class Game {
     for (const p of this.bench.parts) {
       const { amps, volts, watts } = this.bench.state(p.id);
       if (Math.abs(amps) < 1e-4 || facts.length > 5) continue;
+      if (p.run && p.spec.kind === 'motor') facts.push([partName(p.spec), `${Math.round(Math.abs(rpm(p.run.out)))} rpm at ${ampsText(amps)} (motor limit 2 A)`]);
+      if (p.spec.kind === 'relay') facts.push(['Relay coil', ampsText(amps)]);
       if (p.spec.kind === 'led') facts.push([`${partName(p.spec)}`, `${ampsText(amps)} at ${volts.toFixed(2)} V (limit 30 mA)`]);
       if (p.spec.kind === 'resistor' && !this.job.tasks) facts.push([`${partName(p.spec)}, heat`, `${watts.toFixed(2)} W (limit 0.25 W)`]);
     }
@@ -871,49 +1162,57 @@ export class Game {
     const { job, attempt } = this, id = job.id, right = questions.every((q, i) => q.options[chosen[i]].right);
     attempt.reported(right);
     const stars = attempt.stars();
+    const before = this.progress.jobs[id], pay = payslip(job, stars, before, bill(this.bench, this.startIds, attempt)), had = experience(this.progress);
     this.progress = recordJob(this.progress, id, stars, job.faults && this.faults.map((f) => f.fault.id));
-    this.save();
+    if (pay) this.progress = { ...this.progress, money: this.progress.money + pay.total };
+    this.save(); this.useGoods();
+    if (pay) this.after(0.9, () => this.sound.coins());
     this.report = null;
     this.hud.setTicket(job, false);
     for (const p of [...(job.pages.done ?? []), ...this.faults.map((f) => f.fault.page)]) this.learn(p);
     this.sound.stamp();
     stars.filter(Boolean).forEach((_, i) => this.sound.ding(0.35 + i * 0.22, i));
-    const next = ORDER[ORDER.indexOf(id) + 1];
+    const next = ORDER[ORDER.indexOf(id) + 1], rank = rankOf(id), xp = experience(this.progress);
     this.hud.showResult(job.title, questions, chosen, {
       stars,
       why: [
         stars[0] ? 'Your report holds up.' : right ? 'You read the answer first, so this one was mine.' : 'The report did not hold up this time.',
         stars[1] ? 'Everything you touched still works.' : `${attempt.partsLost} lost along the way.`,
-        stars[2] ? 'Power off before every change.' : 'The wiring was changed with the power on.',
+        stars[2] ? 'Power off before every change.' : 'Hands went in with the power on.',
       ],
       learned: job.learned,
-      promotion: next ? undefined : 'You have learned everything I know about nine volts. The workshop is waiting.  Wattnot',
+      pay: pay ? { ...pay, money: this.progress.money } : undefined, xp: { gained: xp - had, total: xp },
+      promotion: rank.jobs.at(-1)!.id === id ? rank.promotion : undefined,
       next: next ? { title: jobFor(next).title, go: () => this.startJob(next) } : undefined,
       redo: () => this.startJob(id),
     });
   }
 
   private onFailure(e: FailureEvent) {
+    const { kind } = e.what;
     this.brokeSinceFlip = true;
-    const wasHere = this.professor.here;
-    this.attempt.burnt();
-    this.learn(e.what.kind === 'led' ? 'burn' : e.what.kind === 'resistor' ? 'heat' : e.what.kind === 'meterFuse' ? 'fuse' : 'short');
-    this.summon(() => {}); // something burnt: he can smell it from the corridor
-    if (e.partId === 'meter') {
-      const at = this.meter.screenCentre;
+    const wasHere = this.professor.here, tame = !!this.lesson, free = kind === 'fuse' || !!this.job.spares?.includes(kind as 'fuse');
+    if (!tame) this.attempt.burnt(e.what, free);
+    if (!free) this.learn(({ led: 'burn', resistor: 'heat', meterFuse: 'fuse', motor: 'stall', switch: 'relay' } as Record<string, string>)[kind] ?? 'short');
+    if (kind === 'fuse' || kind === 'meterFuse') { // what fuses are for: a small pop, and nobody has to run
+      const at = kind === 'fuse' ? this.views.get(e.partId)!.group.position.clone().setY(0.9) : this.meter.screenCentre;
       this.sound.fusePop(); this.fx.sparks(at, 8); this.fx.smoke(at, 3);
       this.right.react('flinch', 0.5);
       if (wasHere) this.professor.react('tense', 1.5);
-    } else {
-      const at = this.views.get(e.partId)!.group.position.clone().setY(GRIP_HEIGHT[(e.what as PartSpec).kind]);
-      this.sound.pop();
-      this.fx.sparks(at, 26); this.fx.smoke(at, 9, true);
-      this.stage.shake(0.22);
-      this.hud.flash();
-      this.right.react('flinch', 0.95); this.left.react('flinch', 0.95);
-      if (wasHere) this.professor.react('duck', 0.9);
+      if (kind === 'meterFuse' && !tame) this.summon(() => {});
+      this.after(1, () => this.tell(explainFailure(e)));
+      return;
     }
-    this.after(1, () => this.say(explainFailure(e)));
+    if (!tame) this.summon(() => {}); // something burnt: they can smell it from the corridor
+    const lead = this.leads.get(e.partId), at = lead ? lead.points[lead.points.length >> 1].clone() : this.views.get(e.partId)!.spotAt('motor').setY(GRIP_HEIGHT[kind as PartSpec['kind']] ?? 0.6);
+    if (lead) { this.bench.removeWire(e.partId); this.sync(); }
+    this.sound.pop();
+    this.fx.sparks(at, 26); this.fx.smoke(at, 9, true);
+    this.stage.shake(0.22);
+    this.hud.flash();
+    this.right.react('flinch', 0.95); this.left.react('flinch', 0.95);
+    if (wasHere) this.professor.react('duck', 0.9);
+    this.after(1, () => (tame ? this.tell(explainFailure(e)) : this.say(explainFailure(e))));
   }
 
   // ---- looking ----
@@ -936,7 +1235,7 @@ export class Game {
 
   private findHover(): Hover {
     if (!this.started || this.locked || this.hud.modalOpen) return { kind: 'none' };
-    const holding = this.wiring !== null || this.tool !== 'hands';
+    const holding = this.wiring !== null || this.tool === 'red' || this.tool === 'black', clamping = this.tool === 'clamp';
     if (this.petting || this.treat) { // one thing at a time: she would notice
       const roots = this.petting ? [this.mozi.group] : [this.mozi.group, this.mozi.jar];
       const hit = this.ray.intersectObjects(roots, true)[0];
@@ -944,8 +1243,7 @@ export class Game {
       this.onThing.copy(hit.point);
       return { kind: hit.object.userData.cat ? 'cat' : 'treats' };
     }
-    const inHand = !this.carry;
-    if (inHand) {
+    if (!this.carry && !clamping) {
       let best = holding ? SNAP.holding : SNAP.idle, found: string | null = null;
       for (const view of this.views.values()) for (const [i, term] of view.terminals.entries()) {
         if (view.span || term.id === this.wiring?.from) continue; // a plugged leg is reached through its column
@@ -962,20 +1260,23 @@ export class Game {
       if (this.wiring) return { kind: 'none' };
     }
 
-    const wire = this.carry || this.tool !== 'hands' ? null : this.nearestWire();
+    const wire = this.carry || (this.tool !== 'hands' && !clamping) ? null : this.nearestWire();
     const roots: THREE.Object3D[] = [...this.room.clickable, this.professor.group, this.meter.group, this.meter.probes.red.model, this.meter.probes.black.model];
     if (!this.carry && this.tool === 'hands') roots.push(this.mozi.group, this.mozi.jar);
     for (const b of this.room.bins) roots.push(b.group);
     for (const v of this.views.values()) if (v !== this.carry?.view) roots.push(v.body);
-    const hit = this.ray.intersectObjects(roots, true)[0];
+    // A ray also hits hidden things, and the bolt of a machine that is not jammed is hidden.
+    const hit = this.ray.intersectObjects(roots, true).find(({ object: { userData: u } }) => u.spot !== 'jam' || this.bench.part(u.partId)?.fit?.jam);
     // Whatever is in front wins, except that a lead never blocks the switch.
     const overSwitch = hit?.object.userData.partId && this.bench.part(hit.object.userData.partId)?.spec.kind === 'switch';
-    if (wire && !overSwitch && wire.distance < (hit ? 10 : 18) && (!hit || wire.depth < hit.distance + 0.15)) return { kind: 'wire', id: wire.id };
+    if (wire && !overSwitch && wire.distance < (clamping ? 34 : hit ? 10 : 18) && (!hit || wire.depth < hit.distance + 0.15)) return { kind: 'wire', id: wire.id };
     if (hit) {
       this.onThing.copy(hit.point);
       const u = hit.object.userData;
       if (u.bin !== undefined) return { kind: 'bin', index: u.bin };
-      if (this.carry) return { kind: 'none' };
+      if (this.carry) return u.partId && this.goesOnto(u.partId) ? { kind: 'onto', id: u.partId } : { kind: 'none' };
+      if (u.partId && u.spot && this.tool === 'hands') return { kind: 'spot', id: u.partId, spot: u.spot };
+      if (u.partId && u.gate !== undefined) return { kind: 'gate', id: u.partId, gate: u.gate };
       if (u.partId) return { kind: 'part', id: u.partId };
       if (u.probe) return { kind: 'probe', colour: u.probe };
       if (u.meter) return { kind: 'meter' };
@@ -987,6 +1288,12 @@ export class Game {
       if (u.treats) return { kind: 'treats' };
     }
     return { kind: 'none' };
+  }
+
+  /** Whether what is carried can be set down on this part: a spare on a machine, or a new one of the same kind. */
+  private goesOnto(id: string) {
+    const { carry } = this, p = this.bench.part(id);
+    return !!carry && !carry.id && !!p && !p.holes && (isSpare(carry.spec) ? p.spec.kind === 'motor' : p.spec.kind === carry.spec.kind && this.wired(id));
   }
 
   private nearestWire() {
@@ -1018,7 +1325,8 @@ export class Game {
     this.updateParts(dt);
     this.updateLeads(dt);
     this.updateMeter(dt);
-    if (this.started) this.updateTasks(dt);
+    if (this.started) { this.updateTasks(dt); this.updateLesson(dt); }
+    this.updateTools(dt);
     this.updateFlow(dt);
     this.updateMozi(dt);
     this.updateHands(dt);
@@ -1030,7 +1338,7 @@ export class Game {
   }
 
   private updateParts(dt: number) {
-    const hotPart = this.hover.kind === 'part' ? this.hover.id : null;
+    const h = this.hover, hotPart = h.kind === 'part' || h.kind === 'onto' || h.kind === 'gate' ? h.id : null;
     let brightest: PartView | null = null;
     this.smokeClock -= dt;
     for (const [id, view] of this.views) {
@@ -1038,10 +1346,11 @@ export class Game {
       const carried = this.carry?.id === id;
       if (!carried) this.settle(view, p.x, 0, p.z, p.rot, dt, 20);
       view.setHot(id === hotPart || carried);
+      view.setSpot(h.kind === 'spot' && h.id === id && !carried ? h.spot : null);
       view.update(dt, p, this.bench.light(id), this.time, this.calm);
       if (view.brightness > (brightest?.brightness ?? 0.01)) brightest = view;
       if (p.stress > 0.2 && !p.failed && this.smokeClock <= 0) {
-        this.fx.smoke(view.group.position.clone().setY(p.holes ? 0.9 : GRIP_HEIGHT[p.spec.kind]), 1 + Math.round(p.stress * 2), p.stress > 0.6);
+        if (p.spec.kind !== 'fuse') this.fx.smoke(p.spec.kind === 'motor' ? view.spotAt('motor') : view.group.position.clone().setY(p.holes ? 0.9 : GRIP_HEIGHT[p.spec.kind]), 1 + Math.round(p.stress * 2), p.stress > 0.6);
         this.sound.sizzle();
       }
     }
@@ -1094,7 +1403,7 @@ export class Game {
     this.lastSnap = snap;
 
     // Rings: every possible target while something is in hand, a big one on the current target.
-    const holding = this.wiring !== null || this.tool !== 'hands';
+    const holding = this.wiring !== null || this.tool === 'red' || this.tool === 'black';
     let n = 0;
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3();
     const ring = (at: THREE.Vector3, size: number) => { if (n < 64) this.rings.setMatrixAt(n++, m.compose(at, q, s.setScalar(size))); };
@@ -1121,7 +1430,7 @@ export class Game {
     if (this.lcdClock <= 0) {
       this.lcdClock = 0.28; // real displays refresh about 3 times a second
       const wobble = !Number.isFinite(reading.value) || reading.value === 0 ? 0 : reading.live ? Math.round((Math.random() - 0.5) * 90) : Math.round((Math.random() - 0.5) * 2.4);
-      this.meter.drawLcd(meter.mode, { ...reading, ...formatReading(reading.value, meter.mode, wobble) });
+      this.meter.drawLcd(meter.mode, { ...reading, ...formatReading(reading.value, meter.mode, wobble, meter.fine) });
     }
     this.sound.beep(reading.beep);
     const tip = (c: 'red' | 'black') => {
@@ -1132,8 +1441,17 @@ export class Game {
     this.meter.hover(this.hover.kind === 'meter', this.hover.kind === 'probe' ? this.hover.colour : null);
   }
 
+  /** Pixels from the cursor to a point. */
+  private far(p: THREE.Vector3) { const q = this.project(p); return Math.hypot(q.x - this.px.x, q.y - this.px.y); }
   private updateHands(dt: number) {
     const { right, left } = this;
+    this.clamp.visible = this.tool === 'clamp';
+    if (this.clamp.visible) {
+      const lead = this.hover.kind === 'wire' ? this.leads.get(this.hover.id) : null;
+      const at = lead ? lead.points.reduce((a, b) => (this.far(b) < this.far(a) ? b : a)) : this.onBench.clone().setY(0.9);
+      this.clamp.position.lerp(at, 1 - Math.exp(-22 * dt)); this.clamp.rotation.set(0.35, -0.3, -0.25); this.clamp.scale.setScalar(0.8);
+      this.clamp.updateMatrixWorld(true);
+    }
     const snapped = this.hover.kind === 'terminal' ? this.terminalAt(this.hover.id) : null;
     right.target.copy(snapped ?? this.onThing);
     right.touch = null;
@@ -1158,6 +1476,9 @@ export class Game {
       const surface = this.mozi.feel();
       this.mozi.strokeSpot(right.target.copy(this.stroking.last), surface);
       right.touch = { surface, rest: true };
+    } else if (this.tool === 'clamp') {
+      right.pose = 'grip';
+      right.target.copy(this.clamp.localToWorld(new THREE.Vector3(0.1, 1.05, 0.1)));
     } else if (this.tool !== 'hands') {
       right.pose = 'pinch';
       right.target.copy(this.meter.probes[this.tool].model.localToWorld(new THREE.Vector3(0.1, 1.1, 0)));
@@ -1196,11 +1517,15 @@ export class Game {
       at = this.terminalAt(h.id);
     } else if (h.kind === 'part') {
       const p = this.bench.part(h.id)!;
-      label = this.describe(p.spec, !!this.job.bandsOnly) + (p.failed ? ', burnt out' : p.stress > 0.2 ? ', getting hot!' : '');
+      label = this.describe(p.spec, !!this.job.bandsOnly) + (p.failed ? (p.spec.kind === 'fuse' ? ', blown' : ', burnt out') : p.stress > 0.2 ? ', getting hot!' : '');
       at = this.views.get(h.id)!.group.position.clone().setY(GRIP_HEIGHT[p.spec.kind] + 0.3);
-    } else if (h.kind === 'bin' && !this.carry) { label = this.describe(this.room.bins[h.index].spec, this.job.bandsOnly === 'all'); at = this.room.bins[h.index].group.position.clone().setY(1.4); }
+    } else if (h.kind === 'onto') { label = this.describe(this.bench.part(h.id)!.spec); at = this.views.get(h.id)!.group.position.clone().setY(GRIP_HEIGHT[this.bench.part(h.id)!.spec.kind] + 0.4); }
+    else if (h.kind === 'spot') { label = this.spotName(h.id, h.spot); at = this.views.get(h.id)!.spotAt(h.spot); at.y += 0.35; }
+    else if (h.kind === 'gate') { const on = this.bench.part(h.id)!.gates![h.gate]; label = `Switch ${h.gate + 1}: ${['plus to M1', 'minus to M1', 'plus to M2', 'minus to M2'][h.gate]}, ${on ? 'closed' : 'open'}`; }
+    else if (h.kind === 'bin' && !this.carry) { label = this.describe(this.room.bins[h.index].spec, this.job.bandsOnly === 'all'); at = this.room.bins[h.index].group.position.clone().setY(1.4); }
     else if (h.kind === 'meter') { const mode = this.meter.modeAt(this.onThing); label = mode ? MODE_NAMES[mode] : 'Click for a closer look'; }
     else if (h.kind === 'probe') label = `${h.colour === 'red' ? 'Red' : 'Black'} probe`;
+    else if (h.kind === 'wire' && this.tool === 'clamp') label = this.clampText(this.bench.wireAmps(h.id));
     else if (h.kind === 'wire') {
       const w = this.bench.wires.find((x) => x.id === h.id)!, ends = [w.a, w.b].filter(isHole).map((x) => x.slice(3));
       label = `${w.colour[0].toUpperCase()}${w.colour.slice(1)} wire${ends.length ? `, ${ends.length > 1 ? ends.join(' to ') : `into ${ends[0]}`}` : ''}`;
@@ -1215,6 +1540,13 @@ export class Game {
     this.hud.tip(this.time < this.notice.until ? this.notice.text : this.advice());
   }
 
+  private spotName(id: string, spot: Spot) {
+    const p = this.bench.part(id)!;
+    if (p.spec.kind !== 'motor') return '';
+    if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : 'Motor, 12 V, 2 A at most';
+    if (spot !== 'load') return SPOT_NAMES[spot];
+    return p.fit?.kg ? partName({ kind: 'weight', kg: p.fit.kg }) : p.spec.machine === 'conveyor' ? 'Conveyor belt' : 'Fan wheel';
+  }
   private describe(spec: PartSpec, bandsOnly = false) {
     return spec.kind === 'resistor' ? `${bandsOnly ? 'Resistor' : partName(spec)} (${colourBands(spec.ohms).join(', ')})` : partName(spec);
   }
@@ -1227,15 +1559,20 @@ export class Game {
   private advice(): string {
     const h = this.hover;
     if (this.locked) return '';
+    if (this.carry && h.kind === 'onto') return isSpare(this.carry.spec) ? 'Click to fit it.' : 'Click to swap the two. The new one takes over the leads.';
+    if (this.carry && isSpare(this.carry.spec)) return 'Set it down on the machine. Right-click lets go.';
     if (this.carry) return this.seat ? 'Click to plug it into the two ringed holes. R turns it.' : `Click the mat${this.bench.board ? ' or the breadboard' : ''} to put it down. R turns it, right-click lets go.`;
     if (this.treat) return this.treat.given ? '' : 'Click Mozi to give it to her. Esc puts it back.';
     if (this.petting) return '';
     if (this.wiring) return h.kind === 'terminal' ? (isHole(h.id) ? 'Click to plug in here.' : 'Click to clip on here.') : `Now click the ${this.bench.board ? 'hole or metal loop' : 'metal loop'} you want to join it to. Esc lets go.`;
+    if (this.tool === 'clamp') return 'Hold it over a lead to read the current in it. Esc puts it away.';
     if (this.tool !== 'hands') return `Click a ${this.bench.board ? 'hole or metal loop' : 'metal loop'} to touch it with the ${this.tool} probe. Esc puts it away.`;
     switch (h.kind) {
       case 'terminal': return isHole(h.id) ? (this.bench.takenHoles().has(h.id) ? 'Something is plugged in here. Right-click pulls out a wire.' : 'Click to start a wire here.') : 'Click to start a lead here.';
       case 'bin': return 'Click to take one.';
-      case 'part': return this.bench.part(h.id)?.spec.kind === 'switch' ? 'Click to flip it. Drag to move it.' : 'Click to pick it up. R turns it, right-click bins it.';
+      case 'part': return this.bench.part(h.id)?.spec.kind === 'motor' ? 'Drag to move it.' : this.bench.part(h.id)?.spec.kind === 'switch' ? 'Click to flip it. Drag to move it.' : 'Click to pick it up. R turns it, right-click bins it.';
+      case 'spot': return h.spot === 'screw' ? 'Click to tighten the belt, right-click to loosen it.' : h.spot === 'jam' ? 'Click to pull it out.' : h.spot === 'motor' && this.bench.part(h.id)?.failed ? 'Click to fit a new motor.' : 'Click to feel it. Switch off first.';
+      case 'gate': return 'Click to open or close this switch.';
       case 'wire': return 'Right-click to unclip it. C changes its colour.';
       case 'probe': return 'Click to pick up this probe.';
       case 'meter': return 'Click a symbol to turn the dial.';
@@ -1244,9 +1581,10 @@ export class Game {
       case 'cat': return 'Pet her';
       case 'treats': return 'Click to take a treat.';
     }
+    if (this.lesson) return '';
     if (this.report) return 'Job done. Write the report when you are ready.';
-    if (this.works && this.undone.length) return `Still to measure: ${this.undone[0].text[0].toLowerCase()}${this.undone[0].text.slice(1)}.`;
-    if (!this.bench.parts.some((p) => p.spec.kind === 'led')) return 'Take an LED from the shelf at the back.';
+    if (this.works && this.undone.length) return `Still to ${this.undone[0].mode === 'watch' ? 'show' : 'measure'}: ${this.undone[0].text[0].toLowerCase()}${this.undone[0].text.slice(1)}.`;
+    if (!forMachine(this.job.goal) && !this.bench.parts.some((p) => p.spec.kind === 'led')) return 'Take an LED from the shelf at the back.';
     if (this.bench.wires.length === 0) return 'Click a metal loop, then another, to clip a lead between them.';
     return this.celebrated ? '' : 'Think it is ready? Flip the switch.';
   }

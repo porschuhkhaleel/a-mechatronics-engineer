@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { JOBS } from '../src/content/jobs';
-import { exportSave, freshProgress, importSave, isOpen, loadProgress, nextJob, recordJob, saveProgress, starCount } from '../src/save/progress';
+import { dueLesson, exportSave, freshProgress, importSave, isOpen, loadProgress, nextJob, openEarly, recordJob, saveProgress, starCount } from '../src/save/progress';
 import { Attempt } from '../src/game/attempt';
 
 const ids = JOBS.map((j) => j.id);
@@ -11,6 +11,18 @@ describe('progress', () => {
     const p = freshProgress();
     expect(ids.map((id) => isOpen(p, ids, id))).toEqual([true, ...Array(7).fill(false)]);
     expect(nextJob(p, ids)).toBe('student-1');
+  });
+  test('a new player owes the volts and amps tutorials, one after the other, also after closing the page halfway', () => {
+    let p = freshProgress();
+    expect(dueLesson(p)).toBe('volts');
+    p = { ...p, lessons: ['volts'] };
+    expect(dueLesson(p)).toBe('amps');
+    p = { ...p, lessons: ['volts', 'amps'] };
+    expect(dueLesson(p)).toBeNull();
+  });
+  test('skipping ahead to the workshop does not skip the tutorials, and having finished a job does', () => {
+    expect(dueLesson(openEarly(freshProgress(), 'intern-1'))).toBe('volts');
+    expect(dueLesson(recordJob(freshProgress(), 'student-1', [true, true, true]))).toBeNull();
   });
   test('finishing a job opens the next one, and finished jobs stay open', () => {
     let p = recordJob(freshProgress(), 'student-1', [true, false, true]);

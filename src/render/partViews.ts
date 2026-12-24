@@ -1,25 +1,37 @@
 import * as THREE from 'three';
 import { LEDS } from '../content/partsData';
 import { BOARD } from '../sim/board';
-import { TERMINALS, colourBands, type Part, type PartSpec } from '../sim/parts';
-import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL, solidMaterial, type Finish } from './look';
+import { TERMINALS, colourBands, type Kind, type Part, type PartSpec } from '../sim/parts';
+import type { Spot } from '../sim/machineJudge';
+import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL, solid, solidMaterial, type Finish } from './look';
+import { MachineView, bearingShape, gearRadius, gearShape, loadShape, sticker } from './machineView';
 import { Sculpt, age, card, dress, ease, paint, setHot } from './sculpt';
 
 /** Where the clips bite, in part space. Same order as TERMINALS. */
-const TERMINAL_AT: Record<PartSpec['kind'], [THREE.Vector3, THREE.Vector3]> = {
+const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
+const TERMINAL_AT: Record<Kind, THREE.Vector3[]> = {
   battery9v: [new THREE.Vector3(-0.46, 2.0, 0), new THREE.Vector3(0.46, 2.0, 0)],
   switch: [new THREE.Vector3(-1.3, 0.36, 0), new THREE.Vector3(1.3, 0.36, 0)],
   resistor: [new THREE.Vector3(-1.2, 0.34, 0), new THREE.Vector3(1.2, 0.34, 0)],
   led: [new THREE.Vector3(-1.15, 0.34, 0), new THREE.Vector3(0.8, 0.34, 0)],
+  battery12v: [v(-0.66, 1.62), v(0.66, 1.62)],
+  fuse: [v(-1.05, 0.34), v(1.05, 0.34)],
+  relay: [v(-1.12, 0.36, -0.5), v(-1.12, 0.36, 0.5), v(1.12, 0.36, -0.66), v(1.12, 0.36, 0), v(1.12, 0.36, 0.66)],
+  transistor: [v(0.66, 0.34, -0.58), v(0.66, 0.34, 0.58), v(-0.86, 0.34, 0)],
+  diode: [v(-1.0, 0.34), v(1.0, 0.34)],
+  hbridge: [v(-1.42, 0.36, -0.55), v(-1.42, 0.36, 0.55), v(1.42, 0.36, -0.55), v(1.42, 0.36, 0.55)],
+  motor: [v(-1.15, 0.4, 1.36), v(-0.35, 0.4, 1.36)],
+  gear: [], weight: [], bearing: [],
 };
 /** Footprint radius used to keep parts from overlapping. */
-export const FOOTPRINT: Record<PartSpec['kind'], number> = { battery9v: 0.95, switch: 1.25, resistor: 1.05, led: 0.95 };
+export const FOOTPRINT: Record<Kind, number> = { battery9v: 0.95, switch: 1.25, resistor: 1.05, led: 0.95, battery12v: 1.2, fuse: 0.95, relay: 1.25, transistor: 0.9, diode: 0.95, hbridge: 1.55, motor: 1.75, gear: 0.6, weight: 0.6, bearing: 0.5 };
 /** Height at which a hand grips the part. */
-export const GRIP_HEIGHT: Record<PartSpec['kind'], number> = { battery9v: 1.7, switch: 0.7, resistor: 0.65, led: 1.5 };
+export const GRIP_HEIGHT: Record<Kind, number> = { battery9v: 1.7, switch: 0.7, resistor: 0.65, led: 1.5, battery12v: 1.75, fuse: 0.95, relay: 1.15, transistor: 1.3, diode: 0.65, hbridge: 0.6, motor: 1.5, gear: 0.6, weight: 0.9, bearing: 0.5 };
 
 /** Generous invisible box for picking a part up: width, height, depth. */
-const GRAB: Record<PartSpec['kind'], [number, number, number]> = {
+const GRAB: Record<Kind, [number, number, number]> = {
   battery9v: [1.9, 1.9, 1.2], switch: [2.1, 1.1, 1.4], resistor: [1.7, 0.8, 0.8], led: [1.3, 2.0, 1.1],
+  battery12v: [2.1, 1.5, 1.4], fuse: [1.3, 1.1, 0.8], relay: [1.6, 1.2, 1.5], transistor: [1.1, 1.5, 0.9], diode: [1.4, 0.8, 0.8], hbridge: [2.4, 0.3, 1.8], motor: [3, 0.2, 2.2], gear: [1, 1, 0.5], weight: [1, 1, 1], bearing: [0.8, 0.8, 0.4],
 };
 const unseen = new THREE.MeshBasicMaterial({ visible: false });
 
@@ -33,10 +45,10 @@ const glowTexture = () => paint(128, 128, (g) => {
 let glow: THREE.Texture | null = null;
 
 /** Half width, half depth and height of the parts bulky enough for a lead to drape over. */
-export const BULK: Partial<Record<PartSpec['kind'], [number, number, number]>> = { battery9v: [0.88, 0.54, 1.75], switch: [0.98, 0.66, 0.5] };
+export const BULK: Partial<Record<PartSpec['kind'], [number, number, number]>> = { battery9v: [0.88, 0.54, 1.75], switch: [0.98, 0.66, 0.5], battery12v: [1.0, 0.66, 1.4], relay: [0.72, 0.62, 1.0], fuse: [0.6, 0.3, 0.8], hbridge: [1.2, 0.85, 0.42], motor: [1.5, 1.0, 1.5] };
 
 /** Size of the dark smudge where a part meets the desk. */
-const CONTACT: Record<PartSpec['kind'], [number, number]> = { battery9v: [2.6, 1.9], switch: [3.0, 2.1], resistor: [2.2, 1.0], led: [1.9, 0.9] };
+const CONTACT: Record<Kind, [number, number]> = { battery9v: [2.6, 1.9], switch: [3.0, 2.1], resistor: [2.2, 1.0], led: [1.9, 0.9], battery12v: [3.0, 2.2], fuse: [2.2, 1.1], relay: [2.6, 2.0], transistor: [1.7, 1.5], diode: [2.0, 0.9], hbridge: [3.4, 2.6], motor: [4.3, 3.3], gear: [1.4, 0.8], weight: [1.6, 1.4], bearing: [0.9, 0.6] };
 let smudge: THREE.MeshBasicMaterial | null = null;
 const contactMaterial = () => (smudge ??= new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.75, map: paint(64, 64, (g) => {
   const d = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -51,6 +63,11 @@ export class PartView {
   readonly terminals: { id: string; label: string; at: THREE.Vector3 }[];
   /** 0..1.6 LED brightness, read by the scene light */
   brightness = 0;
+  /** The moving machine bolted to a motor. */
+  machine: MachineView | null = null;
+  /** Armature of a relay, and the four rockers of an H-bridge. */
+  private armature: THREE.Object3D | null = null;
+  private rockers: THREE.Object3D[] = [];
   private lever: THREE.Group | null = null;
   private leverAngle = 0;
   private leverSpeed = 0;
@@ -95,6 +112,16 @@ export class PartView {
       case 'switch': this.buildSwitch(); break;
       case 'resistor': this.buildResistor(this.spec.ohms); break;
       case 'led': this.buildLed(SIGNAL.ledPlastic[this.spec.colour]); break;
+      case 'battery12v': this.buildBigBattery(); break;
+      case 'fuse': this.buildFuse(this.spec.amps); break;
+      case 'relay': this.buildRelay(); break;
+      case 'transistor': this.buildTransistor(); break;
+      case 'diode': this.buildDiode(); break;
+      case 'hbridge': this.buildBridge(); break;
+      case 'motor': this.machine = new MachineView(this.spec.machine); this.body.add(this.machine.group); break;
+      case 'gear': { const m = dress(new THREE.Mesh(gearShape(this.spec.teeth, this.spec.teeth > 20 ? PAINT.brass : PAINT.steel), solid)); m.position.y = gearRadius(this.spec.teeth) + 0.08; m.rotation.x = -0.35; this.body.add(m); break; }
+      case 'weight': { const g = loadShape(this.spec.kg); g.position.y = this.spec.kg > 10 ? 1.18 : 0.86; this.body.add(g); break; }
+      case 'bearing': { const m = bearingShape(new Sculpt(), [0, 0, 0], 1.5).mesh(); m.position.y = 0.42; m.rotation.x = -0.4; this.body.add(m); break; }
     }
   }
 
@@ -133,6 +160,108 @@ export class PartView {
     this.body.rotation.z = 0.03;
   }
 
+  /** Brass post with the loop a clip bites, on a black foot. */
+  private static post(s: Sculpt, at: THREE.Vector3, colour: Finish = PAINT.brass) {
+    s.cyl(0.13, 0.16, 0.24, PAINT.black, { p: [at.x * 0.93, 0.13, at.z] }, 12).cyl(0.045, 0.045, 0.2, colour, { p: [at.x * 0.93, 0.3, at.z] }, 8).ring(0.1, 0.034, colour, { p: [at.x, at.y, at.z], r: [Math.PI / 2, 0, 0] }, 14);
+  }
+  /** Printed label lying flat on a board. */
+  private flat(w: number, h: number, x: number, y: number, z: number, px: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
+    const m = card(w, h, paint(Math.round(w * px), Math.round(h * px), (g) => draw(g, w * px, h * px)).texture);
+    m.rotation.x = -Math.PI / 2; m.position.set(x, y, z); this.body.add(m);
+  }
+
+  private buildBigBattery() {
+    const s = new Sculpt()
+      .box(2.0, 1.3, 1.24, PAINT.black, { p: [0, 0.68, 0] }, 0.07).box(2.06, 0.2, 1.3, PAINT.charcoal, { p: [0, 1.32, 0] }, 0.05)
+      .rod([[-0.72, 1.4, -0.45], [-0.66, 1.62, -0.45], [0.66, 1.62, -0.45], [0.72, 1.4, -0.45]], 0.05, PAINT.rubber);
+    for (const [x, c] of [[-0.66, 0x9c2c20], [0.66, 0x2c2c30]] as const) s.cyl(0.2, 0.22, 0.08, { colour: c, surface: 'plastic' }, { p: [x, 1.45, 0] }).cyl(0.11, 0.13, 0.16, PAINT.steel, { p: [x, 1.53, 0] }, 14).ring(0.1, 0.034, PAINT.steel, { p: [x, 1.63, 0], r: [Math.PI / 2, 0, 0] }, 14);
+    for (let i = 0; i < 6; i++) s.cyl(0.09, 0.09, 0.05, PAINT.oxblood, { p: [-0.35 + i * 0.14, 1.44, 0.4], s: 0.7 }, 10);
+    this.body.add(s.mesh());
+    const face = card(1.86, 1.02, paint(372, 204, (g) => {
+      g.fillStyle = '#c9b45a'; g.fillRect(0, 0, 372, 204); g.fillStyle = '#24211f'; g.fillRect(0, 134, 372, 70);
+      g.font = `700 92px ${FONT}`; g.fillText('12 V', 22, 100); g.textAlign = 'right'; g.font = `600 27px ${FONT}`; g.fillText('MULE', 350, 52); g.font = `500 20px ${FONT}`; g.fillText('lead acid, 40 Ah', 350, 82);
+      g.fillStyle = '#d8ceb4'; g.font = `600 25px ${FONT}`; g.textAlign = 'left'; g.fillText('Hundreds of amps if shorted', 22, 178); age(g, 1.8);
+    }).texture);
+    face.position.set(0, 0.64, 0.632); this.body.add(face);
+    const [p, n] = [sticker('+', 0.26, 0.26), sticker('−', 0.26, 0.26)];
+    p.position.set(-0.96, 1.36, 0.655); n.position.set(0.96, 1.36, 0.655); p.scale.setScalar(0.75); n.scale.setScalar(0.75); this.body.add(p, n);
+  }
+
+  private buildFuse(amps: number) {
+    // Blade fuses are colour coded by value; the number is printed as well.
+    const colour = ({ 1: 0x55555c, 2: 0x9a9aa0, 3: 0x8a5cc0, 5: 0xc49a62, 10: 0xc23a2c, 15: 0x3c78c8 } as Record<number, number>)[amps] ?? 0x9a9aa0, s = new Sculpt();
+    s.box(1.15, 0.24, 0.42, PAINT.black, { p: [0, 0.15, 0] }, 0.04).box(1.0, 0.16, 0.34, PAINT.charcoal, { p: [0, 0.31, 0] }, 0.03);
+    for (const x of [-1, 1]) s.box(0.16, 0.34, 0.05, PAINT.steel, { p: [x * 0.27, 0.46, 0] }, 0.01).rod([[x * 0.56, 0.2, 0], [x * 0.8, 0.26, 0], [x * 0.95, 0.34, 0]], 0.045, PAINT.steel).ring(0.1, 0.034, PAINT.steel, { p: [x * 1.05, 0.34, 0], r: [Math.PI / 2, 0, 0] }, 14);
+    s.rod([[-0.27, 0.62, 0], [-0.12, 0.78, 0], [0, 0.6, 0], [0.12, 0.78, 0], [0.27, 0.62, 0]], 0.022, PAINT.steel);
+    this.body.add(s.mesh());
+    this.bulb = solidMaterial({ color: 0xffffff, transparent: true, opacity: 0.72 });
+    this.body.add(dress(new THREE.Mesh(new Sculpt().box(0.92, 0.3, 0.24, { colour, surface: 'plastic' }, { p: [0, 0.87, 0] }, 0.05).box(0.8, 0.34, 0.16, { colour, surface: 'plastic' }, { p: [0, 0.6, 0] }, 0.03).geometry(), this.bulb)));
+    const value = sticker(`${amps} A`, 0.62, 0.23); value.position.set(0, 0.88, 0.125); this.body.add(value);
+  }
+
+  private buildRelay() {
+    const s = new Sculpt(), at = TERMINAL_AT.relay;
+    s.box(1.7, 0.12, 1.75, PAINT.charcoal, { p: [0, 0.07, 0] }, 0.03);
+    at.forEach((p) => PartView.post(s, p));
+    s.box(0.1, 0.72, 0.62, PAINT.steel, { p: [-0.52, 0.5, 0] }, 0.02).cyl(0.06, 0.06, 0.78, PAINT.steel, { p: [-0.2, 0.42, 0], r: [0, 0, Math.PI / 2] }, 10);
+    s.cyl(0.24, 0.24, 0.56, PAINT.copper, { p: [-0.18, 0.42, 0], r: [0, 0, Math.PI / 2] }, 20).cyl(0.29, 0.29, 0.05, PAINT.ivory, { p: [-0.47, 0.42, 0], r: [0, 0, Math.PI / 2] }, 20).cyl(0.29, 0.29, 0.05, PAINT.ivory, { p: [0.11, 0.42, 0], r: [0, 0, Math.PI / 2] }, 20);
+    for (let i = 0; i < 7; i++) s.ring(0.243, 0.012, PAINT.brass, { p: [-0.4 + i * 0.075, 0.42, 0], r: [0, Math.PI / 2, 0] }, 20);
+    s.box(0.07, 0.5, 0.18, PAINT.brass, { p: [0.62, 0.36, 0] }, 0.01).ball(0.055, PAINT.brass, { p: [0.57, 0.58, 0] }).box(0.07, 0.62, 0.18, PAINT.brass, { p: [0.62, 0.4, 0.42] }, 0.01);
+    this.body.add(s.mesh());
+    // The armature hinges on the frame and pulls the contact over with a click.
+    this.armature = new THREE.Group(); this.armature.position.set(-0.52, 0.86, 0);
+    this.armature.add(new Sculpt().box(0.92, 0.055, 0.5, PAINT.steel, { p: [0.46, 0, 0] }, 0.01).box(0.36, 0.05, 0.2, PAINT.brass, { p: [1.0, -0.04, 0] }, 0.01).ball(0.055, PAINT.brass, { p: [1.09, -0.09, 0] }).mesh());
+    this.body.add(this.armature);
+    this.flat(0.4, 0.34, -0.72, 0.135, -0.18, 200, (g, w, h) => { g.fillStyle = '#34353a'; g.fillRect(0, 0, w, h); g.fillStyle = '#e2dac4'; g.font = `700 34px ${FONT}`; g.textAlign = 'center'; g.fillText('A1', w / 2, 32); g.fillText('A2', w / 2, 64); });
+    const face = sticker('12 V coil', 0.8, 0.17); face.position.set(-0.1, 0.16, 0.89); face.rotation.x = -0.5; this.body.add(face);
+    this.flat(0.36, 1.56, 0.76, 0.135, 0, 130, (g, w, h) => { g.fillStyle = '#34353a'; g.fillRect(0, 0, w, h); g.fillStyle = '#e2dac4'; g.font = `700 21px ${FONT}`; g.textAlign = 'center'; g.fillText('COM', w / 2, h * 0.5 - 0.66 * 130 + 7); g.fillText('NO', w / 2, h * 0.5 + 24); g.fillText('NC', w / 2, h * 0.5 + 0.66 * 130 + 7); });
+  }
+
+  private buildTransistor() {
+    const s = new Sculpt(), [c, e, b] = TERMINAL_AT.transistor;
+    PartView.leg(s, [[0.06, 0.78, 0.0], [0.08, 0.5, -0.2], [0.34, 0.35, -0.5], [c.x, c.y, c.z]]);
+    PartView.leg(s, [[0.2, 0.78, 0.02], [0.2, 0.5, 0.2], [0.36, 0.35, 0.48], [e.x, e.y, e.z]]);
+    PartView.leg(s, [[-0.14, 0.78, 0.02], [-0.2, 0.45, 0.05], [-0.5, 0.35, 0.02], [b.x, b.y, b.z]]);
+    s.add(new THREE.CylinderGeometry(0.42, 0.42, 0.74, 20, 1, false, Math.PI / 2, Math.PI), PAINT.black, { p: [0.02, 1.1, 0.0] }).box(0.84, 0.74, 0.12, PAINT.black, { p: [0.02, 1.1, 0.05] }, 0.03);
+    this.body.add(s.mesh());
+    const face = sticker('BC337', 0.6, 0.2); face.position.set(0.02, 1.2, 0.115); this.body.add(face);
+    for (const [t, p, dx] of [['C', c, 0.0], ['E', e, 0.0], ['B', b, 0]] as const) { const m = sticker(t, 0.2, 0.2); m.rotation.x = -Math.PI / 2; m.position.set(p.x + dx, 0.03, p.z + (t === 'C' ? -0.27 : 0.27)); this.body.add(m); }
+  }
+
+  private buildDiode() {
+    const s = new Sculpt(), across: [number, number, number] = [0, 0, -Math.PI / 2];
+    PartView.leg(s, [[-0.4, 0.34, 0], [-0.7, 0.35, 0.01], [-1.0, 0.34, 0]]); PartView.leg(s, [[0.4, 0.34, 0], [0.7, 0.35, -0.01], [1.0, 0.34, 0]]);
+    s.lathe([[0, -0.46], [0.2, -0.46], [0.23, -0.42], [0.23, 0.42], [0.2, 0.46], [0, 0.46]], PAINT.black, { p: [0, 0.34, 0], r: across }, 20).cyl(0.236, 0.236, 0.13, PAINT.ivory, { p: [0.27, 0.34, 0], r: across }, 20);
+    this.body.add(s.mesh());
+  }
+
+  private buildBridge() {
+    const s = new Sculpt(), at = TERMINAL_AT.hbridge;
+    s.box(2.5, 0.09, 1.9, { colour: 0x2c5a44, surface: 'plastic' }, { p: [0, 0.14, 0] }, 0.02);
+    for (const x of [-1.12, 1.12]) for (const z of [-0.84, 0.84]) s.cyl(0.08, 0.08, 0.12, PAINT.brass, { p: [x, 0.06, z] }, 6);
+    at.forEach((p, i) => PartView.post(s, p, i === 0 ? { colour: 0xb8402f, surface: 'metal' } : i === 1 ? PAINT.darkSteel : PAINT.brass));
+    this.body.add(s.mesh());
+    this.flat(2.3, 1.74, 0, 0.187, 0, 170, (g, w, h) => {
+      g.fillStyle = '#2c5a44'; g.fillRect(0, 0, w, h);
+      const X = (x: number) => w / 2 + x * 170, Z = (z: number) => h / 2 + z * 170;
+      g.strokeStyle = '#b3a26a'; g.lineWidth = 7; const line = (...p: number[]) => { g.beginPath(); g.moveTo(X(p[0]), Z(p[1])); for (let i = 2; i < p.length; i += 2) g.lineTo(X(p[i]), Z(p[i + 1])); g.stroke(); };
+      line(-1.15, -0.76, 0.42, -0.76); line(-1.15, 0.76, 0.42, 0.76); line(-0.42, -0.76, -0.42, 0.76); line(0.42, -0.76, 0.42, 0.76);
+      line(-0.42, 0.06, 0.1, 0.06, 0.1, -0.12, 0.78, -0.12, 0.78, -0.55, 1.15, -0.55); line(0.42, 0.06, 0.78, 0.06, 0.78, 0.55, 1.15, 0.55);
+      g.fillStyle = '#e2dac4'; g.font = `700 32px ${FONT}`; g.textAlign = 'center';
+      ['1', '2', '3', '4'].forEach((n, i) => g.fillText(n, X(i < 2 ? -0.76 : 0.08), Z(i % 2 ? 0.42 : -0.38) + 10));
+      g.font = `700 26px ${FONT}`; g.fillText('+', X(-1.02), Z(-0.55)); g.fillText('−', X(-1.02), Z(0.62)); g.fillText('M1', X(0.99), Z(-0.32)); g.fillText('M2', X(0.99), Z(0.36));
+    });
+    [[-0.42, -0.38], [-0.42, 0.42], [0.42, -0.38], [0.42, 0.42]].forEach(([x, z], i) => {
+      const g = new THREE.Group(); g.position.set(x, 0.26, z);
+      const rocker = new THREE.Group(); rocker.position.y = 0.09;
+      rocker.add(new Sculpt().box(0.3, 0.12, 0.42, PAINT.black, {}, 0.03).box(0.2, 0.02, 0.1, { colour: 0xd9a72c, surface: 'plastic' }, { p: [0, 0.062, -0.12] }, 0.005).mesh());
+      g.add(new Sculpt().box(0.42, 0.18, 0.54, PAINT.charcoal, {}, 0.03).mesh(), rocker);
+      const area = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.5, 0.7), unseen); area.name = 'grab'; area.position.y = 0.1; g.add(area);
+      g.traverse((o) => { o.userData.gate = i; });
+      this.rockers.push(rocker); this.body.add(g);
+    });
+  }
+
   private buildSwitch() {
     const s = new Sculpt()
       .box(1.9, 0.46, 1.25, PAINT.hammertone, { p: [0, 0.26, 0], r: [0, 0.02, 0] }, 0.07)
@@ -151,7 +280,7 @@ export class PartView {
     const plate = card(1.62, 0.3, paint(324, 60, (g) => {
       g.fillStyle = '#1f2022'; g.fillRect(0, 0, 324, 60);
       g.strokeStyle = '#8f8a7c'; g.lineWidth = 2; g.strokeRect(4, 4, 316, 52);
-      g.fillStyle = '#ddd6c2'; g.font = `700 38px ${FONT}`; g.textAlign = 'left'; g.fillText('OFF', 20, 44); g.textAlign = 'right'; g.fillText('ON', 304, 44);
+      g.fillStyle = '#ddd6c2'; g.font = `700 38px ${FONT}`; g.textAlign = 'left'; g.fillText('OFF', 20, 44); g.textAlign = 'right'; g.fillText('ON', 304, 44); if (this.spec.kind === 'switch' && this.spec.amps) { g.textAlign = 'center'; g.fillStyle = '#e0b34a'; g.fillText('0.5 A', 162, 44); }
       age(g);
     }).texture);
     plate.position.set(0, 0.27, 0.633); plate.rotation.y = 0.02;
@@ -214,14 +343,21 @@ export class PartView {
   /** Little bounce, for landing and connecting. */
   bounce(strength = 1) { this.hopSpeed = 3.2 * strength; }
 
+  /** One piece of a machine, or null for all of it. */
+  setSpot(spot: Spot | null) { this.machine?.setSpot(spot); }
+  spotAt(spot: Spot, out = new THREE.Vector3()) {
+    this.group.updateWorldMatrix(true, false);
+    return out.copy(this.machine?.places.get(spot) ?? new THREE.Vector3(0, GRIP_HEIGHT[this.spec.kind] * 0.8, 0)).applyMatrix4(this.group.matrixWorld);
+  }
   setHot(hot: boolean) {
     if (hot !== this.hot) { this.hot = hot; setHot(this.body, hot); }
   }
 
   private char() {
     this.burnt = true;
+    if (this.machine) return;
     if (this.bulb) { this.bulb.color.set(0x1d1916); this.bulb.opacity = 0.96; }
-    else if (this.spec.kind !== 'switch') {
+    else {
       this.body.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || m.name === 'rim' || m.name === 'grab') return;
@@ -253,6 +389,9 @@ export class PartView {
       this.lever.rotation.z = this.leverAngle;
     }
     if (part.failed && !this.burnt) this.char();
+    this.machine?.update(dt, part, time, calm);
+    if (this.armature) this.armature.rotation.z = ease(this.armature.rotation.z, part.closed ? -0.19 : -0.02, 45, dt);
+    this.rockers.forEach((r, i) => { r.rotation.x = ease(r.rotation.x, part.gates?.[i] ? -0.28 : 0.28, 30, dt); });
 
     if (this.bulb && this.halo && this.pool && this.spec.kind === 'led') {
       const spec = LEDS[this.spec.colour];

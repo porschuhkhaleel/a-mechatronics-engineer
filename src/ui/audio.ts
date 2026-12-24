@@ -88,9 +88,9 @@ export class Sound {
   }
   fail() { [311, 294, 277, 220].forEach((f, i) => this.tone(f, i === 3 ? 0.55 : 0.2, { delay: i * 0.2, gain: 0.17, type: 'sawtooth', to: i === 3 ? 196 : f })); }
   /** Muffled gibberish, one blip a syllable. */
-  mumble(text: string) {
+  mumble(text: string, pitch = 1) {
     const n = Math.min(14, Math.ceil(text.length / 7));
-    for (let i = 0; i < n; i++) this.tone(150 + Math.random() * 90, 0.07, { delay: i * 0.085, gain: 0.09, type: 'sawtooth', to: 130 + Math.random() * 90 });
+    for (let i = 0; i < n; i++) this.tone((150 + Math.random() * 90) * pitch, 0.07, { delay: i * 0.085, gain: 0.09, type: 'sawtooth', to: (130 + Math.random() * 90) * pitch });
   }
   /** Small crunches, one per chew. */
   crunch() { this.hiss(0.05, { freq: 1700 + Math.random() * 900, gain: 0.09, q: 1.5 }); }
@@ -118,6 +118,34 @@ export class Sound {
       this.purrer = level0;
     }
     this.purrer.gain.setTargetAtTime(this.purring ? level * 0.09 : 0, this.ctx.currentTime, 0.12);
+  }
+
+  /** A relay pulling in or letting go. */
+  relay(on: boolean) { this.hiss(0.02, { freq: 3600, gain: 0.4, q: 2 }); this.tone(on ? 760 : 560, 0.05, { to: 210, gain: 0.35, type: 'square' }); }
+  ratchet() { for (let i = 0; i < 3; i++) this.hiss(0.02, { freq: 2600 + i * 300, gain: 0.3, q: 3, delay: i * 0.06 }); }
+  coins() { [1568, 2093, 1760].forEach((f, i) => this.tone(f, 0.22, { delay: i * 0.07, gain: 0.12, type: 'triangle' })); }
+  yelp() { this.tone(520, 0.22, { to: 900, gain: 0.18, type: 'sawtooth' }); this.hiss(0.1, { freq: 900, gain: 0.3 }); }
+
+  private motorVoice: { hum: OscillatorNode; whine: OscillatorNode; level: GainNode; whineLevel: GainNode; squeal: GainNode; squealTone: OscillatorNode; grind: GainNode; air: GainNode } | null = null;
+  /** The running machine. speed in rad/s of the motor, load as a share of what it may take, the rest 0 to 1. */
+  machine(speed: number, load: number, squeal: number, grind: number, air: number) {
+    if (!this.ctx || !this.out || !this.noise) return;
+    const { ctx } = this, now = ctx.currentTime;
+    if (!this.motorVoice) {
+      if (speed < 1 && load < 0.05) return;
+      const osc = (type: OscillatorType, to: AudioNode) => { const o = ctx.createOscillator(); o.type = type; o.connect(to); o.start(now); return o; };
+      const gain = (to: AudioNode) => { const g = ctx.createGain(); g.gain.value = 0; g.connect(to); return g; };
+      const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 900; soft.connect(this.out);
+      const level = gain(soft), whineLevel = gain(soft), squealLevel = gain(this.out);
+      const rough = (freq: number, q: number) => { const g = gain(this.out!), f = ctx.createBiquadFilter(), src = ctx.createBufferSource(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q; src.buffer = this.noise; src.loop = true; src.connect(f).connect(g); src.start(now); return g; };
+      this.motorVoice = { hum: osc('sawtooth', level), whine: osc('triangle', whineLevel), level, whineLevel, squeal: squealLevel, squealTone: osc('sawtooth', squealLevel), grind: rough(420, 1.6), air: rough(700, 0.5) };
+    }
+    const v = this.motorVoice, to = (p: AudioParam, x: number, s = 0.05) => p.setTargetAtTime(x, now, s), on = Math.min(1, speed / 25 + load * 0.5);
+    // Three brushes and two poles make six bumps a turn; a stalled motor only growls with its current.
+    to(v.hum.frequency, 48 + speed * 0.72); to(v.whine.frequency, 90 + speed * 2.6);
+    to(v.level.gain, on * (0.028 + 0.05 * Math.min(load, 2)) * (speed < 3 ? 1.3 : 1)); to(v.whineLevel.gain, Math.min(1, speed / 90) * 0.022);
+    to(v.squealTone.frequency, 1050 + Math.random() * 260, 0.03); to(v.squeal.gain, squeal * 0.02);
+    to(v.grind.gain, grind * (0.1 + 0.14 * Math.random()), 0.02); to(v.air.gain, air * 0.09, 0.15);
   }
 
   beep(on: boolean) {

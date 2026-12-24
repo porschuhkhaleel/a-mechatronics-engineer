@@ -47,7 +47,7 @@ export class Bench {
   /** 0 = cool, 1 = burnt through. Kept by id, so undo cannot mend a lead. */
   private leadStress = new Map<string, number>();
   /** V the last switched-off coil threw back, and how many there have been. */
-  kick: { volts: number; count: number } | null = null;
+  kick: { volts: number; count: number; /** What it was between two terminals at that instant. */ between: (a: string, b: string) => number } | null = null;
 
   constructor(private opts: { seed: number; ideal?: boolean }) {
     this.rng = new Rng(opts.seed);
@@ -125,6 +125,7 @@ export class Bench {
     if (!old || old.spec.kind !== spec.kind) return null;
     const wires = this.wires, next = this.addPart(spec, old.x, old.z, old.rot, old.holes); // this is the one checkpoint
     const move = (t: string) => (partOf(t) === id ? next + t.slice(id.length) : t);
+    if (old.fit) this.part(next)!.fit = old.fit; // a new motor in the same machine, whatever else is wrong with it
     this.present.delete(id);
     this.wires = wires.map((w) => ({ ...w, a: move(w.a), b: move(w.b) }));
     for (const c of ['red', 'black'] as const) if (this.meter[c]) this.meter[c] = move(this.meter[c]!);
@@ -395,7 +396,7 @@ export class Bench {
   private kickBack(relay: Part, amps: number): FailureEvent[] {
     const pushes = Math.sqrt(RELAY.coilHenry / RELAY.strayFarad), [a1, a2] = ['a1', 'a2'].map((pin) => this.node(`${relay.id}.${pin}`));
     const now = solve([...this.solved().elements.filter((e) => e.id !== relay.id), { kind: 'source', id: relay.id, plus: a2, minus: a1, volts: amps * pushes, ohms: pushes }]);
-    this.kick = { volts: Math.abs(now.volts(a2) - now.volts(a1)), count: (this.kick?.count ?? 0) + 1 };
+    this.kick = { volts: Math.abs(now.volts(a2) - now.volts(a1)), count: (this.kick?.count ?? 0) + 1, between: (a, b) => (now.connected(this.node(a), this.node(b)) ? now.volts(this.node(a)) - now.volts(this.node(b)) : 0) };
     return this.parts.flatMap((q) => {
       if (q.spec.kind !== 'transistor' || q.failed) return [];
       const c = this.node(`${q.id}.c`), e = this.node(`${q.id}.e`), volts = now.connected(c, e) ? now.volts(c) - now.volts(e) : 0;

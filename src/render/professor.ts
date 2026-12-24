@@ -12,12 +12,13 @@ const EYES: V3[] = [[-0.27, 0.93, 0.6], [0.29, 0.99, 0.585]];
 /** Professor Wattnot: overworked, underpaid, still curious. Watches from behind the bench. */
 export class Professor {
   readonly group = new THREE.Group();
-  private head = new THREE.Group();
+  protected head = new THREE.Group();
   private brows: THREE.Mesh[] = [];
   private lids: THREE.Mesh[] = [];
   private pupils: THREE.Mesh[] = [];
-  private moustache: THREE.Mesh;
-  private mouthHole: THREE.Mesh;
+  /** The part of the face that moves with the words. */
+  private moustache: THREE.Object3D;
+  protected mouthHole: THREE.Mesh;
   private mood: Mood = 'idle';
   private moodTime = 0;
   private talk = 0;
@@ -35,24 +36,38 @@ export class Professor {
     this.group.add(this.head);
     this.head.add(this.buildHead(), this.buildHair());
 
-    const quiet = { shadow: false, rim: false };
+    const quiet = { shadow: false, rim: false }, paints = this.paints();
     EYES.forEach(([x, y, z], i) => {
       const r = i ? 0.135 : 0.125;
       this.head.add(new Sculpt().ball(r, { colour: 0xcfc6b2, surface: 'plastic' }, { p: [x, y, z] }).mesh(quiet));
       const pupil = new Sculpt().ball(0.062, { colour: 0x4b3a26, surface: 'plastic' }, { s: [1, 1, 0.4] }).ball(0.036, PAINT.black, { p: [0, 0, 0.016], s: [1, 1, 0.4] }).mesh(quiet);
       pupil.userData.home = new THREE.Vector3(x, y, z + r - 0.012);
       this.pupils.push(pupil);
-      const lid = new Sculpt().add(new THREE.SphereGeometry(r + 0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), PAINT.profShade).mesh(quiet);
+      const lid = new Sculpt().add(new THREE.SphereGeometry(r + 0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), paints.lid).mesh(quiet);
       lid.position.set(x, y, z);
       this.lids.push(lid);
       const side = i ? 1 : -1, brow = new Clay();
-      for (let k = 0; k < 6; k++) { const bx = side * (-0.17 + k * 0.066); brow.limb([bx, -0.02 + Math.sin(k * 0.55) * 0.035, 0], [bx + side * 0.1, 0.045 + (k % 2) * 0.045, 0.05], 0.044, 0.014, k % 2 ? PAINT.hairLight : PAINT.hair, { blend: 0.03 }); }
+      for (let k = 0; k < 6; k++) { const bx = side * (-0.17 + k * 0.066); brow.limb([bx, -0.02 + Math.sin(k * 0.55) * 0.035, 0], [bx + side * 0.1, 0.045 + (k % 2) * 0.045, 0.05], 0.044, 0.014, k % 2 ? paints.browLight : paints.brow, { blend: 0.03 }); }
       const mesh = brow.mesh(0.034, quiet);
       mesh.position.set(x + side * 0.02, 0, 0.72);
       this.brows.push(mesh);
       this.head.add(pupil, lid, mesh);
     });
 
+    this.mouthHole = new Sculpt().ball(0.12, { colour: 0x2a1512, surface: 'matte' }, { s: [1.25, 0.6, 0.5] }).mesh(quiet);
+    this.head.add(this.mouthHole);
+    this.moustache = this.buildFace(quiet);
+
+    this.group.position.set(HOME.x, 1.7, -7.0);
+    this.group.rotation.y = HOME.turn;
+    this.group.traverse((o) => { o.userData.professor = true; });
+  }
+
+  // ---- what makes this boss this boss; other bosses replace these ----
+
+  protected paints() { return { lid: PAINT.profShade, brow: PAINT.hair, browLight: PAINT.hairLight }; }
+  /** Glasses, and whatever moves when they talk, which is returned. */
+  protected buildFace(quiet: { shadow: boolean; rim: boolean }): THREE.Object3D {
     // thin wire glasses, sat on once and bent back by hand
     this.head.add(new Sculpt()
       .ring(0.2, 0.014, PAINT.brass, { p: [-0.29, 0.86, 0.8], r: [-0.12, -0.12, 0.05], s: [1.08, 0.86, 1] }, 28).ring(0.2, 0.014, PAINT.brass, { p: [0.31, 0.89, 0.785], r: [-0.12, 0.14, 0.05], s: [1.08, 0.86, 1] }, 28)
@@ -61,23 +76,19 @@ export class Professor {
       .box(0.07, 0.05, 0.05, PAINT.ivory, { p: [0.53, 0.93, 0.74] }, 0.01) // tape on the hinge
       .mesh(quiet));
 
-    this.mouthHole = new Sculpt().ball(0.12, { colour: 0x2a1512, surface: 'matte' }, { s: [1.25, 0.6, 0.5] }).mesh(quiet);
     this.mouthHole.position.set(0.09, 0.27, 0.625);
     const tache = new Clay();
     for (let k = 0; k < 7; k++) for (const s of [-1, 1]) {
       const x = s * (0.025 + k * 0.045);
       tache.limb([x, 0.02 - k * 0.006, 0.02 - k * 0.016], [x + s * (0.05 + k * 0.012), -0.12 - k * 0.013 + (k % 2) * 0.03, 0.02 - k * 0.025], 0.05, 0.016, (k + (s > 0 ? 1 : 0)) % 3 ? PAINT.hair : PAINT.hairLight, { blend: 0.03 });
     }
-    this.moustache = tache.mesh(0.042, quiet);
-    this.moustache.position.set(0.06, 0.46, 0.76);
-    this.head.add(this.mouthHole, this.moustache);
-
-    this.group.position.set(HOME.x, 1.7, -7.0);
-    this.group.rotation.y = HOME.turn;
-    this.group.traverse((o) => { o.userData.professor = true; });
+    const moustache = tache.mesh(0.042, quiet);
+    moustache.position.set(0.06, 0.46, 0.76);
+    this.head.add(moustache);
+    return moustache;
   }
 
-  private buildHead() {
+  protected buildHead() {
     const { profSkin: skin, profShade: shade, profLip: lip } = PAINT, c = new Clay();
     c.ball([0, 1.22, -0.08], [0.76, 0.78, 0.78], skin)
       .ball([0.02, 0.72, 0.1], [0.6, 0.72, 0.58], skin, { blend: 0.18 })
@@ -104,7 +115,7 @@ export class Professor {
     });
   }
 
-  private buildHair() {
+  protected buildHair() {
     const c = new Clay();
     c.ball([0, 1.36, -0.26], [0.8, 0.72, 0.72], PAINT.hair).ball([-0.66, 1.0, -0.22], [0.2, 0.42, 0.36], PAINT.hair, { blend: 0.1 }).ball([0.68, 1.05, -0.22], [0.2, 0.42, 0.36], PAINT.hair, { blend: 0.1 });
     // clumps swept across by a hand that has other things to do
@@ -118,7 +129,7 @@ export class Professor {
     return c.mesh(0.085, { shadow: false });
   }
 
-  private buildBody() {
+  protected buildBody() {
     const { coat, coatShade } = PAINT, c = new Clay();
     c.ball([0, -1.75, -0.05], [1.12, 1.6, 0.66], coat)
       .limb([-0.35, -0.42, -0.1], [-1.2, -0.86, -0.12], 0.32, 0.36, coat, { blend: 0.2 }).limb([0.35, -0.42, -0.1], [1.22, -0.78, -0.12], 0.32, 0.36, coat, { blend: 0.2 })

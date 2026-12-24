@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Clay } from './clay';
-import { PAINT, solid } from './look';
+import { PAINT, solid, surfaceId } from './look';
 import { SHADOW_LAYER, ease, easeVec } from './sculpt';
 
 type Curl = [number, number];
@@ -38,6 +38,23 @@ const heading = (c: Chain) => v(0, 0, -1).applyEuler(new THREE.Euler(c.pitch, c.
 let handGeometry: THREE.BufferGeometry | null = null;
 let sleeveGeometry: THREE.BufferGeometry | null = null;
 const SLEEVE_FROM = 2.75, SLEEVE_LENGTH = 7.4;
+
+export type Glove = 'gloveLeather' | 'gloveBlue' | null;
+let bare: { colour: Float32Array; surface: Float32Array } | null = null;
+/** Puts gloves on both hands, up to the wrist, or takes them off. */
+export function wearGloves(glove: Glove) {
+  const geo = (handGeometry ??= buildHand()), { color, surface, position } = geo.attributes;
+  bare ??= { colour: (color.array as Float32Array).slice(), surface: (surface.array as Float32Array).slice() };
+  const paint = glove && PAINT[glove], c = new THREE.Color(paint ? paint.colour : 0), skin = new THREE.Color(PAINT.skin.colour), was = new THREE.Color(), light = (x: THREE.Color) => x.r + x.g + x.b;
+  for (let i = 0; i < position.count; i++) {
+    was.fromArray(bare.colour, i * 3);
+    const on = paint && position.getZ(i) < 0.62;
+    if (on) was.copy(c).multiplyScalar(Math.min(1.12, (light(was) / light(skin)) ** 0.5) * (position.getZ(i) > 0.5 ? 0.7 : 1)); // a darker cuff
+    color.setXYZ(i, was.r, was.g, was.b);
+    surface.setX(i, on ? surfaceId(paint.surface) : bare.surface[i]);
+  }
+  color.needsUpdate = surface.needsUpdate = true;
+}
 
 function buildHand(): THREE.BufferGeometry {
   const { skin, knuckle, nail } = PAINT, clay = new Clay();

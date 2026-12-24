@@ -112,10 +112,10 @@ export function toElements(p: Part, node = (terminal: string) => terminal, on?: 
     ];
     case 'hbridge': return [['+', 'm1'], ['-', 'm1'], ['+', 'm2'], ['-', 'm2']].flatMap(([a, b], i) => (p.gates?.[i] ? [link(`${id}:${i}`, a, b, HBRIDGE.contactOhms)] : []));
     case 'motor': {
-      const volts = MOTOR.k * (p.run?.omega ?? 0), end = p.run && atEnd(MACHINES[p.spec.machine], p.run, 1) ? 1 : 0;
-      // At the top a limit switch opens, with a diode across it that still lets the hoist come down.
+      const volts = MOTOR.k * (p.run?.omega ?? 0), m = MACHINES[p.spec.machine], end = p.run && atEnd(m, p.run, 1) ? 1 : p.run && atEnd(m, p.run, -1) ? -1 : 0;
+      // At either end a limit switch opens, with a diode across it that still lets the hoist go back.
       const inner = end ? `${id}:limit` : at('+');
-      return [{ kind: 'source', id, plus: inner, minus: at('-'), volts, ohms: p.actual }, ...(end ? [{ kind: 'diode', id: `${id}:down`, anode: inner, cathode: at('+'), is: 1e-9, nVt: 0.04, rs: 0.02 } as Element] : [])];
+      return [{ kind: 'source', id, plus: inner, minus: at('-'), volts, ohms: p.actual }, ...(end ? [{ kind: 'diode', id: `${id}:down`, anode: end > 0 ? inner : at('+'), cathode: end > 0 ? at('+') : inner, is: 1e-4, nVt: 0.03, rs: 0.02 } as Element] : [])];
     }
     default: return [];
   }
