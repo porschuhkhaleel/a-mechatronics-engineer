@@ -1,6 +1,8 @@
+import { PSU } from '../content/labData';
 import { MACHINES } from '../content/machines';
 import { BATTERY_12V, BATTERY_9V, DIODE, LEAD_LIMIT, LEDS, MOTOR, RESISTOR, TRANSISTOR, type LedColour } from '../content/partsData';
 import type { Bench, FailureEvent } from './bench';
+import { judgeLab, seen, type LabGoal, type What } from './labJudge';
 import { judgeMachine, type MachineGoal } from './machineJudge';
 import { rpm } from './mechanics';
 import { inSeries, meterFuse } from './multimeter';
@@ -25,14 +27,17 @@ export interface Goal {
   symptomsOnly?: boolean;
 }
 
-/** A circuit of LEDs, or a machine. */
-export type AnyGoal = Goal | MachineGoal;
+/** A circuit of LEDs, a machine, or a script in the control lab. */
+export type AnyGoal = Goal | MachineGoal | LabGoal;
+export const forLab = (g: AnyGoal): g is LabGoal => 'lab' in g;
 export const forMachine = (g: AnyGoal): g is MachineGoal => 'machine' in g;
 
 /** One measurement a job asks for: volts across a part, or the current through it. watch: a machine has to be seen turning. */
 export interface MeasureTask {
   id: string; text: string; mode: 'dcv' | 'ma' | 'amp' | 'watch';
-  part: 'led' | 'resistor' | 'battery9v' | 'motor' | 'relay'; colour?: LedColour;
+  part: 'led' | 'resistor' | 'battery9v' | 'motor' | 'relay' | 'sensor' | 'pwm'; colour?: LedColour;
+  /** Volts between two named terminals of the part, and what has to be seen meanwhile. */
+  pins?: [string, string]; when?: [What, [number, number]];
   /** Which way it has to be turning, and with what on the hook. */
   way?: 1 | -1; kg?: number;
   /** What the professor says about it. {value} is the reading. */
@@ -46,9 +51,9 @@ export interface MeasureTask {
 
 export type Problem =
   | 'noLed' | 'openLoop' | 'reversedLed' | 'tooDim' | 'tooBright' | 'short' | 'burntLed' | 'overdriven' | 'switchBypassed' | 'dependent' | 'notOnBoard' | 'meterAcross'
-  | 'noMotor' | 'burntMotor' | 'wrongLoad' | 'stopped' | 'stalled' | 'backwards' | 'slips' | 'tooSlow' | 'overload' | 'fuseBlows' | 'partDies' | 'wouldDie' | 'noFuse' | 'fuseTooBig';
+  | 'noMotor' | 'burntMotor' | 'wrongLoad' | 'stopped' | 'stalled' | 'backwards' | 'slips' | 'tooSlow' | 'overload' | 'fuseBlows' | 'partDies' | 'wouldDie' | 'noFuse' | 'fuseTooBig' | 'lab';
 
-export interface Verdict { passed: boolean; problem: Problem | null; text: string }
+export interface Verdict { passed: boolean; problem: Problem | null; text: string; /** Help that belongs to exactly this. */ hint?: string; look?: string }
 
 export function ampsText(amps: number): string {
   const ma = Math.abs(amps) * 1000;
@@ -145,6 +150,7 @@ export function attached(bench: Bench, p: Part): boolean[] {
 
 /** Decides whether the goal is met, by running a copy of the bench into the future. */
 export function judge(bench: Bench, goal: AnyGoal): Verdict {
+  if (forLab(goal)) return judgeLab(bench, goal);
   if (forMachine(goal)) return judgeMachine(bench, goal);
   const no = (problem: Problem, text: string): Verdict => ({ passed: false, problem, text });
   const ahead = bench.clone();
@@ -204,6 +210,13 @@ export function measured(bench: Bench, task: MeasureTask): { value: number; back
   if (meter.mode !== task.mode || !meter.red || !meter.black) return null;
   if (task.lit && bench.parts.filter((p) => isLed(p) && bench.light(p.id) > 0.001).length < task.lit) return null;
   const { value } = bench.reading();
+  if (task.pins) {
+    const p = bench.parts.find((x) => x.spec.kind === task.part), [hi, lo] = task.pins.map((pin) => `${p?.id}.${pin}`), volts = p ? bench.between(hi, lo) : 0;
+    if (volts < 1 || (task.when && (seen(bench, task.when[0]) < task.when[1][0] || seen(bench, task.when[0]) > task.when[1][1]))) return null;
+    const same = (a: string, b: string) => { const [x, y] = [bench.voltsAt(a), bench.voltsAt(b)]; return x !== null && y !== null && Math.abs(x - y) < 0.1; };
+    const { red, black } = meter;
+    return same(red, hi) && same(black, lo) ? { value, backwards: false } : same(red, lo) && same(black, hi) ? { value, backwards: true } : null;
+  }
   for (const p of bench.parts) {
     if (p.spec.kind !== task.part || p.failed || (task.colour && !(isLed(p) && p.spec.colour === task.colour))) continue;
     const { amps, volts } = bench.state(p.id);
@@ -250,6 +263,9 @@ export function explainFailure(e: FailureEvent): string {
         : `${ampsText(e.amps)} went through the transistor, and it is made for ${ampsText(TRANSISTOR.maxAmps)}. Something let the current go around the coil.`;
     case 'diode':
       return `${ampsText(e.amps)} went through the diode, and it is made for ${DIODE.maxAmps} A. The end with the ring has to face plus, so that it blocks while the coil is on.`;
+    case 'psu':
+      return e.amps > 30 ? 'The supply saw a short circuit and shut itself down before anything burnt. Find the way from plus to 0 V that has nothing in it: the supply tries again as soon as you change something.'
+        : `The supply was asked for ${ampsText(e.amps)} for too long and shut itself down. It is good for ${PSU.maxAmps} A.`;
     default:
       return 'That part is finished.';
   }

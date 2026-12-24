@@ -8,6 +8,7 @@ type V3 = [number, number, number];
 
 /** Berta Knopf: runs the workshop, trusts her ears, and is right more often than she would like. */
 export class Berta extends Professor {
+  override readonly voice = 0.82;
   protected override paints() { return { lid: PAINT.bertaShade, brow: PAINT.ginger, browLight: PAINT.gingerLight }; }
 
   protected override buildFace(quiet: { shadow: boolean; rim: boolean }) {

@@ -2,10 +2,13 @@ import { FAULTS, type FaultData } from '../content/faults';
 import { MACHINES, TENSION } from '../content/machines';
 import { Bench } from './bench';
 import { BOARD, isHole, isRail, strip } from './board';
+import { TestRun, judgeLab } from './labJudge';
 import { layOut, terminalOf, type Plan, type Tags } from './layout';
+import type { AnyGoal } from './judge';
+import type { LabGoal } from './labJudge';
 import { machineSymptom, theMachine } from './machineJudge';
 import { rpm, type Fit } from './mechanics';
-import { formatReading } from './multimeter';
+import { formatReading, type MeterMode } from './multimeter';
 import { TERMINALS } from './parts';
 import type { Rng } from './rng';
 
@@ -30,10 +33,15 @@ const holeEnd = (end: string) => !end.includes('.') && !isRail(`bb.${end}`);
 const FIT: Partial<Record<string, Fit>> = { slack: { tension: TENSION.slack }, tight: { tension: TENSION.tight }, worn: { bearing: 'worn' }, jam: { jam: true } };
 const fits = (machine: string, effect: string) => (effect === 'slack' || effect === 'tight' ? !!MACHINES[machine].belt : true);
 
+/** A leak shows where air stands at rest, a kink where there should be air at rest. So both are looked for in hoses that carry air then. */
+const carries = (plan: Plan, w: Plan['wires'][number], effect: string) => {
+  const [tag, pin] = w.a.split('.'), kind = plan.parts.find((p) => p.tag === tag)!.spec.kind;
+  return effect === 'leak' ? kind === 'air' : /^B/.test(pin) || kind === 'air';
+};
 export function candidates(plan: Plan, pool: string[]): Candidate[] {
   const kinds = FAULTS.filter((f) => pool.includes(f.id));
-  return kinds.flatMap((fault) => (fault.on === 'wire'
-    ? plan.wires.filter((w) => fault.effect !== 'moved' || holeEnd(w.a) || holeEnd(w.b))
+  return kinds.flatMap((fault) => (fault.on === 'hose' ? plan.wires.filter((w) => w.hose && carries(plan, w, fault.effect)) : fault.on === 'wire'
+    ? plan.wires.filter((w) => !w.hose && !w.noFault).filter((w) => fault.effect !== 'moved' || holeEnd(w.a) || holeEnd(w.b))
     : plan.parts.filter((p) => p.spec.kind === fault.on && (p.spec.kind !== 'motor' || fits(p.spec.machine, fault.effect)))
   ).map((x) => ({ fault, tag: x.tag, zone: x.zone ?? 'circuit', name: nameOf(x) })));
 }
@@ -60,6 +68,9 @@ export function applyFault(bench: Bench, tags: Tags, c: Candidate): Applied {
   const id = tags[c.tag], applied: Applied = { ...c, id, what: c.fault.what(c.name) };
   switch (c.fault.effect) {
     case 'broken': bench.tamperWire(id, { broken: true }); break;
+    case 'leak': case 'blocked': bench.tamperWire(id, { hose: c.fault.effect }); break;
+    case 'silent': bench.tamperPart(id, { dead: c.fault.dead }); break;
+    case 'program': bench.load(id, c.fault.program!.spoil(bench.part(id)!.program!)); break;
     case 'open': case 'short': case 'flat': case 'stuck': bench.tamperPart(id, { fault: c.fault.effect }); break;
     case 'slack': case 'tight': case 'worn': case 'jam': bench.tamperPart(id, { fit: { ...bench.part(id)!.fit, ...FIT[c.fault.effect] } }); break;
     case 'times100': {
@@ -92,7 +103,7 @@ export function applyFault(bench: Bench, tags: Tags, c: Candidate): Applied {
 /** Whether the damage is still in the circuit. */
 export function present(bench: Bench, plan: Plan, a: Applied): boolean {
   const wire = bench.wires.find((w) => w.id === a.id), part = bench.part(a.id);
-  if (a.fault.effect === 'broken') return !!wire;
+  if (a.fault.effect === 'broken' || a.fault.effect === 'leak' || a.fault.effect === 'blocked') return !!wire;
   if (a.fault.effect === 'moved') return !!wire && (wire.a === a.movedTo || wire.b === a.movedTo);
   if (!part) return false;
   switch (a.fault.effect) {
@@ -100,6 +111,8 @@ export function present(bench: Bench, plan: Plan, a: Applied): boolean {
     case 'tight': return part.fit!.tension! >= TENSION.tight;
     case 'worn': return part.fit!.bearing === 'worn';
     case 'jam': return !!part.fit!.jam;
+    case 'silent': return part.dead === a.fault.dead;
+    case 'program': return a.fault.program!.still(part.program ?? []);
   }
   if (a.fault.effect !== 'swapped') return true;
   if (part.holes) return part.holes[0] === `bb.${plan.parts.find((p) => p.tag === a.tag)!.at![1]}`;
@@ -111,6 +124,8 @@ export function present(bench: Bench, plan: Plan, a: Applied): boolean {
 /** Puts things right the obvious way: takes out the damaged item and fits a new one as drawn. */
 export function repair(bench: Bench, tags: Tags, plan: Plan, a: Applied) {
   if (FIT[a.fault.effect]) { bench.fit(a.id, { tension: MACHINES[(bench.part(a.id)!.spec as { machine: string }).machine].belt && TENSION.good, bearing: 'good', jam: false }); return; }
+  if (a.fault.effect === 'program') { bench.load(a.id, plan.parts.find((p) => p.tag === a.tag)!.program!); return; }
+  if (a.fault.effect === 'silent') { if (a.fault.on === 'gantry') bench.tamperPart(a.id, { dead: undefined }); else bench.swapPart(a.id, bench.part(a.id)!.spec); return; }
   if (bench.part(a.id)) bench.removePart(a.id); else bench.removeWire(a.id);
   layOut(bench, { parts: plan.parts.filter((p) => p.tag === a.tag), wires: [] }, tags);
   for (const w of plan.wires) if (!bench.wires.some((x) => x.id === tags[w.tag])) layOut(bench, { parts: [], wires: [w] }, tags);
@@ -118,6 +133,14 @@ export function repair(bench: Bench, tags: Tags, plan: Plan, a: Applied) {
 
 /** Takes the proving measurement for a place on a plan, on a fresh ideal board with the given faults in it. */
 function measureAt(plan: Plan, c: Candidate, faults: Candidate[]): number {
+  // A report asks for the same few measurements again and again, and the lab takes a while to come to rest.
+  const known = remembered.get(plan) ?? new Map<string, number>(), key = [c, ...faults].map((f) => `${f.fault.id}@${f.tag}`).join();
+  remembered.set(plan, known);
+  if (!known.has(key)) known.set(key, measureNow(plan, c, faults));
+  return known.get(key)!;
+}
+const remembered = new WeakMap<Plan, Map<string, number>>();
+function measureNow(plan: Plan, c: Candidate, faults: Candidate[]): number {
   const b = new Bench({ seed: 1, ideal: true }), tags = layOut(b, plan);
   // Where the probes go is decided on the good board: "the two ends" as the drawing shows them.
   const wire = plan.wires.find((w) => w.tag === c.tag), part = plan.parts.find((p) => p.tag === c.tag);
@@ -129,9 +152,16 @@ function measureAt(plan: Plan, c: Candidate, faults: Candidate[]): number {
   else { const p = b.part(id)!; ends = p.holes ? [...p.holes] : TERMINALS[part!.spec.kind].map((t) => `${id}.${t.pin}`); }
   const on = c.fault.proof.on;
   for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, on);
+  if (plan.parts.some((p) => p.spec.kind === 'psu')) {
+    if (c.fault.proof.mode === 'program') return faults.some((f) => f.fault.id === c.fault.id) ? 1 : 0;
+    const script = c.fault.proof.after ?? [{ wait: 1.2 }], show = new TestRun(b, script);
+    while (!show.done) { b.tick(0.02); show.step(0.02); }
+    if (c.fault.proof.at) { const [kind, pin] = c.fault.proof.at; ends = [`${b.parts.find((p) => p.spec.kind === kind)!.id}.${pin}`]; }
+    if (c.fault.proof.mode === 'bar') return b.air.get(ends.at(-1)!) ?? 0;
+  }
   if (c.fault.proof.motor) { b.tick(2.5); return Math.abs(b.state(id).amps); }
   if (on) b.tick(0.3); // time for relays to pull in
-  b.meter.mode = c.fault.proof.mode;
+  b.meter.mode = c.fault.proof.mode as MeterMode;
   b.placeProbe('red', ends[0]); b.placeProbe('black', ends[1]);
   return b.reading().value;
 }
@@ -139,7 +169,7 @@ export const proofValue = (plan: Plan, c: Candidate, faulty: boolean) => measure
 
 /** Whether the evidence for a candidate fault would also be seen on a board that really has these faults. */
 export function claimHolds(plan: Plan, actual: Candidate[], c: Candidate): boolean {
-  if (c.fault.proof.motor) return actual.some((a) => a.fault.id === c.fault.id && a.tag === c.tag); // trying it by hand settles it
+  if (c.fault.proof.motor || c.fault.proof.mode === 'program') return actual.some((a) => a.fault.id === c.fault.id && a.tag === c.tag); // trying it by hand settles it
   const claim = proofValue(plan, c, true), seen = measureAt(plan, c, actual);
   if (!Number.isFinite(claim) || !Number.isFinite(seen)) return Number.isFinite(claim) === Number.isFinite(seen);
   return Math.abs(claim - seen) < 0.35 * Math.max(Math.abs(claim), Math.abs(seen), 0.05);
@@ -147,8 +177,10 @@ export function claimHolds(plan: Plan, actual: Candidate[], c: Candidate): boole
 
 const readText = (value: number, c: Candidate) => {
   if (c.fault.proof.motor) return `${value.toFixed(1)} A`;
+  if (c.fault.proof.mode === 'program') return '';
+  if (c.fault.proof.mode === 'bar') return `${value.toFixed(1)} bar`;
   if (c.fault.proof.mode === 'dcv' && ['wire', 'switch', 'relay'].includes(c.fault.on) && Math.abs(value) < 0.35) return 'about 0 V';
-  const { text, unit } = formatReading(Math.abs(value) < 1e-4 && c.fault.proof.mode === 'dcv' ? 0 : value, c.fault.proof.mode);
+  const { text, unit } = formatReading(Math.abs(value) < 1e-4 && c.fault.proof.mode === 'dcv' ? 0 : value, c.fault.proof.mode as MeterMode);
   return text === 'OL' ? 'OL (no path at all)' : /^-?0\.0*\d?$/.test(text) && unit === 'mV' ? 'about 0 V' : c.fault.on === 'wire' && Math.abs(value) < 0.05 ? 'about 0 V' : `${text} ${unit}`.replace('-', '−');
 };
 export function proofText(plan: Plan, c: Candidate): string {
@@ -158,8 +190,9 @@ export function proofText(plan: Plan, c: Candidate): string {
 const shuffled = <T>(list: T[], rng: Rng) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 /** What the LEDs looked like before the repair: those in one area, or all of them if that area has none. */
-function looked(plan: Plan, applied: Applied[], zone: string): string {
+function looked(plan: Plan, applied: Applied[], zone: string, goal?: AnyGoal): string {
   const b = new Bench({ seed: 1, ideal: true }), tags = layOut(b, plan);
+  if (plan.parts.some((p) => p.spec.kind === 'psu')) { for (const f of applied) applyFault(b, tags, f); return judgeLab(b, goal as LabGoal).text; }
   if (theMachine(b)) {
     const speed = () => { for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, true); b.tick(2.5); return rpm(theMachine(b)!.run!.out); };
     const good = speed();
@@ -177,7 +210,7 @@ function looked(plan: Plan, applied: Applied[], zone: string): string {
 }
 
 /** The report to file after a repair: for each fault, what failed and which evidence proves it. */
-export function reportFor(plan: Plan, pool: string[], applied: Applied[], rng: Rng): Question[] {
+export function reportFor(plan: Plan, pool: string[], applied: Applied[], rng: Rng, goal?: AnyGoal): Question[] {
   return applied.flatMap((a) => {
     const others = shuffled(candidates(plan, pool), rng).filter((c) => !applied.some((x) => x.tag === c.tag && x.fault.id === c.fault.id) && !claimHolds(plan, applied, c));
     const near = others.filter((c) => c.zone === a.zone);
@@ -188,7 +221,7 @@ export function reportFor(plan: Plan, pool: string[], applied: Applied[], rng: R
     if (rivals.length < 2) add(others, false);
     if (applied.length === 1) add(others, false);
     const where = applied.length > 1 ? ` in the ${a.zone}` : '';
-    const supplyIsFine: Option = { text: `The battery measures ${plan.parts.some((p) => p.spec.kind === 'battery12v') ? '12.0' : '9.0'} V.`, why: 'True, and worth checking first. But it only clears the battery, it does not say what is broken.' };
+    const supplyIsFine: Option = plan.parts.some((p) => p.spec.kind === 'psu') ? { text: 'The power supply measures 24.0 V.', why: 'True, and worth checking first. But it only clears the supply, it does not say what is broken.' } : { text: `The battery measures ${plan.parts.some((p) => p.spec.kind === 'battery12v') ? '12.0' : '9.0'} V.`, why: 'True, and worth checking first. But it only clears the battery, it does not say what is broken.' };
     return [
       {
         question: `What had failed${where}?`,
@@ -202,7 +235,7 @@ export function reportFor(plan: Plan, pool: string[], applied: Applied[], rng: R
         rivals: rivals.slice(0, 1),
         options: shuffled([
           { text: proofText(plan, a), right: true, why: 'That measurement leaves only one explanation.' },
-          { text: looked(plan, applied, a.zone), why: 'True, but that is the symptom. Half a dozen different faults look exactly like it.' },
+          { text: looked(plan, applied, a.zone, goal), why: 'True, but that is the symptom. Half a dozen different faults look exactly like it.' },
           ...(applied.some((x) => x.fault.effect === 'flat') ? [] : [supplyIsFine]),
           ...rivals.slice(0, 1).map((r) => ({ text: proofText(plan, r), why: 'You would not have measured that on this board. That is what a different fault looks like.' })),
         ], rng),

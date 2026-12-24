@@ -4,6 +4,7 @@ import { BOARD } from '../sim/board';
 import { TERMINALS, colourBands, type Kind, type Part, type PartSpec } from '../sim/parts';
 import type { Spot } from '../sim/machineJudge';
 import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL, solid, solidMaterial, type Finish } from './look';
+import { LAB_BULK, LAB_CONTACT, LAB_FOOTPRINT, LAB_GRAB, LAB_GRIP, LAB_TERMINALS, LabView } from './labViews';
 import { MachineView, bearingShape, gearRadius, gearShape, loadShape, sticker } from './machineView';
 import { Sculpt, age, card, dress, ease, paint, setHot } from './sculpt';
 
@@ -21,17 +22,17 @@ const TERMINAL_AT: Record<Kind, THREE.Vector3[]> = {
   diode: [v(-1.0, 0.34), v(1.0, 0.34)],
   hbridge: [v(-1.42, 0.36, -0.55), v(-1.42, 0.36, 0.55), v(1.42, 0.36, -0.55), v(1.42, 0.36, 0.55)],
   motor: [v(-1.15, 0.4, 1.36), v(-0.35, 0.4, 1.36)],
-  gear: [], weight: [], bearing: [],
+  gear: [], weight: [], bearing: [], ...LAB_TERMINALS,
 };
 /** Footprint radius used to keep parts from overlapping. */
-export const FOOTPRINT: Record<Kind, number> = { battery9v: 0.95, switch: 1.25, resistor: 1.05, led: 0.95, battery12v: 1.2, fuse: 0.95, relay: 1.25, transistor: 0.9, diode: 0.95, hbridge: 1.55, motor: 1.75, gear: 0.6, weight: 0.6, bearing: 0.5 };
+export const FOOTPRINT: Record<Kind, number> = { battery9v: 0.95, switch: 1.25, resistor: 1.05, led: 0.95, battery12v: 1.2, fuse: 0.95, relay: 1.25, transistor: 0.9, diode: 0.95, hbridge: 1.55, motor: 1.75, gear: 0.6, weight: 0.6, bearing: 0.5, ...LAB_FOOTPRINT };
 /** Height at which a hand grips the part. */
-export const GRIP_HEIGHT: Record<Kind, number> = { battery9v: 1.7, switch: 0.7, resistor: 0.65, led: 1.5, battery12v: 1.75, fuse: 0.95, relay: 1.15, transistor: 1.3, diode: 0.65, hbridge: 0.6, motor: 1.5, gear: 0.6, weight: 0.9, bearing: 0.5 };
+export const GRIP_HEIGHT: Record<Kind, number> = { battery9v: 1.7, switch: 0.7, resistor: 0.65, led: 1.5, battery12v: 1.75, fuse: 0.95, relay: 1.15, transistor: 1.3, diode: 0.65, hbridge: 0.6, motor: 1.5, gear: 0.6, weight: 0.9, bearing: 0.5, ...LAB_GRIP };
 
 /** Generous invisible box for picking a part up: width, height, depth. */
 const GRAB: Record<Kind, [number, number, number]> = {
   battery9v: [1.9, 1.9, 1.2], switch: [2.1, 1.1, 1.4], resistor: [1.7, 0.8, 0.8], led: [1.3, 2.0, 1.1],
-  battery12v: [2.1, 1.5, 1.4], fuse: [1.3, 1.1, 0.8], relay: [1.6, 1.2, 1.5], transistor: [1.1, 1.5, 0.9], diode: [1.4, 0.8, 0.8], hbridge: [2.4, 0.3, 1.8], motor: [3, 0.2, 2.2], gear: [1, 1, 0.5], weight: [1, 1, 1], bearing: [0.8, 0.8, 0.4],
+  battery12v: [2.1, 1.5, 1.4], fuse: [1.3, 1.1, 0.8], relay: [1.6, 1.2, 1.5], transistor: [1.1, 1.5, 0.9], diode: [1.4, 0.8, 0.8], hbridge: [2.4, 0.3, 1.8], motor: [3, 0.2, 2.2], gear: [1, 1, 0.5], weight: [1, 1, 1], bearing: [0.8, 0.8, 0.4], ...LAB_GRAB,
 };
 const unseen = new THREE.MeshBasicMaterial({ visible: false });
 
@@ -45,10 +46,10 @@ const glowTexture = () => paint(128, 128, (g) => {
 let glow: THREE.Texture | null = null;
 
 /** Half width, half depth and height of the parts bulky enough for a lead to drape over. */
-export const BULK: Partial<Record<PartSpec['kind'], [number, number, number]>> = { battery9v: [0.88, 0.54, 1.75], switch: [0.98, 0.66, 0.5], battery12v: [1.0, 0.66, 1.4], relay: [0.72, 0.62, 1.0], fuse: [0.6, 0.3, 0.8], hbridge: [1.2, 0.85, 0.42], motor: [1.5, 1.0, 1.5] };
+export const BULK: Partial<Record<PartSpec['kind'], [number, number, number]>> = { battery9v: [0.88, 0.54, 1.75], switch: [0.98, 0.66, 0.5], battery12v: [1.0, 0.66, 1.4], relay: [0.72, 0.62, 1.0], fuse: [0.6, 0.3, 0.8], hbridge: [1.2, 0.85, 0.42], motor: [1.5, 1.0, 1.5], ...LAB_BULK };
 
 /** Size of the dark smudge where a part meets the desk. */
-const CONTACT: Record<Kind, [number, number]> = { battery9v: [2.6, 1.9], switch: [3.0, 2.1], resistor: [2.2, 1.0], led: [1.9, 0.9], battery12v: [3.0, 2.2], fuse: [2.2, 1.1], relay: [2.6, 2.0], transistor: [1.7, 1.5], diode: [2.0, 0.9], hbridge: [3.4, 2.6], motor: [4.3, 3.3], gear: [1.4, 0.8], weight: [1.6, 1.4], bearing: [0.9, 0.6] };
+const CONTACT: Record<Kind, [number, number]> = { battery9v: [2.6, 1.9], switch: [3.0, 2.1], resistor: [2.2, 1.0], led: [1.9, 0.9], battery12v: [3.0, 2.2], fuse: [2.2, 1.1], relay: [2.6, 2.0], transistor: [1.7, 1.5], diode: [2.0, 0.9], hbridge: [3.4, 2.6], motor: [4.3, 3.3], gear: [1.4, 0.8], weight: [1.6, 1.4], bearing: [0.9, 0.6], ...LAB_CONTACT };
 let smudge: THREE.MeshBasicMaterial | null = null;
 const contactMaterial = () => (smudge ??= new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, opacity: 0.75, map: paint(64, 64, (g) => {
   const d = g.createRadialGradient(32, 32, 0, 32, 32, 32);
@@ -65,6 +66,8 @@ export class PartView {
   brightness = 0;
   /** The moving machine bolted to a motor. */
   machine: MachineView | null = null;
+  /** The control lab has its own models. */
+  lab: LabView | null = null;
   /** Armature of a relay, and the four rockers of an H-bridge. */
   private armature: THREE.Object3D | null = null;
   private rockers: THREE.Object3D[] = [];
@@ -122,6 +125,7 @@ export class PartView {
       case 'gear': { const m = dress(new THREE.Mesh(gearShape(this.spec.teeth, this.spec.teeth > 20 ? PAINT.brass : PAINT.steel), solid)); m.position.y = gearRadius(this.spec.teeth) + 0.08; m.rotation.x = -0.35; this.body.add(m); break; }
       case 'weight': { const g = loadShape(this.spec.kg); g.position.y = this.spec.kg > 10 ? 1.18 : 0.86; this.body.add(g); break; }
       case 'bearing': { const m = bearingShape(new Sculpt(), [0, 0, 0], 1.5).mesh(); m.position.y = 0.42; m.rotation.x = -0.4; this.body.add(m); break; }
+      default: this.lab = new LabView(this.spec); this.body.add(this.lab.group);
     }
   }
 
@@ -389,7 +393,7 @@ export class PartView {
       this.lever.rotation.z = this.leverAngle;
     }
     if (part.failed && !this.burnt) this.char();
-    this.machine?.update(dt, part, time, calm);
+    this.machine?.update(dt, part, time, calm); this.lab?.update(dt, part, light, time, calm);
     if (this.armature) this.armature.rotation.z = ease(this.armature.rotation.z, part.closed ? -0.19 : -0.02, 45, dt);
     this.rockers.forEach((r, i) => { r.rotation.x = ease(r.rotation.x, part.gates?.[i] ? -0.28 : 0.28, 30, dt); });
 

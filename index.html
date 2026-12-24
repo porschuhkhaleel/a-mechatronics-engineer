@@ -26,20 +26,26 @@
       </div>
       <div id="bubble" role="status" aria-live="polite" hidden></div>
       <ul id="tasks" aria-label="What this job asks for" hidden></ul>
+      <p id="deadline" hidden></p>
+      <section id="testing" role="status" aria-live="polite" hidden></section>
+      <aside id="ladder" aria-label="Program of the PLC" hidden></aside>
       <section id="lesson" aria-live="polite" hidden></section>
       <div id="pointers" aria-hidden="true"></div>
       <button id="new-page" class="slip" hidden></button>
       <div id="tags" aria-hidden="true"></div>
-      <div id="scale" hidden><span>0 V</span><i></i><span id="scale-top">9 V</span><em>Dots show current. The labels are volts against battery minus.</em></div>
+      <div id="scale" hidden><span>0 V</span><i></i><span id="scale-top">9 V</span><em>Dots show current. The labels are volts against minus.</em></div>
       <div id="label" hidden></div>
       <button id="fuse" class="btn" hidden>Fuse blown. Put in a new one</button>
       <div id="dock">
         <p id="tip"></p>
         <div id="tools">
+          <button class="btn go" id="btn-test" hidden>Test run</button>
+          <button class="btn lamp" id="btn-plc" aria-pressed="false" hidden><kbd>P</kbd> Program</button>
           <button class="btn tool" data-tool="hands"><kbd>1</kbd> Hands</button>
           <button class="btn tool" data-tool="red"><kbd>2</kbd> Red probe</button>
           <button class="btn tool" data-tool="black"><kbd>3</kbd> Black probe</button>
           <button class="btn tool" data-tool="clamp" id="btn-clamp" hidden><kbd>4</kbd> Clamp</button>
+          <button class="btn tool" data-tool="gauge" id="btn-gauge" hidden><kbd>5</kbd> Pressure gauge</button>
           <button class="btn lamp" id="btn-thermal" aria-pressed="false" hidden><kbd>T</kbd> Thermal</button>
           <button class="btn lamp" id="btn-scope" aria-pressed="false" hidden><kbd>O</kbd> Scope</button>
           <span id="swatches" role="group" aria-label="Clip lead colour"></span>
@@ -90,6 +96,7 @@
         <select id="set-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
       </label>
       <label><input id="set-purr" type="checkbox" /> Mozi purring</label>
+      <label><input id="set-relaxed" type="checkbox" /> Relaxed: no deadlines</label>
       <label><input id="set-motion" type="checkbox" /> Reduce motion</label>
       <label><input id="set-fps" type="checkbox" /> Show frames per second</label>
       <h3>Your progress</h3>
@@ -107,6 +114,8 @@
         <dt>Click a belt, bearing or gear</dt><dd>Try it by hand, power off</dd>
         <dt>Drop a new part on an old one</dt><dd>Swap it, leads and all</dd>
         <dt>Click, right-click a tension screw</dt><dd>Tighter, looser</dd>
+        <dt>Click, right-click a knob</dt><dd>Turn it up, turn it down</dd>
+        <dt>P</dt><dd>Open the program of the PLC</dd>
         <dt>C</dt><dd>Change lead colour</dd>
         <dt>Move over Mozi</dt><dd>Pet her</dd>
         <dt>Click the notebook</dt><dd>Write notes, saved as you type</dd>

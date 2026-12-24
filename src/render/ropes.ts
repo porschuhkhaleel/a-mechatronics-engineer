@@ -178,4 +178,12 @@ export function pinModel(colour: number): THREE.Mesh {
   return dress(new THREE.Mesh(pinGeometry.get(colour)!, solid));
 }
 export const PIN_TAIL = 0.48;
+const plugs = new Map<number, THREE.BufferGeometry>();
+/** The end of an air hose: a push-in plug, no metal to touch. */
+export function plugModel(colour: number): THREE.Mesh {
+  let geo = plugs.get(colour);
+  if (!geo) plugs.set(colour, (geo = new Sculpt().cyl(0.075, 0.075, 0.34, { colour, surface: 'rubber' }, { p: [0, 0.17, 0] }, 10).cyl(0.105, 0.105, 0.07, PAINT.black, { p: [0, 0.05, 0] }, 12).geometry()));
+  return dress(new THREE.Mesh(geo, solid));
+}
+export const PLUG_TAIL = 0.32;
 export const WIRE_HEX = SIGNAL.wire;

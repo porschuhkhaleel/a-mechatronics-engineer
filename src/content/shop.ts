@@ -8,6 +8,8 @@ export function priceOf(what: PartSpec | { kind: 'meterFuse' } | { kind: 'wire' 
     case 'diode': case 'fuse': case 'transistor': return 1; case 'meterFuse': return 2;
     case 'switch': return 3; case 'relay': return 4; case 'hbridge': return 9; case 'motor': return 18;
     case 'bearing': return 6;
+    case 'psu': return 45; case 'plc': return 140; case 'pwm': return 18; case 'sensor': return 14; case 'reed': return 9; case 'lamp': case 'button': return 4; case 'horn': return 6;
+    case 'valve': return 32; case 'island': return 45; case 'cylinder': return 38; case 'air': case 'gantry': case 'belt': case 'mixer': return 200;
     case 'gear': case 'weight': return 0; // they live in the workshop and go back on the shelf
   }
 }

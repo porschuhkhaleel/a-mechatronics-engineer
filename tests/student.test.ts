@@ -25,7 +25,7 @@ function follow(job: JobData, b: Bench, tags: Tags) {
     } else if ('wire' in step) expect(b.addWire(terminalOf(tags, step.wire[0]), terminalOf(tags, step.wire[1]), 'red'), step.wire.join()).toBeTruthy();
     else if ('swap' in step || 'fit' in step || 'gates' in step) throw new Error('not in the Student year');
     else if ('remove' in step) { const id = tags[step.remove]; if (b.part(id)) b.removePart(id); else b.removeWire(id); }
-    else {
+    else if ('task' in step) {
       const task = job.tasks!.find((t) => t.id === step.task)!;
       b.meter.mode = task.mode as MeterMode; b.placeProbe('red', terminalOf(tags, step.red!)); b.placeProbe('black', terminalOf(tags, step.black!));
       switches(b, true);

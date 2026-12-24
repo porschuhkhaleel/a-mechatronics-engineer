@@ -177,6 +177,39 @@ function workshopTexture() {
   }).texture;
 }
 
+/** The control lab: white boards, a rack that blinks, and far too many notes. */
+function controlLabTexture() {
+  const W = 2048, H = 640;
+  return paint(W, H, (g) => {
+    const U = W / 46, X = (x: number) => (x + 23) * U, Y = (y: number) => (6.2 - y) * U;
+    const box = (x: number, y: number, w: number, h: number, c: string) => { g.fillStyle = c; g.fillRect(X(x), Y(y), w * U, h * U); };
+    const line = (c: string, w: number, ...p: number[]) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); for (let i = 2; i < p.length; i += 2) g.lineTo(X(p[i]), Y(p[i + 1])); g.stroke(); };
+    g.fillStyle = '#4d5659'; g.fillRect(0, 0, W, H);
+    for (let x = -23; x < 23; x += 2.4) { box(x, 6.2, 0.05, 15, '#3f474a'); box(x + 0.05, 6.2, 0.03, 15, '#5a6467'); } // wall panels
+    box(-23, 0.55, 46, 8, '#363d40'); box(-23, 0.6, 46, 0.07, '#7e8a3e');
+    // cable tray along the ceiling
+    box(-23, 6.0, 46, 0.32, '#2c3235'); ['#8a4a36', '#3f5f86', '#8f7f3c', '#24282a'].forEach((c, i) => line(c, 3, -23, 5.92 - i * 0.06, -9, 5.9 - i * 0.05, -4, 5.84 - i * 0.06, 23, 5.93 - i * 0.06));
+    // switch cabinet with its door open
+    box(-15.6, 5.3, 4.6, 7, '#6d7678'); box(-15.3, 5.0, 4.0, 6.4, '#23282a'); box(-10.9, 5.35, 0.3, 7, '#889294');
+    for (let r = 0; r < 4; r++) { box(-15.1, 4.65 - r * 1.05, 3.6, 0.09, '#8d9698'); for (let k = 0; k < 7; k++) { const w = 0.34 + ((k * 7 + r * 3) % 3) * 0.05; box(-15.05 + k * 0.5, 4.95 - r * 1.05, w, 0.66, ['#59666b', '#b9b5a6', '#4a5a6a', '#6b6f5a'][(k * 5 + r) % 4]); if ((k + r) % 3 === 0) { g.fillStyle = (k + r) % 2 ? '#7fd38a' : '#e0b04a'; g.beginPath(); g.arc(X(-14.9 + k * 0.5), Y(4.8 - r * 1.05), 3, 0, 7); g.fill(); } } }
+    // whiteboard: half a flow chart, and what became of it
+    box(-5.2, 5.0, 8.2, 3.9, '#8c9496'); box(-5.05, 4.87, 7.9, 3.62, '#b6bab2'); const pen = '#31465c', red = '#93402f';
+    g.font = `400 34px ${HAND_FONT}`; g.fillStyle = pen; g.textAlign = 'center';
+    const step = (x: number, y: number, w: number, t: string) => { g.strokeStyle = pen; g.lineWidth = 3; g.strokeRect(X(x), Y(y), w * U, 0.62 * U); g.fillText(t, X(x + w / 2), Y(y - 0.44), w * U * 0.92); };
+    step(-4.7, 4.5, 1.7, 'plan'); step(-2.3, 4.5, 1.7, 'build'); step(0.1, 4.5, 1.7, 'test'); line(pen, 3, -3.0, 4.2, -2.35, 4.2); line(pen, 3, -0.6, 4.2, 0.05, 4.2);
+    line(red, 4, 0.95, 3.85, 0.95, 3.3, -3.9, 3.3, -3.9, 3.8); g.fillStyle = red; g.fillText('again?', X(-1.4), Y(3.4)); g.fillText('Friday!!', X(1.9), Y(2.1)); line(red, 3, 1.1, 1.95, 2.7, 2.0); g.fillStyle = pen; g.textAlign = 'left'; g.fillText('meetings today: 6', X(-4.7), Y(2.4)); g.fillText('work today: ?', X(-4.7), Y(1.75));
+    // notes, breeding
+    const notes = ['#c9b45a', '#a7b98a', '#c98f7e', '#8fa9bd'], words = ['call', 'ask Lena', 'why?', 'eggs', 'later', 'NOW', 'who?', 'milk'];
+    for (let i = 0; i < 26; i++) { const x = 3.6 + (i % 7) * 0.72 + ((i * 13) % 5) * 0.06, y = 5.0 - Math.floor(i / 7) * 0.86 - ((i * 7) % 4) * 0.07; g.save(); g.translate(X(x), Y(y)); g.rotate((((i * 11) % 7) - 3) * 0.04); g.fillStyle = notes[(i * 3) % 4]; g.fillRect(0, 0, 0.6 * U, 0.58 * U); g.fillStyle = '#2f2b26'; g.font = `400 13px ${HAND_FONT}`; g.textAlign = 'center'; g.fillText(words[(i * 5) % 8], 0.3 * U, 0.36 * U, 0.55 * U); g.restore(); }
+    // a clock-in terminal nobody has ever used right, and the sign
+    g.save(); g.translate(X(-7.9), Y(4.4)); g.fillStyle = '#2b3a46'; g.fillRect(-58, -34, 116, 78); g.fillStyle = '#d6d2c0'; g.font = `700 21px ${FONT}`; g.textAlign = 'center'; g.fillText('Nordwind', 0, -6); g.font = `500 15px ${FONT}`; g.fillText('Automation', 0, 14); g.fillText('control lab', 0, 33); g.restore();
+    const lamp = g.createRadialGradient(X(1), Y(5.8), 10, X(1), Y(5.8), 14 * U); lamp.addColorStop(0, 'rgba(214,228,220,0.3)'); lamp.addColorStop(0.5, 'rgba(180,205,205,0.1)'); lamp.addColorStop(1, 'rgba(120,150,160,0)');
+    g.globalCompositeOperation = 'screen'; g.fillStyle = lamp; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'multiply'; const edge = g.createRadialGradient(X(0), Y(2.5), 6 * U, X(0), Y(2.5), 19 * U); edge.addColorStop(0, 'rgba(206,206,200,1)'); edge.addColorStop(1, 'rgba(58,62,72,1)');
+    g.fillStyle = edge; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+  }).texture;
+}
+
 /** What the ticket says about who asks and for when. */
 export interface Place { id: string; place: string; setBy: string; due: string }
 
@@ -215,7 +248,7 @@ export class Room {
 
   /** Fills the drawers, writes the ticket and sets out the breadboard for a job. */
   setJob(shelf: PartSpec[], title: string, stamp: string, place: Place, options: { board: boolean; blankLabels: boolean }) {
-    this.wall.map = this.walls[place.id] ??= place.id === 'student' ? wallTexture() : workshopTexture();
+    this.wall.map = this.walls[place.id] ??= place.id === 'student' ? wallTexture() : place.id === 'intern' ? workshopTexture() : controlLabTexture();
     this.supplyNote.visible = place.id === 'student';
     for (const b of this.bins.splice(0)) {
       b.group.removeFromParent();
@@ -252,6 +285,9 @@ export class Room {
     desk.position.set((DESK.minX + DESK.maxX) / 2, 0, (DESK.minZ + DESK.maxZ) / 2);
     const wall = card(46, 14.4, (this.walls.student = wallTexture()), { unlit: true });
     this.wall = wall.material as THREE.MeshBasicMaterial;
+    // The wall fades into the dark towards the ceiling, for when the view is wide enough to see over it.
+    const dusk = card(46, 2.6, paint(4, 64, (c) => { const g = c.createLinearGradient(0, 64, 0, 0); g.addColorStop(0, 'rgba(20,22,26,0)'); g.addColorStop(0.85, 'rgba(20,22,26,1)'); c.fillStyle = g; c.fillRect(0, 0, 4, 64); }).texture, { unlit: true, transparent: true });
+    dusk.position.set(0, 4.95, -10.98); dusk.renderOrder = 2; this.group.add(dusk);
     wall.position.set(0, -1, -11);
     desk.renderOrder = wall.renderOrder = 1; // drawn last, so hidden parts of them cost nothing
     this.group.add(desk, wall, new Sculpt()

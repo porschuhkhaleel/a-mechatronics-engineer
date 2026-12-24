@@ -82,6 +82,31 @@ places where the simulation is simpler than real life. It grows with each milest
 - Fuses open after a time that depends on how far over their rating they are. Real ones spread by tens of percent.
 - The H-bridge is four switches worked by hand. Real ones are transistors with protection against closing two on a side.
 
+## Control lab: 24 V
+- The supply holds exactly 24 V and shuts down at once on a short, then tries again as soon as something
+  is changed. Real ones differ: some hiccup, some need the mains switched off.
+- The sensor feels the can or it does not. There is no sensing distance to adjust, and no PNP/NPN choice: it is PNP.
+- The speed controller switches at 20 kHz in real life. The motor winding smooths that, so the bench works with the
+  average voltage, which is also what a multimeter shows. The oscilloscope therefore draws a flat line, not the pulses.
+- Buttons and valve coils are plain contacts and resistors. No bounce, no kick from the solenoid coils.
+
+## PLC
+- One program, scanned from top to bottom: read inputs, run the rungs, write outputs. A scan takes one step of the
+  simulation (about 20 ms) instead of the usual few milliseconds.
+- The ladder language is a small set: contacts, coils, set, reset, on-delay, off-delay, count up and count down.
+  Contacts can sit side by side in blocks of one contact each; free branches are not possible.
+- Loading a program restarts the PLC and clears its memory. Real ones can often be changed while running.
+- An emergency stop must never run through an ordinary program. None of these machines pretends to have one.
+
+## Compressed air
+- Air is treated like a circuit: flow is proportional to the pressure difference. Real flow is choked and grows less
+  than that. Pressures build up and fall in believable times, but do not size a real valve from it.
+- Air does not warm up or cool down, and hoses have no length or volume.
+- A cut hose always leaks the same amount, and a kinked one lets nothing useful through.
+- Hose ends seal by themselves when pulled off under pressure. A real loose hose whips about: shut the air off first.
+- The flow screw holds back only the air that leaves the cylinder, as is usual. It has one setting for both directions.
+- The gripper holds with enough pressure and lets go without. How hard it squeezes is not worked out.
+
 ## Tools from the shop
 - The clamp meter reads DC exactly. A real one needs zeroing and drifts by some hundredths of an amp.
 - The thermal camera shows one temperature per part, and parts warm up much faster than real ones.

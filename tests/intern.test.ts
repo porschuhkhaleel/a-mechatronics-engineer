@@ -29,7 +29,7 @@ function follow(job: JobData, b: Bench, tags: Tags) {
     else if ('part' in step) { stock(step.part); layOut(b, { parts: [{ tag: step.tag, spec: step.part, x: 0, z: 0 }], wires: [] }, tags); }
     else if ('wire' in step) { const id = b.addWire(terminalOf(tags, step.wire[0]), terminalOf(tags, step.wire[1]), 'red'); expect(id, step.wire.join()).toBeTruthy(); if (step.tag) tags[step.tag] = id!; }
     else if ('remove' in step) { if (b.part(tags[step.remove])) b.removePart(tags[step.remove]); else b.removeWire(tags[step.remove]); }
-    else {
+    else if ('task' in step) {
       const task = job.tasks!.find((t) => t.id === step.task)!;
       if (step.red) { b.meter.mode = task.mode as MeterMode; b.placeProbe('red', terminalOf(tags, step.red)); b.placeProbe('black', terminalOf(tags, step.black!)); }
       switches(b, true);
@@ -46,8 +46,8 @@ function follow(job: JobData, b: Bench, tags: Tags) {
 describe('the Intern rank', () => {
   test('eight jobs after the eight Student jobs', () => {
     expect(INTERN.map((j) => j.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => `intern-${n}`));
-    expect(ALL_JOBS).toEqual([...JOBS, ...INTERN]);
-    expect(RANKS.map((r) => r.jobs.length)).toEqual([8, 8]);
+    expect(ALL_JOBS.slice(0, 16)).toEqual([...JOBS, ...INTERN]);
+    expect(RANKS.slice(0, 2).map((r) => r.jobs.length)).toEqual([8, 8]);
   });
   test.each(INTERN)('$id lays out completely, fits the shelf, pays, and explains itself', (j) => {
     const { b, tags } = start(j.start);

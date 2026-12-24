@@ -29,6 +29,20 @@ export function clampModel(): THREE.Group {
   return g;
 }
 
+/** A pressure gauge on a short push-in stem, held to the end of a hose. */
+export function gaugeModel() {
+  const g = new THREE.Group(), needle = new THREE.Group();
+  g.add(new Sculpt().cyl(0.05, 0.07, 0.5, PAINT.brass, { p: [0, 0.25, 0] }, 10).cyl(0.12, 0.12, 0.14, PAINT.brass, { p: [0, 0.5, 0] }, 6).cyl(0.42, 0.42, 0.16, PAINT.black, { p: [0, 0.95, 0], r: [Math.PI / 2, 0, 0] }, 28).mesh());
+  const face = card(0.74, 0.74, paint(200, 200, (c) => {
+    c.clearRect(0, 0, 200, 200); c.fillStyle = PRINT.card; c.beginPath(); c.arc(100, 100, 99, 0, 7); c.fill(); c.strokeStyle = c.fillStyle = PRINT.ink; c.lineWidth = 4; c.font = `700 26px ${FONT}`; c.textAlign = 'center';
+    for (let i = 0; i <= 8; i++) { const a = -2.3 + (i / 8) * 4.6, x = Math.sin(a), y = -Math.cos(a); c.beginPath(); c.moveTo(100 + x * 92, 100 + y * 92); c.lineTo(100 + x * 78, 100 + y * 78); c.stroke(); if (i % 2 === 0) c.fillText(String(i), 100 + x * 60, 109 + y * 60); }
+    c.font = `600 21px ${FONT}`; c.fillText('bar', 100, 152);
+  }).texture, { transparent: true });
+  face.position.set(0, 0.95, 0.085); needle.position.set(0, 0.95, 0.1); needle.add(new Sculpt().box(0.03, 0.3, 0.014, PAINT.oxblood, { p: [0, 0.11, 0] }, 0.003).mesh({ shadow: false }));
+  g.add(face, needle); g.traverse((o) => { o.raycast = () => {}; }); g.visible = false; g.scale.setScalar(1.3);
+  return { group: g, show: (bar: number, dt: number) => { needle.rotation.z = ease(needle.rotation.z, 2.3 - (Math.min(8, Math.max(0, bar)) / 8) * 4.6, 16, dt); } };
+}
+
 const SEGMENTS: Record<string, string> = {
   '0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg', '-': 'g', O: 'abcdef', L: 'fed',
 };

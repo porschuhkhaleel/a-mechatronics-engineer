@@ -3,8 +3,9 @@
 A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
-**Status:** milestone 3. Student rank (eight jobs on 9 V) and Intern rank (eight jobs on 12 V: motors, gears,
-fuses, relays, flyback diodes, an H-bridge, belts and bearings), with pay, experience and a tool shop.
+**Status:** milestone 4. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
+fuses, relays, flyback diodes, an H-bridge, belts and bearings) and Junior engineer rank (eight jobs on 24 V: sensors,
+PWM, a PLC with a ladder editor, compressed air, a pick-and-place station), with pay, experience and a tool shop.
 A first launch starts with two short multimeter tutorials; the Tutorial button brings them back at any time. Mozi the cat is
 pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`).
 
@@ -12,7 +13,10 @@ Hints read the bench as it stands (`src/sim/hints.ts`); a second click offers th
 from `src/content/jobs.ts`. Notes and progress are kept in this
 browser only; Settings can save them to a file and load them again (`src/save`).
 
-A job is one entry in `src/content/jobs.ts` or `src/content/internJobs.ts`, a machine one in `machines.ts`, a
+Control-lab jobs are judged by a test run: a script in the job that works the buttons on the real bench and checks what
+happens (`src/sim/labJudge.ts`). The PLC is `src/sim/plc.ts`, the air `src/sim/air.ts`, their values `src/content/labData.ts`.
+
+A job is one entry in `src/content/jobs.ts`, `internJobs.ts` or `juniorJobs.ts`, a machine one in `machines.ts`, a
 tutorial one in `lessons.ts`, a shop item one in `shop.ts`. Faults are data in `src/content/faults.ts`: each names the
 measurement that proves it, and the tests check that the claim is true on the simulated board.
 

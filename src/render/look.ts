@@ -56,6 +56,8 @@ export const PAINT = {
   // Berta: headscarf, checked shirt, dungarees
   bertaSkin: f(0xd99a78, 'skin'), bertaShade: f(0xa66a50, 'skin'), bertaLip: f(0x9a4d44, 'skin'), ginger: f(0x9c5a34, 'fur'), gingerLight: f(0xb9a08c, 'fur'),
   scarf: f(0x8a3b34, 'cloth'), scarfDark: f(0x6b2c29, 'cloth'), checked: f(0xa9573f, 'cloth'), overall: f(0x3d5068, 'cloth'), overallDark: f(0x31425a, 'cloth'),
+  // Tilo: polo shirt, lanyard, sticky notes
+  tiloSkin: f(0xd2a183, 'skin'), tiloShade: f(0x9c705a, 'skin'), tiloLip: f(0x94594d, 'skin'), tiloHair: f(0x4a3a2e, 'fur'), tiloHairLight: f(0x6b5540, 'fur'), polo: f(0x3f6f72, 'cloth'), poloDark: f(0x2f5558, 'cloth'),
   gloveLeather: f(0xa8763f, 'cloth'), gloveBlue: f(0x4478b8, 'rubber'), duck: f(0xe2b62a, 'plastic'), beak: f(0xc9642a, 'plastic'), tin: f(0x8d9a9c, 'metal'),
   shirt: f(0x5f7080, 'cloth'), shirtDark: f(0x4c5b69, 'cloth'), coat: f(0xb9b5a6, 'cloth'), coatShade: f(0x98947f, 'cloth'), tie: f(0x5b2a2c, 'cloth'), collar: f(0x8b9aa6, 'cloth'),
   // Mozi: charcoal grey, not black, with soft tabby shading

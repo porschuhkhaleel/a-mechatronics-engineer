@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Bench } from '../src/sim/bench';
+import type { Goal } from '../src/sim/judge';
 import { hintFor } from '../src/sim/hints';
 import { JOBS } from '../src/content/jobs';
 import type { PartSpec } from '../src/sim/parts';
@@ -15,7 +16,7 @@ function bench(...extra: PartSpec[]) {
   const join = (...pairs: [string, string][]) => pairs.forEach(([x, y]) => b.addWire(x, y, 'red'));
   return { b, bat, sw, more, join };
 }
-const ask = (b: Bench) => hintFor(b, job.goal);
+const ask = (b: Bench) => hintFor(b, job.goal as Goal);
 
 describe('hints follow what is on the bench', () => {
   it('starts with the shelf when there is no LED', () => expect(ask(bench().b)).toMatch(/LED/));

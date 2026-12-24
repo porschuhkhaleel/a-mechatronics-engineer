@@ -148,6 +148,25 @@ export class Sound {
     to(v.grind.gain, grind * (0.1 + 0.14 * Math.random()), 0.02); to(v.air.gain, air * 0.09, 0.15);
   }
 
+  /** Air let out of a cylinder by a valve. */
+  psst() { this.hiss(0.16, { freq: 4200, to: 2400, gain: 0.13, q: 0.6 }); }
+  crack() { for (let i = 0; i < 5; i++) this.hiss(0.05, { freq: 1800 + Math.random() * 1500, gain: 0.3, q: 2, delay: i * 0.035 }); this.tone(170, 0.2, { to: 70, gain: 0.3, delay: 0.1 }); }
+  private labVoice: { horn: GainNode; leak: GainNode; pump: GainNode } | null = null;
+  /** Things in the control lab that go on and on: the horn, a leak (0 to 1), the compressor. */
+  labNoise(horn: boolean, leak: number, pump: boolean) {
+    if (!this.ctx || !this.out || !this.noise) return;
+    const { ctx } = this, now = ctx.currentTime;
+    if (!this.labVoice) {
+      if (!horn && !leak && !pump) return;
+      const gain = (to: AudioNode) => { const g = ctx.createGain(); g.gain.value = 0; g.connect(to); return g; }, soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 1500; soft.connect(this.out);
+      const osc = (type: OscillatorType, f: number, to: AudioNode) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.connect(to); o.start(now); };
+      const toot = gain(soft), air = gain(this.out), chug = gain(soft); osc('square', 415, toot); osc('square', 523, toot); osc('sawtooth', 52, chug); osc('triangle', 104, chug);
+      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(); src.buffer = this.noise; src.loop = true; f.type = 'highpass'; f.frequency.value = 3600; src.connect(f).connect(air); src.start(now);
+      this.labVoice = { horn: toot, leak: air, pump: chug };
+    }
+    this.labVoice.horn.gain.setTargetAtTime(horn ? 0.05 : 0, now, 0.012); this.labVoice.leak.gain.setTargetAtTime(leak * 0.035, now, 0.08); this.labVoice.pump.gain.setTargetAtTime(pump ? 0.03 : 0, now, 0.1);
+  }
+
   beep(on: boolean) {
     if (!this.ctx || !this.out) return;
     if (!this.beeper) {

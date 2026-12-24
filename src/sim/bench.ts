@@ -1,9 +1,12 @@
+import { PSU } from '../content/labData';
 import { MACHINES } from '../content/machines';
 import { CLIP_LEAD, LEAD_LIMIT, MOTOR, MULTIMETER, RELAY, TRANSISTOR } from '../content/partsData';
 import { holeAt, isHole, isRail, isRealHole, strip, stripHoles } from './board';
 import { newFit, newRun, stepMachine, type Fit } from './mechanics';
 import { inSeries, measure, meterFuse, meterOhms, newMeter, type Meter, type Reading } from './multimeter';
-import { TERMINALS, actualValue, isBattery, nominalValue, overload, pathsOf, toElements, type Load, type Part, type PartSpec } from './parts';
+import { newLab, stepLab } from './lab';
+import { TERMINALS, actualValue, isBattery, isPort, nominalValue, overload, pathsOf, toElements, type Load, type Part, type PartSpec } from './parts';
+import type { Rung } from './plc';
 import { Rng } from './rng';
 import { solve, type Element, type Solution } from './solver';
 
@@ -14,6 +17,8 @@ export interface Wire {
   id: string; a: string; b: string; colour: WireColour;
   /** Snapped inside its insulation: looks perfect, conducts nothing. */
   broken?: boolean;
+  /** Hoses only: a cut that hisses, or a kink nobody sees. */
+  hose?: 'leak' | 'blocked';
 }
 
 /** Something was destroyed. Carries the real numbers so the game can explain why. */
@@ -46,6 +51,8 @@ export class Bench {
   private rng: Rng;
   /** 0 = cool, 1 = burnt through. Kept by id, so undo cannot mend a lead. */
   private leadStress = new Map<string, number>();
+  /** Bar at every air port that has something connected to it. */
+  air = new Map<string, number>();
   /** V the last switched-off coil threw back, and how many there have been. */
   kick: { volts: number; count: number; /** What it was between two terminals at that instant. */ between: (a: string, b: string) => number } | null = null;
 
@@ -63,6 +70,9 @@ export class Bench {
     const p = this.part(partOf(terminal));
     return !!p && TERMINALS[p.spec.kind].some((t) => `${p.id}.${t.pin}` === terminal);
   }
+
+  /** Whether a terminal is a port for a hose. */
+  isAir(terminal: string): boolean { const p = isHole(terminal) ? undefined : this.part(partOf(terminal)); return !!p && isPort(p.spec.kind, terminal.slice(p.id.length + 1)); }
 
   /** The piece of metal a terminal belongs to. Everything in one breadboard strip is one node. */
   private node(terminal: string): string {
@@ -98,6 +108,7 @@ export class Bench {
     const part: Part = { id, spec, x, z, rot, holes, actual, closed: false, stress: 0, failed: false };
     if (spec.kind === 'motor') { part.fit = newFit(MACHINES[spec.machine]); part.run = newRun(); }
     if (spec.kind === 'hbridge') part.gates = [false, false, false, false];
+    Object.assign(part, newLab(spec));
     this.made.set(id, part);
     this.present.add(id);
     return id;
@@ -125,6 +136,8 @@ export class Bench {
     if (!old || old.spec.kind !== spec.kind) return null;
     const wires = this.wires, next = this.addPart(spec, old.x, old.z, old.rot, old.holes); // this is the one checkpoint
     const move = (t: string) => (partOf(t) === id ? next + t.slice(id.length) : t);
+    if (old.program) this.part(next)!.program = old.program; // a new PLC gets the same program
+    if (old.set !== undefined) this.part(next)!.set = old.set;
     if (old.fit) this.part(next)!.fit = old.fit; // a new motor in the same machine, whatever else is wrong with it
     this.present.delete(id);
     this.wires = wires.map((w) => ({ ...w, a: move(w.a), b: move(w.b) }));
@@ -141,7 +154,7 @@ export class Bench {
   }
 
   addWire(from: string, to: string, colour: WireColour): string | null {
-    if (from === to || !this.hasTerminal(from) || !this.hasTerminal(to)) return null;
+    if (from === to || !this.hasTerminal(from) || !this.hasTerminal(to) || this.isAir(from) !== this.isAir(to)) return null;
     const a = this.freeEnd(from), b = this.freeEnd(to);
     if (!a || !b || a === b) return null;
     if (this.wires.some((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a))) return null;
@@ -176,8 +189,11 @@ export class Bench {
     this.past.push(this.layout());
     if (this.past.length > 200) this.past.shift();
     this.future = [];
+    this.wakeSupply();
     this.revision++;
   }
+  /** A supply that shut down tries again once somebody has changed something. */
+  private wakeSupply() { for (const p of this.parts) if (p.tripped) { p.tripped = false; p.strain = 0; } }
   private step(from: Layout[], to: Layout[]): boolean {
     const target = from.pop();
     if (!target) return false;
@@ -200,8 +216,16 @@ export class Bench {
 
   setSwitch(id: string, closed: boolean) {
     const p = this.part(id);
-    if (p) { p.closed = closed; this.revision++; }
+    if (!p) return;
+    p.closed = closed;
+    if (!closed) this.wakeSupply();
+    this.revision++;
   }
+  /** A finger on a button, or a turn of a selector. */
+  press(id: string, down: boolean) { this.tamperPart(id, { pressed: down }); }
+  setKnob(id: string, set: number) { this.tamperPart(id, { set }); }
+  /** Loads a program. The PLC starts again from nothing. */
+  load(id: string, program: Rung[]) { this.tamperPart(id, { program, memory: undefined, live: undefined, on: undefined }); }
   setGate(id: string, gate: number, closed: boolean) {
     const p = this.part(id);
     if (p?.gates) { p.gates = p.gates.map((g, i) => (i === gate ? closed : g)); this.revision++; }
@@ -243,10 +267,13 @@ export class Bench {
     return this.cache;
   }
   private leads(): Element[] {
-    return this.wires.filter((w) => !w.broken && !this.burnt(w.id)).map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: CLIP_LEAD.ohms }));
+    return this.wires.filter((w) => !w.broken && !this.burnt(w.id) && !this.isAir(w.a)).map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: CLIP_LEAD.ohms }));
   }
 
   reading(): Reading { return this.solved().reading; }
+
+  /** Current through one path inside a part. */
+  pathAmps(id: string): number { return this.solved().solution.amps(id); }
 
   /** Current through a wire, from its a end to its b end. */
   wireAmps(id: string): number { return this.solved().solution.amps(id); }
@@ -322,7 +349,7 @@ export class Bench {
 
   /** Moves everything on: machines, relays, heating. Returns whatever was destroyed meanwhile. */
   tick(dt: number): FailureEvent[] {
-    const moving = this.parts.some((p) => p.run || p.spec.kind === 'relay'), steps = moving ? Math.max(1, Math.ceil(dt / 0.021)) : 1;
+    const moving = this.parts.some((p) => p.run || p.spec.kind === 'relay' || p.on || p.go || p.drive), steps = moving ? Math.max(1, Math.ceil(dt / 0.021)) : 1;
     const events: FailureEvent[] = [];
     for (let i = 0; i < steps; i++) events.push(...this.step1(dt / steps));
     return events;
@@ -332,6 +359,10 @@ export class Bench {
     const events: FailureEvent[] = [];
     const heat = (stress: number, ratio: number, seconds: number) =>
       ratio > 1 ? stress + ((ratio - 1) * dt) / seconds : stress * Math.exp((-2 * dt) / seconds);
+
+    // A short makes the supply shut down before anything else has time to burn.
+    const cut = this.parts.filter((p) => p.spec.kind === 'psu' && !p.tripped && Math.abs(this.state(p.id).amps) > PSU.maxAmps * 3);
+    if (cut.length) return cut.map((p) => { const load = this.state(p.id); p.tripped = true; this.revision++; return { partId: p.id, what: p.spec, ...load }; });
 
     const loads = this.parts.map((p) => [p, this.state(p.id)] as const);
     const leads = this.wires.map((w) => [w.id, this.wireAmps(w.id)] as const);
@@ -367,6 +398,9 @@ export class Bench {
       }
     }
     for (const [p, load] of loads) if (p.run) this.turn(p, load.amps, dt);
+    const lab = stepLab(this, dt);
+    if (lab.changed) this.revision++;
+    events.push(...lab.events);
     events.push(...this.relays());
     return events;
   }

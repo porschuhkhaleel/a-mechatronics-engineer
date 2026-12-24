@@ -29,6 +29,9 @@ export class Professor {
   private presence = 1;
   private wanted = true;
 
+  /** How high this boss mumbles. */
+  readonly voice: number = 1;
+
   constructor() {
     this.group.add(this.buildBody());
     this.head.position.set(0.04, 0.5, 0.08);

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import type { WireColour } from '../sim/bench';
 import { isHole } from '../sim/board';
-import { CLIP_TAIL, PIN_TAIL, Rope, WIRE_HEX, clipModel, pinModel } from '../render/ropes';
+import { CLIP_TAIL, PIN_TAIL, PLUG_TAIL, Rope, WIRE_HEX, clipModel, pinModel, plugModel } from '../render/ropes';
 import { ease, setHot } from '../render/sculpt';
 
 const dir = new THREE.Vector3();
-export type End = 'clip' | 'pin';
-/** A crocodile clip for a metal loop, a jumper pin for a breadboard hole. */
-export const endFor = (terminal: string): End => (isHole(terminal) ? 'pin' : 'clip');
+export type End = 'clip' | 'pin' | 'plug';
+/** A crocodile clip for a metal loop, a jumper pin for a breadboard hole, a plug for an air port. */
+export const endFor = (terminal: string, air = false): End => (air ? 'plug' : isHole(terminal) ? 'pin' : 'clip');
+const MODELS = { clip: clipModel, pin: pinModel, plug: plugModel }, TAILS = { clip: CLIP_TAIL, pin: PIN_TAIL, plug: PLUG_TAIL };
 
 /** A lead on screen: a rope with a clip or a pin on each end. */
 export class LeadView {
@@ -21,11 +22,11 @@ export class LeadView {
     this.models = [this.model(0), this.model(1)];
     // Jumper wires are thinner and stiffer than clip leads, and must not bury the board.
     const jumper = ends[0] === 'pin' && ends[1] === 'pin';
-    this.rope = new Rope(a, b, jumper ? 0.05 : 0.07, WIRE_HEX[colour], jumper ? 0.12 : 0.45, jumper ? bow * 0.3 : bow);
+    this.rope = new Rope(a, b, jumper ? 0.05 : ends[0] === 'plug' ? 0.085 : 0.07, WIRE_HEX[colour], jumper ? 0.12 : 0.45, jumper ? bow * 0.3 : bow);
     scene.add(...this.models, this.rope.mesh);
     this.aim(a, b, 0, 0);
   }
-  private model(end: 0 | 1) { return (this.ends[end] === 'pin' ? pinModel : clipModel)(WIRE_HEX[this.colour]); }
+  private model(end: 0 | 1) { return MODELS[this.ends[end]](WIRE_HEX[this.colour]); }
 
   /** Squeezes an end so it visibly bites when it lands. */
   bite(end: 0 | 1) { this.squash[end] = 1.75; }
@@ -53,12 +54,12 @@ export class LeadView {
   private aim(a: THREE.Vector3, b: THREE.Vector3, fanA: number, fanB: number) {
     const flat = Math.atan2(b.x - a.x, b.z - a.z);
     for (const [i, at, yaw] of [[0, a, flat + fanA], [1, b, flat + Math.PI + fanB]] as const) {
-      const m = this.models[i], pin = this.ends[i] === 'pin';
+      const m = this.models[i], pin = this.ends[i] !== 'clip';
       m.position.copy(at);
       // A pin stands up and leans a little towards where its wire is going.
       m.rotation.set(pin ? 0.16 : -0.42, yaw, 0, 'YXZ');
       m.scale.set(this.squash[i], 2 - this.squash[i], pin ? this.squash[i] : 1);
-      dir.set(0, pin ? PIN_TAIL : 0, pin ? 0 : CLIP_TAIL).applyEuler(m.rotation);
+      dir.set(0, pin ? TAILS[this.ends[i]] : 0, pin ? 0 : CLIP_TAIL).applyEuler(m.rotation);
       this.tails[i].copy(at).add(dir);
     }
   }

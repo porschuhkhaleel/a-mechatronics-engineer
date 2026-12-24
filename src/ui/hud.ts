@@ -7,7 +7,7 @@ import type { Stars } from '../save/progress';
 import { saveSettings, type Settings } from '../save/settings';
 import type { Question } from '../sim/faults';
 
-export type Tool = 'hands' | 'red' | 'black' | 'clamp';
+export type Tool = 'hands' | 'red' | 'black' | 'clamp' | 'gauge';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const node = (tag: string, text: string) => { const n = document.createElement(tag); n.textContent = text; return n; };
 
@@ -29,7 +29,7 @@ export interface Answer { steps: string[]; why: string; diagram: string; title: 
 export interface Tag { x: number; y: number; text: string; colour: string }
 
 export interface HudEvents {
-  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void;
+  test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void;
   flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
  
   tool(t: Tool): void; colour(c: WireColour): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; notes(text: string): void; settings(s: Settings): void;
@@ -66,6 +66,8 @@ export class Hud {
     $('btn-jobs').onclick = () => on.jobs();
     $('btn-lessons').onclick = $('btn-learn').onclick = () => on.lessons();
     $('btn-shop').onclick = () => on.shop();
+    $('btn-test').onclick = () => on.test();
+    $('btn-plc').onclick = () => on.program();
     $('btn-thermal').onclick = () => on.thermal();
     $('btn-scope').onclick = () => on.scope();
     $('new-page').onclick = () => { this.pageTime = 0; $('new-page').hidden = true; this.slipRun(); };
@@ -98,6 +100,7 @@ export class Hud {
     bind('set-text', (el) => { settings.textScale = Number(el.value); });
     bind('set-quality', (el) => { settings.quality = el.value as Settings['quality']; });
     bind('set-motion', (el) => { settings.reducedMotion = el.checked; });
+    bind('set-relaxed', (el) => { settings.relaxed = el.checked; });
     bind('set-purr', (el) => { settings.purring = el.checked; });
     bind('set-fps', (el) => { settings.showFps = el.checked; });
   }
@@ -108,6 +111,7 @@ export class Hud {
     $<HTMLInputElement>('set-text').value = String(s.textScale);
     $<HTMLInputElement>('set-quality').value = s.quality;
     $<HTMLInputElement>('set-motion').checked = s.reducedMotion;
+    $<HTMLInputElement>('set-relaxed').checked = s.relaxed;
     $<HTMLInputElement>('set-purr').checked = s.purring;
     $<HTMLInputElement>('set-fps').checked = s.showFps;
     $('btn-mute').textContent = s.muted ? 'Unmute' : 'Mute';
@@ -237,6 +241,24 @@ export class Hud {
     while (box.children.length < at.length) box.append(document.createElement('i'));
     [...box.children].forEach((el, i) => { const e = el as HTMLElement, p = at[i]; e.hidden = !p; if (p) { e.style.left = `${Math.round(p.x)}px`; e.style.top = `${Math.round(p.y)}px`; } });
   }
+
+  // ---- control lab ----
+
+  /** Which of the lab's buttons this job needs. */
+  lab(test: boolean, plc: boolean, air: boolean) { $('btn-test').hidden = !test; $('btn-plc').hidden = !plc; $('btn-gauge').hidden = !air; }
+  programOpen(open: boolean, width: number) { $('btn-plc').setAttribute('aria-pressed', String(open)); $('hud').classList.toggle('side', open); $('hud').style.setProperty('--side', `${open ? width : 0}px`); }
+  get ladderBox() { return $('ladder'); }
+  /** What the test run is doing, or null when there is none. */
+  testing(now: { words: string; step: number; steps: number } | null) {
+    const box = $('testing');
+    $('btn-test').textContent = now ? 'Stop the test' : 'Test run';
+    if (box.hidden !== !now) box.hidden = !now;
+    const text = now ? `${now.words}|${now.step}` : '';
+    if (!now || box.dataset.now === text) return;
+    box.dataset.now = text; const bar = document.createElement('progress'); bar.max = now.steps; bar.value = now.step; bar.setAttribute('aria-hidden', 'true');
+    box.replaceChildren(node('b', 'Test run'), node('span', now.words), bar);
+  }
+  deadline(text: string | null, late = false) { const d = $('deadline'); d.hidden = text === null; if (text !== null && d.textContent !== text) d.textContent = text; d.classList.toggle('late', late); }
 
   // ---- shop ----
 

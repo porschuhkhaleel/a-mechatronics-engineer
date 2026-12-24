@@ -1,8 +1,11 @@
 import {
   BATTERY_12V, BATTERY_9V, DIODE, FLAT_12V, FLAT_9V, FUSE, HBRIDGE, LEDS, LED_FORWARD_SPREAD, MOTOR, RELAY, RESISTOR, SHORTED_OHMS, SMALL_SWITCH, TOGGLE_SWITCH, TRANSISTOR, ledElectrical, type LedColour,
 } from '../content/partsData';
+import { BELT, BUTTON_OHMS, COIL, HORN, LAMP, MIXER, PLC, PSU, PWM, SENSOR } from '../content/labData';
 import { MACHINES } from '../content/machines';
 import { atEnd, type Fit, type Run } from './mechanics';
+import type { Rod } from './air';
+import { INPUTS, OUTPUTS, type Live, type Memory, type Rung } from './plc';
 import type { Rng } from './rng';
 import type { Element } from './solver';
 
@@ -14,9 +17,26 @@ export type PartSpec =
   | { kind: 'led'; colour: LedColour }
   | { kind: 'battery12v' } | { kind: 'fuse'; amps: number } | { kind: 'relay' } | { kind: 'transistor' } | { kind: 'diode' } | { kind: 'hbridge' }
   | { kind: 'motor'; machine: string }
+  // The control lab, on 24 V.
+  | { kind: 'psu' } | { kind: 'lamp'; label: string; colour: LampColour } | { kind: 'horn' } | { kind: 'sensor' } | { kind: 'pwm' } | { kind: 'plc' }
+  /** nc: closed until it is pressed. stays: a selector that keeps its place. */
+  | { kind: 'button'; label: string; colour: LampColour; nc?: boolean; stays?: boolean }
+  | { kind: 'mixer' } | { kind: 'belt' }
+  /** Compressor with regulator, a 5/2 valve, a cylinder pushing eggs, a block of three valves, and the pick-and-place arm. */
+  | { kind: 'air' } | { kind: 'valve' } | { kind: 'cylinder' } | { kind: 'island' } | { kind: 'gantry' }
   // Spares that go onto a machine, not into the circuit.
-  | { kind: 'gear'; teeth: number } | { kind: 'weight'; kg: number } | { kind: 'bearing' };
+  | { kind: 'reed' } | { kind: 'gear'; teeth: number } | { kind: 'weight'; kg: number } | { kind: 'bearing' };
 export type Kind = PartSpec['kind'];
+export type LampColour = 'green' | 'red' | 'white' | 'amber';
+
+/** What the small machines of the lab are doing. */
+export type Go =
+  | { kind: 'mixer'; speed: number }
+  /** boxes: metres along the belt. falling: seconds since each one went over the edge. */
+  | { kind: 'belt'; speed: number; boxes: number[]; falling: number[]; crate: number; crates: number }
+  | { kind: 'cylinder'; rod: Rod; arrived: number; broken: boolean }
+  | { kind: 'gantry'; x: Rod; z: Rod; grip: number; gripBar: number; tray: boolean; next: number; held: boolean; slipping: number; placed: number; dropped: number; crashed: boolean }
+  | { kind: 'air'; tank: number; pumping: boolean; gauge: number; flow: number };
 
 export interface Part {
   id: string;
@@ -42,12 +62,30 @@ export interface Part {
   run?: Run;
   /** A through a relay coil a moment ago. */
   coil?: number;
+  /** A finger on a button, or a selector turned on. */
+  pressed?: boolean;
+  /** A knob: duty 0 to 1, bar, or how far a flow screw is open. */
+  set?: number;
+  /** Whether the can stands in front of the sensor. */
+  near?: boolean;
+  /** What is switched on inside: sensor outputs, valves, PLC outputs, in the order of their pins. */
+  on?: boolean[];
+  /** The one pin that hidden damage has silenced, where a part has several. */
+  dead?: string;
+  /** A supply that has shut itself down, and how close it is to that. */
+  tripped?: boolean; strain?: number;
+  /** What a speed controller sees at its input and gives at its output. */
+  drive?: { volts: number; amps: number };
+  program?: Rung[]; memory?: Memory; live?: Live[];
+  go?: Go;
 }
-export const isBattery = (p: { spec: PartSpec }) => p.spec.kind === 'battery9v' || p.spec.kind === 'battery12v';
+export const isBattery = (p: { spec: PartSpec }) => p.spec.kind === 'battery9v' || p.spec.kind === 'battery12v' || p.spec.kind === 'psu';
 /** Whether it is a spare for a machine. */
-export const isSpare = (s: PartSpec) => s.kind === 'gear' || s.kind === 'weight' || s.kind === 'bearing';
+export const isSpare = (s: PartSpec) => s.kind === 'gear' || s.kind === 'weight' || s.kind === 'bearing' || s.kind === 'reed';
 
-export interface TerminalInfo { pin: string; label: string }
+export interface TerminalInfo { pin: string; label: string; /** A push-in port for a hose, not a metal loop. */ air?: true }
+const port = (pin: string, label: string): TerminalInfo => ({ pin, label, air: true });
+const PLUS_MINUS = (plus: string, minus: string): TerminalInfo[] => [{ pin: '+', label: plus }, { pin: '-', label: minus }];
 
 /** The first two are the ends that state() reports on. */
 export const TERMINALS: Record<Kind, TerminalInfo[]> = {
@@ -62,8 +100,27 @@ export const TERMINALS: Record<Kind, TerminalInfo[]> = {
   diode: [{ pin: 'a', label: 'Diode, plain end' }, { pin: 'k', label: 'Diode, end with the ring' }],
   hbridge: [{ pin: '+', label: 'Bridge supply plus (+)' }, { pin: '-', label: 'Bridge supply minus (−)' }, { pin: 'm1', label: 'Motor output M1' }, { pin: 'm2', label: 'Motor output M2' }],
   motor: [{ pin: '+', label: 'Motor, red terminal' }, { pin: '-', label: 'Motor, black terminal' }],
-  gear: [], weight: [], bearing: [],
+  gear: [], weight: [], bearing: [], reed: [],
+  psu: PLUS_MINUS('Supply, 24 V', 'Supply, 0 V'),
+  lamp: [{ pin: '1', label: 'Lamp' }, { pin: '2', label: 'Lamp' }],
+  horn: PLUS_MINUS('Horn, plus', 'Horn, 0 V'),
+  button: [{ pin: '1', label: 'Button contact' }, { pin: '2', label: 'Button contact' }],
+  sensor: [...PLUS_MINUS('Brown: 24 V', 'Blue: 0 V'), { pin: 's', label: 'Black: the signal' }],
+  pwm: [...PLUS_MINUS('Supply in, plus', 'Supply in, 0 V'), { pin: 'm+', label: 'Motor out, plus' }, { pin: 'm-', label: 'Motor out, minus' }],
+  plc: [{ pin: '24V', label: 'PLC supply, 24 V' }, { pin: '0V', label: 'PLC supply, 0 V' }, ...INPUTS.map((pin) => ({ pin, label: `Input ${pin}` })), ...OUTPUTS.map((pin) => ({ pin, label: `Output ${pin}` }))],
+  mixer: PLUS_MINUS('Mixer motor, plus', 'Mixer motor, 0 V'),
+  belt: [...PLUS_MINUS('Belt motor, plus', 'Belt motor, 0 V'), { pin: 'e+', label: 'Light sensor, brown: 24 V' }, { pin: 'e-', label: 'Light sensor, blue: 0 V' }, { pin: 's', label: 'Light sensor, black: the signal' }],
+  air: [...PLUS_MINUS('Safety valve of the air, 24 V', 'Safety valve of the air, 0 V'), port('out', 'Air out')],
+  valve: [...PLUS_MINUS('Valve coil', 'Valve coil, 0 V'), port('P', 'Port P: air in'), port('A', 'Port A: air when the coil is on'), port('B', 'Port B: air when the coil is off')],
+  cylinder: [port('A', 'Behind the piston: pushes the rod out'), port('B', 'In front of the piston: pulls the rod in')],
+  island: [{ pin: 'Y0', label: 'Coil Y0: arm out' }, { pin: 'Y1', label: 'Coil Y1: gripper down' }, { pin: 'Y2', label: 'Coil Y2: gripper closes' }, { pin: '0V', label: 'Valve coils, 0 V' },
+    port('P', 'Port P: air in'), port('A0', 'Air for arm out'), port('B0', 'Air for arm home'), port('A1', 'Air for gripper down'), port('B1', 'Air for gripper up'), port('A2', 'Air to close the gripper')],
+  gantry: [...PLUS_MINUS('Sensors, 24 V', 'Sensors, 0 V'), { pin: 'home', label: 'Signal: arm is home' }, { pin: 'out', label: 'Signal: arm is out' }, { pin: 'up', label: 'Signal: gripper is up' }, { pin: 'down', label: 'Signal: gripper is down' }, { pin: 'part', label: 'Signal: a part is waiting' },
+    port('XA', 'Arm cylinder: goes out'), port('XB', 'Arm cylinder: comes home'), port('ZA', 'Lift cylinder: goes down'), port('ZB', 'Lift cylinder: goes up'), port('G', 'Gripper: closes')],
 };
+export const isPort = (kind: Kind, pin: string) => !!TERMINALS[kind].find((t) => t.pin === pin)?.air;
+/** Pins that p.on speaks about, in that order. */
+export const SWITCHED: Partial<Record<Kind, string[]>> = { plc: OUTPUTS, sensor: ['s'], belt: ['s'], gantry: ['home', 'out', 'up', 'down', 'part'], valve: ['+'], island: ['Y0', 'Y1', 'Y2'] };
 
 export function nominalValue(spec: PartSpec): number {
   switch (spec.kind) {
@@ -75,6 +132,8 @@ export function nominalValue(spec: PartSpec): number {
     case 'fuse': return FUSE.ohmAmps / spec.amps;
     case 'relay': return RELAY.coilOhms;
     case 'motor': return MOTOR.ohms;
+    case 'psu': return PSU.volts;
+    case 'button': return BUTTON_OHMS;
     default: return 0;
   }
 }
@@ -102,6 +161,29 @@ export function toElements(p: Part, node = (terminal: string) => terminal, on?: 
     case 'led': return [{ kind: 'diode', id, anode: at('a'), cathode: at('k'), ...ledElectrical(LEDS[p.spec.colour], p.actual) }];
     case 'diode': return [{ kind: 'diode', id, anode: at('a'), cathode: at('k'), is: DIODE.testAmps / Math.expm1((DIODE.forwardVolts - 0.05) / 0.05), nVt: 0.05, rs: 0.05 }];
     case 'switch': return p.closed ? [link(id, 'a', 'b', p.actual)] : [];
+    case 'psu': return p.tripped ? [] : cell(p.actual, PSU.ohms);
+    case 'lamp': return [link(id, '1', '2', LAMP.ohms)];
+    case 'horn': return [link(id, '+', '-', HORN.ohms)];
+    case 'button': return !!p.pressed !== !!p.spec.nc ? [link(id, '1', '2', p.actual)] : [];
+    case 'sensor': return [link(id, '+', '-', SENSOR.supplyOhms), ...(p.on?.[0] ? [link(`${id}:s`, '+', 's', SENSOR.outOhms)] : [])];
+    case 'pwm': {
+      const { volts, amps } = p.drive ?? { volts: 0, amps: 0 }, duty = p.set ?? 0;
+      // The input passes on only the share of the time it is switched on: half the volts out, half the amps in.
+      return [
+        link(id, '+', '-', PWM.idleOhms), link(`${id}:0`, 'm-', '-', 0.02),
+        ...(volts > PLC.minVolts / 2 ? [{ kind: 'source', id: `${id}:m`, plus: at('m+'), minus: at('m-'), volts: volts * duty, ohms: PWM.outOhms } as Element] : []),
+        ...(amps * duty > 0.001 && volts > 1 ? [link(`${id}:in`, '+', '-', volts / (amps * duty))] : []),
+      ];
+    }
+    case 'plc': return [
+      link(id, '24V', '0V', PLC.idleOhms), ...INPUTS.map((i) => link(`${id}:${i}`, i, '0V', PLC.inputOhms)),
+      ...OUTPUTS.flatMap((q, i) => (p.on?.[i] ? [link(`${id}:${q}`, '24V', q, PLC.outOhms)] : [])),
+    ];
+    case 'mixer': return [link(id, '+', '-', MIXER.ohms)];
+    case 'belt': return [link(id, '+', '-', BELT.ohms), link(`${id}:eye`, 'e+', 'e-', SENSOR.supplyOhms), ...(p.on?.[0] ? [link(`${id}:s`, 'e+', 's', SENSOR.outOhms)] : [])];
+    case 'air': case 'valve': return [link(id, '+', '-', COIL.ohms)];
+    case 'island': return SWITCHED.island!.map((y) => link(`${id}:${y}`, y, '0V', COIL.ohms));
+    case 'gantry': return [link(id, '+', '-', SENSOR.supplyOhms), ...SWITCHED.gantry!.flatMap((s, i) => (p.on?.[i] ? [link(`${id}:${s}`, '+', s, SENSOR.outOhms)] : []))];
     case 'relay': return [
       link(id, 'a1', 'a2', p.actual),
       ...(p.fault === 'stuck' && p.closed ? [] : [link(`${id}:contact`, 'com', p.closed ? 'no' : 'nc', RELAY.contactOhms)]),
@@ -123,9 +205,15 @@ export function toElements(p: Part, node = (terminal: string) => terminal, on?: 
 
 /** Every path through a part that current can take, for drawing it: element id and the two pins it joins. */
 export function pathsOf(p: Part): { id: string; from: string; to: string }[] {
-  const { id } = p, [t1, t2] = TERMINALS[p.spec.kind].map((t) => t.pin);
+  const { id } = p, [t1, t2] = TERMINALS[p.spec.kind].map((t) => t.pin), through = [{ id, from: t1, to: t2 }];
+  const live = (from: string) => (SWITCHED[p.spec.kind] ?? []).flatMap((to, i) => (p.on?.[i] ? [{ id: `${id}:${to}`, from, to }] : []));
   switch (p.spec.kind) {
-    case 'battery9v': case 'battery12v': case 'gear': case 'weight': case 'bearing': return [];
+    case 'battery9v': case 'battery12v': case 'psu': case 'gear': case 'weight': case 'bearing': case 'reed': case 'cylinder': return [];
+    case 'plc': return [...INPUTS.map((i) => ({ id: `${id}:${i}`, from: i, to: '0V' })), ...live('24V')];
+    case 'sensor': case 'gantry': return [...through, ...live('+')];
+    case 'belt': return [...through, ...live('e+')];
+    case 'island': return SWITCHED.island!.map((y) => ({ id: `${id}:${y}`, from: y, to: '0V' }));
+    case 'pwm': return [{ id: `${id}:in`, from: '+', to: '-' }];
     case 'relay': return [{ id, from: 'a1', to: 'a2' }, { id: `${id}:contact`, from: 'com', to: p.closed ? 'no' : 'nc' }];
     case 'transistor': return [{ id, from: 'c', to: 'e' }, { id: `${id}:base`, from: 'b', to: 'e' }];
     case 'hbridge': return [['+', 'm1'], ['-', 'm1'], ['+', 'm2'], ['-', 'm2']].map(([from, to], i) => ({ id: `${id}:${i}`, from, to }));
@@ -186,5 +274,20 @@ export function partName(spec: PartSpec): string {
     case 'gear': return `Gear, ${spec.teeth} teeth`;
     case 'weight': return `${spec.kg} kg ${spec.kg > 10 ? 'crate' : 'toolbox'}`;
     case 'bearing': return 'New bearing';
+    case 'psu': return PSU.name;
+    case 'lamp': return `${spec.label} lamp`;
+    case 'horn': return 'Horn';
+    case 'button': return spec.stays ? `Selector: ${spec.label}` : `Button: ${spec.label}`;
+    case 'sensor': return 'Metal sensor';
+    case 'pwm': return PWM.name;
+    case 'plc': return PLC.name;
+    case 'mixer': return 'Mixer';
+    case 'belt': return 'Packing belt';
+    case 'air': return 'Compressor and regulator';
+    case 'valve': return '5/2 valve';
+    case 'cylinder': return 'Air cylinder';
+    case 'island': return 'Valve block';
+    case 'gantry': return 'Pick-and-place arm';
+    case 'reed': return 'New position sensor';
   }
 }

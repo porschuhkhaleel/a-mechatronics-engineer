@@ -1,6 +1,7 @@
 import type { Bench } from './bench';
 import { present, type Applied } from './faults';
-import { attached, forMachine, judge, type AnyGoal, type MeasureTask, type Problem } from './judge';
+import { attached, forLab, forMachine, judge, type AnyGoal, type MeasureTask, type Problem } from './judge';
+import type { LabGoal } from './labJudge';
 import type { Plan } from './layout';
 import { partName, type Part } from './parts';
 
@@ -33,6 +34,7 @@ const LOOK: Record<Problem, string> = {
   wouldDie: 'Look at the coil of the relay, and at the diode on the shelf.',
   noFuse: 'Look at the red lead that leaves the battery.',
   fuseTooBig: 'Look at the number on the fuse. A blocked motor takes about 5 A.',
+  lab: 'Look at the lamps on the parts, one after the other, from the supply to the thing that should move.',
   openLoop: 'Look along the path from battery plus, one connection at a time, and stop where nothing continues.',
 };
 
@@ -54,7 +56,7 @@ const MACHINE_NUDGE: Partial<Record<Problem, string>> = {
 };
 
 /** One nudge about whatever is most in the way right now. Looks ahead with the switch closed, so it can warn before a part burns. */
-export function hintFor(bench: Bench, goal: AnyGoal): string {
+export function hintFor(bench: Bench, goal: Exclude<AnyGoal, LabGoal>): string {
   // What is really wrong, even on jobs where the professor only talks about symptoms.
   const verdict = judge(bench, { ...goal, symptomsOnly: false });
   if (verdict.passed) {
@@ -100,6 +102,7 @@ export function helpFor(bench: Bench, goal: AnyGoal, now: { plan?: Plan; faults?
   const left = (now.faults ?? []).filter((f) => present(bench, now.plan!, f));
   if (left.length) {
     const [f] = left, more = left.length > 1 ? 'There is more than one thing wrong, so take them one at a time. ' : '';
+    if (f.fault.help) return { nudge: more + f.fault.help.nudge, look: f.fault.help.look };
     if (f.fault.proof.motor) return {
       nudge: `${more}Compare its running current with what the ticket says is healthy. Then switch off, and click its parts to feel them by hand.`,
       look: 'Look at how the turning gets from the motor to the other end: belt, bearing, and whatever could be stuck in between.',
@@ -108,6 +111,11 @@ export function helpFor(bench: Bench, goal: AnyGoal, now: { plan?: Plan; faults?
       nudge: `${more}Keep the black probe on battery minus and walk the red one along the path from plus. Where the voltage suddenly changes, or refuses to, is where to dig.`,
       look: `Look in this area: ${f.zone}. ${f.fault.proof.on ? 'Measure the volts across each thing in it with the switch on.' : 'Switch off, then measure each thing in it on its own.'}`,
     };
+  }
+  if (forLab(goal)) {
+    const v = judge(bench, goal);
+    if (!v.passed) return { nudge: v.hint || v.text, look: v.look || LOOK.lab };
+    return now.task ? { nudge: now.task.hint, look: now.task.look } : { nudge: 'It is ready. Press Test run, so everybody can see it.', look: 'Look for the button that says Test run.' };
   }
   const { passed, problem } = judge(bench, { ...goal, symptomsOnly: false });
   if (passed && now.task) return { nudge: now.task.hint, look: now.task.look };

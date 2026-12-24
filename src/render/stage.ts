@@ -98,15 +98,22 @@ export class Stage {
     this.resize();
   }
 
+  /** Pixels at the right edge that something covers. The bench moves over so that all of it stays in view. */
+  aside = 0;
+  private asideNow = 0;
+  private frame() {
+    const w = window.innerWidth, h = window.innerHeight, half = Math.tan((22 * Math.PI) / 180) * Math.max(1, 1.72 / ((w - this.asideNow) / h));
+    this.camera.aspect = w / h;
+    this.camera.fov = (Math.atan(half) * 360) / Math.PI;
+    if (this.asideNow > 0.5) this.camera.setViewOffset(w, h, this.asideNow / 2, 0, w, h); else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+  }
+
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2, Math.sqrt((PIXEL_BUDGET[this.quality] * this.share) / (w * h))));
     this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
-    // Keep the whole desk in view on narrow windows.
-    const half = Math.tan((22 * Math.PI) / 180) * Math.max(1, 1.72 / this.camera.aspect);
-    this.camera.fov = (Math.atan(half) * 360) / Math.PI;
-    this.camera.updateProjectionMatrix();
+    this.frame(); // keeps the whole desk in view on narrow windows
   }
 
   shake(amount: number) { if (!this.calm) this.shakeAmount = Math.max(this.shakeAmount, amount); }
@@ -116,6 +123,7 @@ export class Stage {
   update(dt: number, pointer: THREE.Vector2, time: number) {
     this.zoomNow = this.calm ? this.zoom : ease(this.zoomNow, this.zoom, 7, dt);
     if (this.calm) this.focusNow.copy(this.focus); else easeVec(this.focusNow, this.focus, 7, dt);
+    if (Math.abs(this.asideNow - this.aside) > 0.5) { this.asideNow = this.calm ? this.aside : ease(this.asideNow, this.aside, 9, dt); if (Math.abs(this.asideNow - this.aside) <= 0.5) this.asideNow = this.aside; this.frame(); }
     const reach = this.calm ? 0 : 1;
     this.lean.x = ease(this.lean.x, pointer.x * reach, 4, dt);
     this.lean.y = ease(this.lean.y, pointer.y * reach, 4, dt);

@@ -3,7 +3,9 @@ import type { AnyGoal, MeasureTask } from '../sim/judge';
 import type { PartPlan, Plan, WirePlan } from '../sim/layout';
 import type { Kind, PartSpec } from '../sim/parts';
 import { AMMETER, IN_SERIES, LED_LOOP, TWO_BRANCHES, ohmLoop } from './diagrams';
+import type { Rung } from '../sim/plc';
 import { INTERN } from './internJobs';
+import { JUNIOR } from './juniorJobs';
 import type { LedColour } from './partsData';
 
 /** One move of a written solution. A test carries them out and judges the result. */
@@ -15,6 +17,9 @@ export type Move =
   | { fit: string; spare: PartSpec }
   | { gates: string; on: boolean[] }
   | { remove: string }
+  /** A knob turned, and a program loaded into the PLC. */
+  | { knob: string; to: number }
+  | { load: string; program: Rung[] }
   | { task: string; red?: string; black?: string; /** What it should read, roughly, in V or A. */ about?: number };
 
 export interface JobData {
@@ -30,6 +35,10 @@ export interface JobData {
   works?: string;
   /** What a finished job pays, before stars and parts. Student jobs pay nothing. */
   fee?: number;
+  /** Minutes until the deadline. Being late costs nothing, being on time pays a little extra. */
+  minutes?: number;
+  /** What the bits of the PLC are called in this job. */
+  names?: Record<string, string>;
   /** Kinds of part that may die here without costing the star, because that is the lesson. */
   spares?: Kind[];
   tasks?: MeasureTask[];
@@ -400,11 +409,12 @@ export const JOBS: JobData[] = [
 for (const j of JOBS) if (j.variants) Object.assign(j, j.variants[0]);
 
 /** The whole career so far, in order. */
-export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN];
+export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN, ...JUNIOR];
 export interface Rank { id: string; title: string; heading: string; place: string; setBy: string; due: string; jobs: JobData[]; /** What the promotion at the end of it says. */ promotion: { to: string; words: string } }
 export const RANKS: Rank[] = [
   { id: 'student', title: 'Student', heading: 'Student year', place: 'Dept. of Electrical Engineering', setBy: 'Wattnot', due: 'before I retire', jobs: JOBS, promotion: { to: 'Intern', words: 'You have learned everything I know about nine volts. The workshop is waiting.  Wattnot' } },
   { id: 'intern', title: 'Intern', heading: 'Intern at the workshop', place: 'Knopf & Daughter, repairs', setBy: 'Berta', due: 'yesterday', jobs: INTERN, promotion: { to: 'Junior engineer', words: 'You listen before you swap things. Keep doing that, and keep the badge, I already paid for it.  Berta' } },
+  { id: 'junior', title: 'Junior engineer', heading: 'Junior engineer in the control lab', place: 'Nordwind Automation, control lab', setBy: 'Tilo', due: 'Friday, more or less', jobs: JUNIOR, promotion: { to: 'Mechatronics engineer', words: 'I had a longer text for this, but it is stuck to something. Well done, really.  Tilo' } },
 ];
 export const rankOf = (id: string) => RANKS.find((r) => r.jobs.some((j) => j.id === id))!;
 

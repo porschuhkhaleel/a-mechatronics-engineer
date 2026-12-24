@@ -27,7 +27,7 @@ export const reset = () => { document.querySelector('dialog[open]')?.close(); g.
 /** Opens all jobs in this page only (nothing is saved until a report is filed) and starts one. variant 0 is what a new player gets. */
 export const job = (n) => {
   document.querySelector('dialog[open]')?.close();
-  const id = typeof n === 'string' ? n : `student-${n}`, all = [...Array(8)].map((_, i) => `student-${i + 1}`).concat([...Array(8)].map((_, i) => `intern-${i + 1}`));
+  const id = typeof n === 'string' ? n : `student-${n}`, all = [...Array(8)].map((_, i) => `student-${i + 1}`).concat([...Array(8)].map((_, i) => `intern-${i + 1}`), [...Array(8)].map((_, i) => `junior-${i + 1}`));
   for (const x of all.slice(0, all.indexOf(id))) g.progress.jobs[x] ??= { stars: [false, false, false], plays: 1 };
   if (!g.started) g.begin(id); else g.startJob(id);
   document.querySelector('dialog[open]')?.close();
@@ -62,15 +62,19 @@ export const solve = () => {
     else if (m.swap) { const how = onto(m.part, tags[m.swap]); if (how !== 'ok') log.push(`${how} ${m.swap}`); tags[m.swap] = g.bench.parts.at(-1).id; }
     else if (m.part) { const n = g.bench.parts.length; const free = [[-1.4, -1.3], [0.4, -1.6], [-0.2, 1.0], [0.4, 3.0], [1.3, 1.4]].find(([a, b]) => g.bench.parts.every((p) => Math.hypot(p.x - a, p.z - b) > 1.5)) ?? [x, 1]; click(bin(drawerOf(m.part))); click(mat(...free)); step(0.4); if (g.bench.parts.length !== n + 1) log.push(`no part ${JSON.stringify(m.part)}`); tags[m.tag] = g.bench.parts.at(-1).id; }
     else if (m.fit) { mainSwitch(false); const how = onto(m.spare, tags[m.fit]); if (how !== 'ok') log.push(`${how} ${JSON.stringify(m.spare)}`); }
+    else if (m.knob) { const r = knob(tags[m.knob], m.to); if (r !== 'ok') log.push(`${m.knob} ${r}`); }
+    else if (m.load) { const r = program(m.program); if (r !== 'ok') log.push(r); }
     else if (m.gates) { m.on.forEach((v, i) => { if (!!g.bench.part(tags[m.gates]).gates[i] !== v) { const r = gate(tags[m.gates], i); if (r === 'cannot reach') log.push(`gate ${i} ${r}`); } }); }
     else if (m.task) {
       const t = g.job.tasks.find((q) => q.id === m.task);
       if (m.red) { mainSwitch(false); if (dial(t.mode) !== t.mode) log.push(`dial ${t.mode}`); key('2'); click(terminal(end(m.red))); key('3'); click(terminal(end(m.black))); key('1'); }
+      if (part('sensor') && !part('sensor').near) { const r = can(); if (r !== 'ok') log.push(r); }
       mainSwitch(true); for (let i = 0; i < 40 && !g.readings.has(m.task); i++) step(0.25);
       log.push(`${m.task}: ${g.readings.get(m.task) ?? 'NOT TAKEN, meter ' + JSON.stringify(g.bench.reading())}`);
       if (m.red && m !== g.job.solution.do.at(-1)) mainSwitch(false);
     }
   }
+  if (g.job.goal.lab) return { log, ...test() };
   mainSwitch(true); step(16);
   return { log, works: g.works, done: g.celebrated, dialog: dialog(), failed: g.bench.parts.filter((p) => p.failed).map((p) => p.spec.kind), lost: g.attempt.partsLost, said: said(), tip: document.getElementById('tip').textContent };
 };
@@ -96,6 +100,48 @@ export const lesson = () => {
   step(4);
   return { seen, dialog: dialog(), box: document.querySelector('dialog[open]')?.textContent.slice(0, 260) };
 };
+// ---- control lab ----
+const handle = (id) => { const v = g.views.get(id); return g.project(v.lab.handle.clone().applyMatrix4(v.group.matrixWorld)); };
+export const knob = (id, to) => { const q = aim(handle(id), (h) => h.kind === 'knob' && h.id === id, 70); if (!q) return 'cannot reach the knob'; for (let i = 0; i < 40 && Math.abs(g.bench.part(id).set - to) > 0.001; i++) press(q, g.bench.part(id).set < to ? 0 : 2); return Math.abs(g.bench.part(id).set - to) < 0.001 ? 'ok' : `stuck at ${g.bench.part(id).set}`; };
+export const can = () => { const p = part('sensor'), was = !!p.near, q = aim(handle(p.id), (h) => h.kind === 'can', 60); if (!q) return 'cannot reach the can'; press(q); step(0.5); return !!g.bench.part(p.id).near !== was ? 'ok' : 'the can did not move'; };
+export const hold = (label, seconds = 0.3) => { const p = g.bench.parts.find((x) => x.spec.label === label), q = aim(handle(p.id), (h) => h.kind === 'part' && h.id === p.id, 60); if (!q) return `cannot reach ${label}`; fire('pointerdown', q); step(seconds); fire('pointerup', q); step(0.1); return 'ok'; };
+/** Presses Test run and waits for the verdict. */
+export const test = () => { document.getElementById('btn-test').click(); let n = 0; const seen = []; while (g.testing && n++ < 240) { step(0.25); const t = document.querySelector('#testing span')?.textContent; if (t && seen.at(-1) !== t) seen.push(t); } step(1.5); const text = said(); step(8); return { seconds: n / 4, seen, works: g.works, done: g.celebrated, dialog: dialog(), said: text, list: list(), failed: g.bench.parts.filter((p) => p.failed).map((p) => p.spec.kind) }; };
+/** Types a program into the ladder editor, button by button. */
+export const program = (want) => {
+  const box = document.getElementById('ladder'), b = (text) => { const x = [...box.querySelectorAll('button')].find((q) => q.textContent === text); if (!x || x.disabled) throw new Error(`no button ${text}`); x.click(); };
+  const pick = (label, value) => { const s = [...box.querySelectorAll('.edit label')].find((l) => l.textContent.startsWith(label)).querySelector('select, input'); s.value = String(value); s.dispatchEvent(new Event('change')); };
+  if (box.hidden) { const p = part('plc'), q = aim(body(p), (h) => h.kind === 'part' && h.id === p.id, 80); if (!q) return 'cannot reach the PLC'; press(q); }
+  if (box.hidden) return 'the program did not open';
+  while (box.querySelector('.contact.out')) { box.querySelector('.contact.out').click(); b('Delete rung'); }
+  const KIND = { coil: 'coil', set: 'set', reset: 'reset', ton: 'ton', tof: 'tof', ctu: 'ctu', ctd: 'ctd' };
+  for (const r of want) {
+    b('Add a rung');
+    const set = (c) => { b(c.kind === 'no' ? 'Normally open' : 'Normally closed'); pick('Listens to', c.bit); };
+    r.blocks.forEach((bl, i) => bl.forEach((c, k) => { if (k) b('Add one below'); else if (i) b('Add one in line'); set(c); }));
+    box.querySelectorAll('.rungs > li').item(box.querySelectorAll('.rungs > li').length - 1).querySelector('.out').click();
+    pick('Output', KIND[r.out.kind]); pick('Writes to', r.out.bit); if (r.out.preset !== undefined) pick(r.out.kind[0] === 't' ? 'Seconds' : 'Counts to', r.out.preset);
+  }
+  b('Load into the PLC'); step(0.5);
+  const same = JSON.stringify(part('plc').program) === JSON.stringify(want);
+  b('Close'); step(0.6);
+  return same ? 'ok' : `other program: ${JSON.stringify(part('plc').program)}`;
+};
+/** Repairs the faults of the station by hand. */
+export const mendLab = () => {
+  mainSwitch(false);
+  return g.faults.map((f) => {
+    const tags = tagsNow(), end = (t) => { const [n, pin] = t.split('.'); return `${tags[n] && g.bench.part(tags[n]) ? tags[n] : part('island').id}.${pin}`; }, plan = g.job.start.wires.find((w) => w.tag === f.tag);
+    let how;
+    if (f.fault.on === 'wire' || f.fault.on === 'hose') { const w = g.bench.wires.find((x) => x.id === f.id), out = pull(w.a), n = g.bench.wires.length; join(end(plan.a), end(plan.b)); how = `${out}, ${g.bench.wires.length - n} new`; }
+    else if (f.fault.id === 'deadReed') how = onto({ kind: 'reed' }, part('gantry').id);
+    else if (f.fault.id === 'stuckValve') how = onto({ kind: 'island' }, part('island').id);
+    else how = program(g.job.start.parts.find((p) => p.program).program);
+    return `${f.what}: ${how}`;
+  });
+};
+/** Lays the final job out until it has this fault. */
+export const labFault = (id) => { for (let i = 0; i < 150; i++) { delete g.progress.jobs['junior-8']; g.layJob('junior-8'); if (g.faults.some((f) => f.fault.id === id)) break; } step(1); return g.faults.map((f) => f.what); };
 export const press2 = (text) => { const b = [...document.querySelectorAll('button')].find((q) => q.offsetParent && q.textContent.startsWith(text)); b?.click(); step(1); return !!b; };
 const between = (a, b) => { const p = g.terminalAt(`bb.${a}`), q = g.terminalAt(`bb.${b}`); return mat((p.x + q.x) / 2, (p.z + q.z) / 2); };
 /** Takes a part from a drawer and plugs it into two holes, first leg first. */
@@ -161,6 +207,8 @@ export const pull = (end) => {
     const q = g.project(pts[Math.floor(k * (pts.length - 1))].clone()); move(q);
     if (g.hover.kind !== 'wire' || g.hover.id !== w.id) continue;
     click(q, 2); if (g.bench.wires.length < n) return true; }
+  // On a crowded bench: at one of its ends, where a right-click takes the newest lead off.
+  for (const end2 of [w.a, w.b]) { if (g.clipped(end2)?.id !== w.id) continue; click(terminal(end2), 2); if (g.bench.wires.length < n) return true; }
   return false;
 };
 /** Repairs the faults with the mouse and keyboard, the way a player would. Returns what it did. */
@@ -188,4 +236,4 @@ export const mend = () => g.faults.map((f) => {
   return `${f.fault.id} ${f.tag}: out ${gone}, drawer ${i}, ${now}`;
 });
 /** Restarts the job until it has this fault. */
-export const withFault = (n, id) => { g.progress.jobs[`student-${n}`] = undefined; for (let i = 0; i < 80; i++) { g.layJob(`student-${n}`); if (g.faults.some((f) => f.fault.id === id)) break; } step(1); return g.faults.map((f) => f.what); };
+export const withFault = (n, id) => { delete g.progress.jobs[`student-${n}`]; for (let i = 0; i < 80; i++) { g.layJob(`student-${n}`); if (g.faults.some((f) => f.fault.id === id)) break; } step(1); return g.faults.map((f) => f.what); };
