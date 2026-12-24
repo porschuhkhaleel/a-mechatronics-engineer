@@ -112,7 +112,7 @@ export class Sound {
       src.start(now);
       this.purrer = level0;
     }
-    this.purrer.gain.setTargetAtTime(this.purring ? level * 0.6 : 0, this.ctx.currentTime, 0.12);
+    this.purrer.gain.setTargetAtTime(this.purring ? level * 0.09 : 0, this.ctx.currentTime, 0.12);
   }
 
   beep(on: boolean) {

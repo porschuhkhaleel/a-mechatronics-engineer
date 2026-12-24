@@ -1,5 +1,6 @@
 import type { Goal } from '../sim/judge';
 import type { PartSpec } from '../sim/parts';
+import { LED_LOOP } from './diagrams';
 
 export interface JobData {
   id: string;
@@ -12,6 +13,16 @@ export interface JobData {
   /** One bin on the shelf for each entry. */
   shelf: PartSpec[];
   lines: { intro: string[]; success: string[]; idle: string[] };
+  /** One layout that works, shown only when the player asks for it. A test wires it up and judges it. */
+  solution: {
+    take: PartSpec[];
+    /** Leads as "part kind.pin", in the order the steps describe them. */
+    leads: [string, string][];
+    steps: string[];
+    why: string;
+    /** Inline SVG. */
+    diagram: string;
+  };
   /** What the player should now understand. */
   learned: string;
 }
@@ -52,6 +63,20 @@ export const JOBS: JobData[] = [
         'Do sit up straight. The desk is crooked enough for both of you.',
         'I once wired my toaster to my doorbell. Every visitor smelled wonderful.',
       ],
+    },
+    solution: {
+      take: [{ kind: 'resistor', ohms: 330 }, { kind: 'led', colour: 'red' }],
+      leads: [['battery9v.+', 'switch.a'], ['switch.b', 'resistor.1'], ['resistor.2', 'led.a'], ['led.k', 'battery9v.-']],
+      steps: [
+        'Take a 330 Ω resistor and a red LED from the shelf.',
+        'Clip a lead from battery plus to one side of the switch.',
+        'Clip a lead from the other side of the switch to the resistor.',
+        'Clip a lead from the resistor to the long leg of the LED.',
+        'Clip a lead from the short leg of the LED to battery minus.',
+        'Flip the switch.',
+      ],
+      why: 'The LED keeps about 2 V for itself. The other 7 V push current through the 330 Ω resistor, and 7 ÷ 330 is about 21 mA. The LED can take 30 mA.',
+      diagram: LED_LOOP,
     },
     learned: 'Current needs a complete loop, and the resistor decides how much of it flows.',
   },

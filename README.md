@@ -6,6 +6,9 @@ full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs fro
 **Status:** milestone 1, the feel prototype (Student job 1), restyled, plus Mozi the cat. She is
 pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`).
 
+Hints read the bench as it stands (`src/sim/hints.ts`); a second click offers the job's `solution`
+from `src/content/jobs.ts`. Notes are kept in this browser only (`src/save/notes.ts`).
+
 ```
 npm install
 npm run dev      # play at http://localhost:5173

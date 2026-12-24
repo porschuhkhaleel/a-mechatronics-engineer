@@ -139,6 +139,10 @@ export class Room {
   readonly ticket = new THREE.Group();
   private clockHands: THREE.Mesh[] = [];
   private ticketHot = false;
+  private notebook = new THREE.Group();
+  private notesHot = false;
+  private noteLabel = paint(220, 144, () => {});
+  get clickable() { return [this.ticket, this.notebook]; }
 
   constructor(shelf: PartSpec[], ticketTitle: string, shadow: THREE.Texture) {
     this.buildShell(shadow);
@@ -149,6 +153,7 @@ export class Room {
     this.buildClock();
     shelf.forEach((spec, i) => this.addBin(spec, (i - (shelf.length - 1) / 2) * 1.66, i));
     this.buildTicket(ticketTitle);
+    this.buildNotebook();
   }
 
   private label(w: number, h: number, pos: [number, number, number], rot: [number, number, number], pw: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, opts = {}) {
@@ -250,10 +255,6 @@ export class Room {
 
   private buildClutter() {
     const s = new Sculpt();
-    // hard-backed lab notebook with a pencil on it
-    s.box(2.0, 0.05, 2.6, PAINT.book, { p: [-7.35, 0.04, 3.8], r: [0, 0.2, 0] }, 0.015).box(1.92, 0.2, 2.5, PAINT.paper, { p: [-7.33, 0.15, 3.8], r: [0, 0.2, 0] }, 0.02).box(2.0, 0.05, 2.6, PAINT.book, { p: [-7.35, 0.27, 3.8], r: [0, 0.2, 0.01] }, 0.015)
-      .box(0.34, 0.054, 2.61, PAINT.oxblood, { p: [-8.17, 0.271, 3.97], r: [0, 0.2, 0.01] }, 0.015)
-      .cyl(0.055, 0.055, 1.6, PAINT.pencil, { p: [-7.05, 0.35, 3.55], r: [Math.PI / 2, 0, -0.75] }, 6).cyl(0.004, 0.055, 0.2, PAINT.rawWood, { p: [-6.44, 0.35, 2.89], r: [-Math.PI / 2, 0, -0.75] }, 6).cyl(0.058, 0.058, 0.14, PAINT.steel, { p: [-7.63, 0.35, 4.17], r: [Math.PI / 2, 0, -0.75] }, 8);
     // chipped mug doing duty as a pen pot
     s.lathe([[0, 0.06], [0.4, 0.06], [0.44, 0.94], [0.5, 0.96], [0.5, 0.9], [0.46, 0.05], [0.43, 0]], PAINT.mug, { p: [-9.1, 0, -1.0] }).ring(0.24, 0.055, PAINT.mug, { p: [-8.62, 0.5, -0.92], r: [0, -0.2, 0], s: [0.8, 1.15, 1] })
       .cyl(0.05, 0.05, 1.5, PAINT.pencil, { p: [-9.25, 1.0, -1.05], r: [0.1, 0, 0.2] }, 6).cyl(0.045, 0.045, 1.4, PAINT.black, { p: [-8.98, 1.0, -0.95], r: [-0.08, 0, -0.16] }, 8).cyl(0.04, 0.04, 1.7, PAINT.steel, { p: [-9.1, 1.05, -1.15], r: [-0.05, 0, 0.05] }, 8)
@@ -262,10 +263,6 @@ export class Room {
     s.box(7.5, 0.14, 1.2, PAINT.walnutDark, { p: [11.5, 1.7, -10.3] }).box(1.8, 1.3, 1.0, PAINT.hammertone, { p: [9.6, 2.45, -10.3] }).box(1.3, 0.9, 0.9, PAINT.navy, { p: [11.5, 2.25, -10.3], r: [0, 0.1, 0] }).box(1.5, 0.4, 0.9, PAINT.putty, { p: [11.45, 2.92, -10.3] });
     for (let i = 0; i < 5; i++) s.box(0.24, 1.2 + (i % 3) * 0.14, 0.8, i % 2 ? PAINT.oxblood : PAINT.book, { p: [13.0 + i * 0.27, 2.4 + (i % 3) * 0.07, -10.3], r: [0, 0, i === 4 ? -0.12 : 0] });
     this.group.add(s.mesh({ rim: false }));
-    this.label(1.1, 0.72, [-7.28, 0.302, 4.1], [-Math.PI / 2, 0, 0.2], 220, (g, w, h) => {
-      g.fillStyle = PRINT.card; g.fillRect(0, 0, w, h); g.strokeStyle = PRINT.faded; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = PRINT.ink; g.textAlign = 'center';
-      g.font = `600 27px ${FONT}`; g.fillText('Laboratory notes', w / 2, 50); g.font = `400 34px ${HAND_FONT}`; g.fillText('blank, for now', w / 2, 100); age(g);
-    });
     // oscilloscope left on overnight
     this.label(0.8, 0.7, [9.35, 2.55, -9.78], [0, 0, 0], 96, (g, w, h) => {
       g.fillStyle = '#0c1a14'; g.fillRect(0, 0, w, h); g.strokeStyle = '#4f9a6c'; g.lineWidth = 2; g.beginPath(); for (let x = 0; x < w; x++) g.lineTo(x, h / 2 + Math.sin(x * 0.16) * 20); g.stroke();
@@ -280,11 +277,11 @@ export class Room {
       for (let i = 0; i < 60; i++) { const a = (i * Math.PI) / 30, r = i % 5 ? 84 : 74; g.lineWidth = i % 5 ? 1.5 : 5; g.beginPath(); g.moveTo(112 + Math.cos(a) * 90, 112 + Math.sin(a) * 90); g.lineTo(112 + Math.cos(a) * r, 112 + Math.sin(a) * r); g.stroke(); }
       age(g, 2);
     }).texture, { transparent: true, unlit: true });
-    face.position.set(9.7, 4.25, -10.8); face.rotation.z = -0.04;
+    face.position.set(3.85, 4.35, -10.8); face.rotation.z = -0.04;
     this.group.add(face);
     for (const [len, w] of [[0.36, 0.075], [0.56, 0.05]]) {
       const hand = new THREE.Mesh(new THREE.PlaneGeometry(w, len).translate(0, len / 2 - 0.06, 0), new THREE.MeshBasicMaterial({ color: 0x1a1816 }));
-      hand.position.set(9.7, 4.25, -10.75);
+      hand.position.set(3.85, 4.35, -10.75);
       this.group.add(hand);
       this.clockHands.push(hand);
     }
@@ -327,6 +324,31 @@ export class Room {
     this.group.add(group);
   }
 
+  /** Hard-backed lab notebook with a pencil on it. Click it to write. */
+  private buildNotebook() {
+    this.notebook.add(new Sculpt()
+      .box(2.0, 0.05, 2.6, PAINT.book, { p: [-7.35, 0.04, 3.8], r: [0, 0.2, 0] }, 0.015).box(1.92, 0.2, 2.5, PAINT.paper, { p: [-7.33, 0.15, 3.8], r: [0, 0.2, 0] }, 0.02).box(2.0, 0.05, 2.6, PAINT.book, { p: [-7.35, 0.27, 3.8], r: [0, 0.2, 0.01] }, 0.015)
+      .box(0.34, 0.054, 2.61, PAINT.oxblood, { p: [-8.17, 0.271, 3.97], r: [0, 0.2, 0.01] }, 0.015)
+      .cyl(0.055, 0.055, 1.6, PAINT.pencil, { p: [-7.05, 0.35, 3.55], r: [Math.PI / 2, 0, -0.75] }, 6).cyl(0.004, 0.055, 0.2, PAINT.rawWood, { p: [-6.44, 0.35, 2.89], r: [-Math.PI / 2, 0, -0.75] }, 6).cyl(0.058, 0.058, 0.14, PAINT.steel, { p: [-7.63, 0.35, 4.17], r: [Math.PI / 2, 0, -0.75] }, 8)
+      .mesh());
+    const label = card(1.1, 0.72, this.noteLabel.texture);
+    label.position.set(-7.28, 0.302, 4.1); label.rotation.set(-Math.PI / 2, 0, 0.2);
+    this.notebook.add(label);
+    this.notebook.traverse((o) => { o.userData.notes = true; });
+    this.group.add(this.notebook);
+    this.showNotes('');
+  }
+
+  /** Puts the first written line on the notebook's cover. */
+  showNotes(text: string) {
+    const { g, canvas, texture } = this.noteLabel, w = canvas.width, h = canvas.height;
+    const first = text.split('\n').map((l) => l.trim()).find(Boolean) ?? 'blank, for now';
+    g.fillStyle = PRINT.card; g.fillRect(0, 0, w, h); g.strokeStyle = PRINT.faded; g.strokeRect(6, 6, w - 12, h - 12); g.fillStyle = PRINT.ink; g.textAlign = 'center';
+    g.font = `600 27px ${FONT}`; g.fillText('Laboratory notes', w / 2, 50);
+    g.font = `400 34px ${HAND_FONT}`; g.fillText(first.length > 20 ? `${first.slice(0, 19)}…` : first, w / 2, 100, w - 24);
+    age(g); texture.needsUpdate = true;
+  }
+
   private buildTicket(title: string) {
     this.ticket.add(new Sculpt()
       .box(2.45, 0.09, 3.3, PAINT.card, { p: [0, 0.055, 0] }, 0.03)
@@ -352,7 +374,8 @@ export class Room {
     this.group.add(this.ticket);
   }
 
-  hover(bin: number | null, ticket: boolean) {
+  hover(bin: number | null, ticket: boolean, notes: boolean) {
+    if (notes !== this.notesHot) { this.notesHot = notes; setHot(this.notebook, notes); }
     this.bins.forEach((b, i) => { if (b.hot !== (i === bin)) { b.hot = i === bin; setHot(b.group, b.hot); } });
     if (ticket !== this.ticketHot) { this.ticketHot = ticket; setHot(this.ticket, ticket); }
   }
@@ -363,6 +386,7 @@ export class Room {
       b.group.position.y = 0.32 + b.lift;
     }
     this.ticket.position.y = ease(this.ticket.position.y, this.ticketHot ? 0.1 : 0, 16, dt);
+    this.notebook.position.y = ease(this.notebook.position.y, this.notesHot ? 0.1 : 0, 16, dt);
     const now = new Date();
     this.clockHands[0].rotation.z = -((now.getHours() % 12) + now.getMinutes() / 60) * (Math.PI / 6) - 0.04;
     this.clockHands[1].rotation.z = -now.getMinutes() * (Math.PI / 30) - 0.04;

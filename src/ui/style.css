@@ -54,6 +54,10 @@ kbd { font: inherit; font-weight: 500; color: #a9a393; margin-right: 0.3em; }
 #fuse:hover { background: #bb4b36; }
 #bubble { position: absolute; left: 0; top: 0; max-width: min(25rem, 46vw); padding: 0.55em 0.85em 0.6em; background: var(--paper); border-radius: 3px; font-size: 1.04rem; pointer-events: auto; cursor: pointer; box-shadow: 0 5px 18px rgba(0, 0, 0, 0.55); }
 #bubble::before { content: ""; position: absolute; left: -13px; top: 26px; width: 14px; height: 16px; background: var(--paper); clip-path: polygon(100% 0, 0 82%, 100% 100%); }
+/* With nobody in the room, the same words arrive as a slip of paper. */
+#bubble.note { max-width: min(31rem, 88vw); }
+#bubble.note::before { display: none; }
+#bubble small { display: block; margin-top: 0.35em; font-size: 0.86rem; color: var(--faded); }
 #bubble.pop { animation: pop 0.14s ease-out; }
 @keyframes pop { from { opacity: 0; } to { opacity: 1; } }
 #fps { position: absolute; left: 12px; top: 12px; padding: 0.15em 0.5em; background: var(--panel); color: var(--legend); border-radius: 3px; font-variant-numeric: tabular-nums; font-size: 0.8rem; }
@@ -81,6 +85,16 @@ dialog input[type="checkbox"] { width: 1.1em; height: 1.1em; accent-color: var(-
 dialog select { font: inherit; padding: 0.15em 0.4em; border: 1px solid var(--faded); border-radius: 2px; background: #ebe4d0; color: inherit; }
 dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 0.2em 1.2em; margin: 0 0 1.2em; font-size: 0.94rem; }
 dialog dt { font-weight: 600; } dialog dd { margin: 0; }
+.btn.danger { background: var(--red); color: #fff; } .btn.danger:hover { background: #bb4b36; }
+#solution-box svg { display: block; width: 100%; margin: 0.2em 0 0.8em; font-family: inherit; }
+#solution-box ol { margin: 0 0 1em; padding-left: 1.3em; } #solution-box li { margin: 0.2em 0; }
+#notes-box { width: min(40rem, 94vw); }
+#notes-text {
+  display: block; width: 100%; height: min(24rem, 52vh); resize: none; border: 0; padding: 0 0.3em; color: #27324a; font: inherit; font-size: 1.12rem; line-height: 2rem; user-select: text;
+  background: repeating-linear-gradient(transparent 0 calc(2rem - 1px), rgba(39, 50, 74, 0.24) calc(2rem - 1px) 2rem) local;
+}
+#notes-text:focus-visible { outline: 1px solid var(--rule); outline-offset: 6px; }
+#notes-state { margin: 0.7em 0 0; font-size: 0.9rem; color: var(--faded); }
 dialog .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 1.3em; }
 dialog table { border-collapse: collapse; margin: 0.3em 0 1em; width: 100%; font-variant-numeric: tabular-nums; }
 dialog td { padding: 0.28em 0; border-bottom: 1px solid var(--rule); } dialog td + td { font-weight: 600; text-align: right; }

@@ -12,6 +12,7 @@ import { DESK, ease } from '../render/sculpt';
 import { Stage } from '../render/stage';
 import type { Settings } from '../save/settings';
 import { Bench, WIRE_COLOURS, partOf, type FailureEvent, type WireColour } from '../sim/bench';
+import { hintFor } from '../sim/hints';
 import { ampsText, explainFailure, judge } from '../sim/judge';
 import { formatReading } from '../sim/multimeter';
 import { colourBands, partName, type PartSpec } from '../sim/parts';
@@ -28,7 +29,7 @@ const DRAG = 7;
 
 type Hover =
   | { kind: 'none' } | { kind: 'terminal'; id: string } | { kind: 'part'; id: string } | { kind: 'wire'; id: string }
-  | { kind: 'bin'; index: number } | { kind: 'probe'; colour: 'red' | 'black' } | { kind: 'meter' } | { kind: 'ticket' } | { kind: 'professor' }
+  | { kind: 'bin'; index: number } | { kind: 'probe'; colour: 'red' | 'black' } | { kind: 'meter' } | { kind: 'ticket' } | { kind: 'notes' } | { kind: 'professor' }
   | { kind: 'cat' } | { kind: 'treats' };
 
 interface Carry { view: PartView; id: string | null; spec: PartSpec; rot: number; offset: THREE.Vector3 }
@@ -79,6 +80,10 @@ export class Game {
   private benchCount = 0;
   private burnt = 0;
   private idleLine = 0;
+  /** The professor stays at least until this time. */
+  private stayUntil = 0;
+  private lastHint = '';
+  private solutionSeen = false;
   private time = 0;
   private timers: { at: number; run: () => void }[] = [];
   private lcdClock = 0;
@@ -100,16 +105,21 @@ export class Game {
       colour: (c) => { this.colour = c; if (this.wiring) this.wiring.lead.recolour(c); this.sound.tick(); },
       undo: () => this.undo(false), redo: () => this.undo(true),
       fuse: () => { this.bench.replaceMeterFuse(); this.sound.clipSnap(); },
-      restart: () => this.setUpBench(),
+      restart: () => { this.setUpBench(); this.summon(() => this.say(this.job.lines.intro[0])); },
+      hint: () => this.hint(),
+      solution: () => { this.solutionSeen = true; this.hud.showSolution(this.job); },
+      notes: (text) => this.room.showNotes(text),
       settings: (s) => this.applySettings(s),
     }, settings);
     this.hud.setTicket(job);
     this.hud.applySettings();
+    this.room.showNotes(this.hud.notes);
     this.hud.onStart(() => {
       this.started = true;
       canvas.classList.remove('titled');
       this.sound.start();
       this.sound.jingle();
+      this.stayUntil = this.time + 2;
       this.after(0.7, () => this.say(this.job.lines.intro[0]));
     });
     this.setUpBench();
@@ -140,6 +150,8 @@ export class Game {
     this.bench.replaceMeterFuse();
     this.burnt = 0;
     this.celebrated = false;
+    this.lastHint = '';
+    this.solutionSeen = false;
     this.benchCount++;
     this.flipToken++;
     this.setTool('hands');
@@ -185,6 +197,33 @@ export class Game {
   // ---- speech and timing ----
 
   private say(text: string) { this.hud.say(text); this.sound.mumble(text); this.professor.speak(Math.min(2.6, text.length / 28)); }
+  /** Feedback that is not worth fetching the professor for: his words if he is here, otherwise a slip of paper. */
+  private tell(text: string, foot = '') { if (this.professor.here && !foot) this.say(text); else this.hud.say(text, 'note', foot); }
+
+  /** Calls the professor in, then does something once he is standing there. */
+  private summon(then: () => void) {
+    const wait = this.professor.here || this.calm ? 0 : 0.85;
+    this.professor.come();
+    this.stayUntil = this.time + wait + 2;
+    this.after(wait, then);
+  }
+  /** He hands out the job, then has somewhere else to be. */
+  private dismissProfessor() {
+    if (!this.started || !this.professor.here || this.time < this.stayUntil || this.hud.professorTalking || this.hud.modalOpen) return;
+    this.professor.go();
+  }
+
+  private hint() {
+    if (this.locked) return;
+    if (this.solutionSeen) { this.hud.showSolution(this.job); return; }
+    const text = hintFor(this.bench, this.job.goal);
+    // Same bench, same hint: a second click means they want more than a nudge.
+    if (text === this.lastHint) { this.hud.open('warn-box'); return; }
+    this.lastHint = text;
+    this.sound.tick();
+    this.tell(text, 'Still stuck? Click Hint again to see the solution.');
+  }
+
   private after(seconds: number, run: () => void) { this.timers.push({ at: this.time + seconds, run }); }
 
   // ---- input ----
@@ -209,7 +248,7 @@ export class Game {
       if (e.button === 2) this.rightDown();
     });
     addEventListener('pointerup', (e) => { if (e.button === 0) { this.look(); this.leftUp(); this.press = null; this.petting = null; } });
-    addEventListener('contextmenu', (e) => e.preventDefault());
+    addEventListener('contextmenu', (e) => { if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault(); });
     addEventListener('blur', () => { this.press = null; this.petting = null; });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -295,7 +334,7 @@ export class Game {
     if (this.treat) { if (h.kind === 'cat') this.giveTreat(); else if (h.kind === 'treats') this.dropEverything(); return; }
     if (this.tool !== 'hands') {
       if (h.kind === 'terminal') { this.touchProbe(this.tool, h.id); return; }
-      if (h.kind !== 'meter' && h.kind !== 'ticket' && h.kind !== 'professor' && h.kind !== 'probe') return;
+      if (h.kind !== 'meter' && h.kind !== 'ticket' && h.kind !== 'notes' && h.kind !== 'professor' && h.kind !== 'probe') return;
     }
     switch (h.kind) {
       case 'terminal': this.startWire(h.id); break;
@@ -304,6 +343,7 @@ export class Game {
       case 'wire': this.bench.recolourWire(h.id, this.colour); this.sound.tick(); this.sync(); break;
       case 'probe': this.setTool(h.colour); break;
       case 'ticket': this.sound.pick(); this.hud.open('ticket-box'); break;
+      case 'notes': this.sound.pick(); this.hud.open('notes-box'); break;
       case 'professor': this.say(this.job.lines.idle[this.idleLine++ % this.job.lines.idle.length]); break;
       case 'meter': this.useMeter(); break;
       case 'cat': this.petting = { last: null }; break;
@@ -484,6 +524,7 @@ export class Game {
     this.stage.dim(0.5);
     const { zoom } = this.stage, focus = this.stage.focus.clone();
     if (!this.calm && zoom < 0.4) { this.stage.zoom = 0.3; this.aimCamera(new THREE.Vector3(part.x * 0.6, 0, part.z * 0.6)); }
+    this.stayUntil = Math.max(this.stayUntil, this.time + wait + 2.5); // if he is still here, he wants to see this
     this.professor.react('tense', wait + 0.4);
     this.sound.suspense(wait);
     this.after(wait, () => {
@@ -503,7 +544,7 @@ export class Game {
     if (this.brokeSinceFlip) return; // the bang already told the story
     const verdict = judge(this.bench, this.job.goal);
     if (!verdict.passed) {
-      this.say(verdict.text);
+      this.tell(verdict.text);
       if (verdict.problem === 'overdriven' || verdict.problem === 'switchBypassed') { this.professor.react('tense', 2); this.sound.hum(); return; }
       this.sound.fail();
       this.right.react('droop', 1.3); this.left.react('droop', 1.3);
@@ -511,10 +552,10 @@ export class Game {
     }
     const thumbs = (side: number) => new THREE.Vector3(side * 2.1, -1.75, -5.4).applyMatrix4(this.stage.camera.matrixWorld);
     this.right.react('thumbsUp', 2.4, thumbs(1)); this.left.react('thumbsUp', 2.4, thumbs(-1));
-    this.professor.react('cheer', 2.6);
     this.sound.jingle();
     this.fx.confetti(this.onBench.clone().set(0, 0.6, 0.5));
-    this.say(this.job.lines.success[this.celebrated ? 1 : 0]);
+    const praise = this.job.lines.success[this.celebrated ? 1 : 0];
+    this.summon(() => { this.professor.react('cheer', 2.6); this.say(praise); });
     const bench = this.benchCount;
     if (!this.celebrated) { this.celebrated = true; this.after(3.2, () => this.showResults(bench)); }
   }
@@ -536,11 +577,13 @@ export class Game {
 
   private onFailure(e: FailureEvent) {
     this.brokeSinceFlip = true;
+    const wasHere = this.professor.here;
+    this.summon(() => {}); // something burnt: he can smell it from the corridor
     if (e.partId === 'meter') {
       const at = this.meter.screenCentre;
       this.sound.fusePop(); this.fx.sparks(at, 8); this.fx.smoke(at, 3);
       this.right.react('flinch', 0.5);
-      this.professor.react('tense', 1.5);
+      if (wasHere) this.professor.react('tense', 1.5);
     } else {
       this.burnt++;
       const at = this.views.get(e.partId)!.group.position.clone().setY(GRIP_HEIGHT[(e.what as PartSpec).kind]);
@@ -549,7 +592,7 @@ export class Game {
       this.stage.shake(0.22);
       this.hud.flash();
       this.right.react('flinch', 0.95); this.left.react('flinch', 0.95);
-      this.professor.react('duck', 0.9);
+      if (wasHere) this.professor.react('duck', 0.9);
     }
     this.after(1, () => this.say(explainFailure(e)));
   }
@@ -596,7 +639,7 @@ export class Game {
     }
 
     const wire = this.carry || this.tool !== 'hands' ? null : this.nearestWire();
-    const roots: THREE.Object3D[] = [this.room.ticket, this.professor.group, this.meter.group, this.meter.probes.red.model, this.meter.probes.black.model];
+    const roots: THREE.Object3D[] = [...this.room.clickable, this.professor.group, this.meter.group, this.meter.probes.red.model, this.meter.probes.black.model];
     if (!this.carry && this.tool === 'hands') roots.push(this.mozi.group, this.mozi.jar);
     for (const b of this.room.bins) roots.push(b.group);
     for (const v of this.views.values()) if (v !== this.carry?.view) roots.push(v.body);
@@ -613,6 +656,7 @@ export class Game {
       if (u.probe) return { kind: 'probe', colour: u.probe };
       if (u.meter) return { kind: 'meter' };
       if (u.ticket) return { kind: 'ticket' };
+      if (u.notes) return { kind: 'notes' };
       if (u.professor) return { kind: 'professor' };
       if (u.cat) return { kind: 'cat' };
       if (u.treats) return { kind: 'treats' };
@@ -652,6 +696,7 @@ export class Game {
     this.updateMozi(dt);
     this.updateHands(dt);
     this.room.update(dt);
+    this.dismissProfessor();
     this.professor.update(dt, this.time, this.onThing, this.calm);
     this.fx.update(dt);
     this.updateHud(dt);
@@ -795,7 +840,7 @@ export class Game {
   private updateHud(dt: number) {
     this.hud.update(dt);
     const h = this.hover;
-    this.room.hover(h.kind === 'bin' && !this.carry ? h.index : null, h.kind === 'ticket');
+    this.room.hover(h.kind === 'bin' && !this.carry ? h.index : null, h.kind === 'ticket', h.kind === 'notes');
     const mouth = this.project(this.professor.mouth(new THREE.Vector3()));
     this.hud.placeBubble(mouth.x, mouth.y);
 
@@ -841,6 +886,7 @@ export class Game {
       case 'probe': return 'Click to pick up this probe.';
       case 'meter': return 'Click a symbol to turn the dial.';
       case 'ticket': return 'Click to read the ticket.';
+      case 'notes': return 'Click to write in your notebook.';
       case 'cat': return 'Hold the button and move to stroke her.';
       case 'treats': return 'Click to take a treat.';
     }

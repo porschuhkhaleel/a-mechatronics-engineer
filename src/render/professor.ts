@@ -6,6 +6,7 @@ import { Sculpt, ease } from './sculpt';
 export type Mood = 'idle' | 'tense' | 'cheer' | 'duck';
 type V3 = [number, number, number];
 
+const HOME = { x: -5.9, turn: 0.28 };
 const EYES: V3[] = [[-0.27, 0.93, 0.6], [0.29, 0.99, 0.585]];
 
 /** Professor Wattnot: overworked, underpaid, still curious. Watches from behind the bench. */
@@ -23,6 +24,9 @@ export class Professor {
   private lift = 0;
   private blink = 3;
   private openness = 0.5;
+  /** 0 = out of the room, 1 = behind the bench. */
+  private presence = 1;
+  private wanted = true;
 
   constructor() {
     this.group.add(this.buildBody());
@@ -68,8 +72,8 @@ export class Professor {
     this.moustache.position.set(0.06, 0.46, 0.76);
     this.head.add(this.mouthHole, this.moustache);
 
-    this.group.position.set(-5.9, 1.7, -7.0);
-    this.group.rotation.y = 0.28;
+    this.group.position.set(HOME.x, 1.7, -7.0);
+    this.group.rotation.y = HOME.turn;
     this.group.traverse((o) => { o.userData.professor = true; });
   }
 
@@ -139,6 +143,11 @@ export class Professor {
   /** Point in the world where a speech bubble should attach. */
   mouth(out: THREE.Vector3) { return this.head.localToWorld(out.set(0.95, 0.7, 0.6)); }
 
+  /** In the room and meant to stay. */
+  get here() { return this.wanted; }
+  come() { this.wanted = true; }
+  go() { this.wanted = false; }
+
   react(mood: Mood, seconds = 1.6) { this.mood = mood; this.moodTime = seconds; }
   speak(seconds: number) { this.talk = seconds; }
 
@@ -150,6 +159,14 @@ export class Professor {
     const want = mood === 'duck' ? -2.6 : mood === 'cheer' ? Math.abs(Math.sin(time * 7)) * 0.32 * move : mood === 'tense' ? 0.12 : 0;
     this.lift = ease(this.lift, want, mood === 'duck' ? 16 : 12, dt);
     this.group.position.y = 1.7 + this.lift + Math.sin(time * 1.3) * 0.025 * move;
+    // He hurries in and strolls out.
+    const towards = this.wanted ? 1 : 0, before = this.presence;
+    this.presence = calm ? towards : THREE.MathUtils.clamp(before + (this.wanted ? dt / 1.0 : -dt / 2.8), 0, 1);
+    const walking = this.presence !== before && !calm;
+    this.group.visible = this.presence > 0;
+    this.group.position.x = HOME.x - 14 * (this.wanted ? (1 - this.presence) ** 2 : 1 - this.presence);
+    if (walking) this.group.position.y += Math.abs(Math.sin(time * (this.wanted ? 11 : 6.5))) * 0.13;
+    this.group.rotation.y = ease(this.group.rotation.y, walking ? (this.wanted ? 0.95 : -1.15) : HOME.turn, 7, dt);
     this.group.rotation.z = mood === 'cheer' ? Math.sin(time * 7) * 0.04 * move : 0;
 
     const dx = look.x - this.group.position.x, dz = look.z - this.group.position.z;
