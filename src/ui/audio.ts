@@ -1,0 +1,98 @@
+/** Every sound is synthesised here with WebAudio; there are no audio files. */
+export class Sound {
+  private ctx: AudioContext | null = null;
+  private out: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private beeper: { osc: OscillatorNode; gain: GainNode } | null = null;
+  private volume = 0.7;
+  private muted = false;
+
+  /** Browsers only allow sound after a click, so this runs from the start button. */
+  start() {
+    if (this.ctx) return;
+    this.ctx = new AudioContext();
+    this.out = this.ctx.createGain();
+    const limiter = this.ctx.createDynamicsCompressor();
+    this.out.connect(limiter).connect(this.ctx.destination);
+    this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
+    const data = this.noise.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    this.apply();
+  }
+  setVolume(volume: number, muted: boolean) { this.volume = volume; this.muted = muted; this.apply(); }
+  private apply() { if (this.out && this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.02); }
+
+  private tone(freq: number, seconds: number, { to = freq, type = 'sine' as OscillatorType, gain = 0.3, delay = 0, attack = 0.004 } = {}) {
+    if (!this.ctx || !this.out) return;
+    const t = this.ctx.currentTime + delay, osc = this.ctx.createOscillator(), g = this.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(to, 1), t + seconds);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    osc.connect(g).connect(this.out);
+    osc.start(t); osc.stop(t + seconds + 0.02);
+  }
+  private hiss(seconds: number, { freq, q = 1, gain = 0.3, delay = 0, type = 'bandpass', to = freq }: { freq: number; q?: number; gain?: number; delay?: number; type?: BiquadFilterType; to?: number }) {
+    if (!this.ctx || !this.out || !this.noise) return;
+    const t = this.ctx.currentTime + delay, src = this.ctx.createBufferSource(), f = this.ctx.createBiquadFilter(), g = this.ctx.createGain();
+    src.buffer = this.noise; src.loop = true;
+    f.type = type; f.Q.value = q;
+    f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(to, t + seconds);
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    src.connect(f).connect(g).connect(this.out);
+    src.start(t, Math.random() * 0.5); src.stop(t + seconds + 0.02);
+  }
+
+  tick() { this.tone(1900, 0.03, { gain: 0.06, type: 'triangle' }); }
+  pick() { this.tone(420, 0.08, { to: 640, gain: 0.16, type: 'triangle' }); }
+  drop() { this.tone(170, 0.12, { to: 80, gain: 0.4 }); this.hiss(0.05, { freq: 900, gain: 0.14 }); }
+  /** Clip opening on the first terminal. */
+  clipOpen() { this.hiss(0.03, { freq: 3200, gain: 0.2 }); this.tone(900, 0.05, { to: 1300, gain: 0.12, type: 'triangle' }); }
+  /** Clip biting: the most heard sound in the game. */
+  clipSnap() {
+    this.hiss(0.025, { freq: 4200, gain: 0.35 });
+    this.tone(1500, 0.05, { to: 700, gain: 0.2, type: 'triangle', delay: 0.012 });
+    this.tone(260, 0.09, { to: 150, gain: 0.32, delay: 0.012 });
+  }
+  unclip() { this.tone(700, 0.07, { to: 320, gain: 0.16, type: 'triangle' }); this.hiss(0.04, { freq: 2600, gain: 0.12 }); }
+  dial() { this.hiss(0.018, { freq: 2300, gain: 0.35, q: 3 }); this.tone(520, 0.03, { gain: 0.14, type: 'square' }); }
+  suspense(seconds: number) {
+    this.tone(90, seconds, { to: 380, gain: 0.16, type: 'sawtooth', attack: seconds * 0.8 });
+    this.tone(180, seconds, { to: 764, gain: 0.08, type: 'triangle', attack: seconds * 0.8 });
+  }
+  clack() { this.hiss(0.05, { freq: 1800, gain: 0.7 }); this.tone(210, 0.16, { to: 60, gain: 0.7 }); this.tone(1250, 0.04, { to: 500, gain: 0.3, type: 'square' }); }
+  pop() {
+    this.hiss(0.14, { freq: 1400, to: 300, gain: 0.9, type: 'lowpass' });
+    this.tone(480, 0.16, { to: 50, gain: 0.8 });
+    this.hiss(0.6, { freq: 5200, gain: 0.13, delay: 0.06, q: 0.5 });
+  }
+  sizzle() { this.hiss(0.22, { freq: 5200 + Math.random() * 2000, gain: 0.07, q: 0.6 }); }
+  fusePop() { this.hiss(0.05, { freq: 3000, gain: 0.7 }); this.tone(900, 0.1, { to: 90, gain: 0.5, type: 'square' }); }
+  hum() { this.tone(330, 0.5, { to: 660, gain: 0.12, type: 'triangle', attack: 0.1 }); }
+  jingle() {
+    [523, 659, 784, 1047, 988, 1047, 1319].forEach((f, i) => {
+      const delay = [0, 0.1, 0.2, 0.3, 0.48, 0.58, 0.7][i], long = i === 6 ? 0.7 : 0.22;
+      this.tone(f, long, { delay, gain: 0.24, type: 'triangle' });
+      this.tone(f / 2, long, { delay, gain: 0.13, type: 'square' });
+    });
+  }
+  fail() { [311, 294, 277, 220].forEach((f, i) => this.tone(f, i === 3 ? 0.55 : 0.2, { delay: i * 0.2, gain: 0.17, type: 'sawtooth', to: i === 3 ? 196 : f })); }
+  /** Muffled gibberish, one blip a syllable. */
+  mumble(text: string) {
+    const n = Math.min(14, Math.ceil(text.length / 7));
+    for (let i = 0; i < n; i++) this.tone(150 + Math.random() * 90, 0.07, { delay: i * 0.085, gain: 0.09, type: 'sawtooth', to: 130 + Math.random() * 90 });
+  }
+  beep(on: boolean) {
+    if (!this.ctx || !this.out) return;
+    if (!this.beeper) {
+      if (!on) return;
+      const osc = this.ctx.createOscillator(), gain = this.ctx.createGain();
+      osc.frequency.value = 2350; osc.type = 'square'; gain.gain.value = 0;
+      osc.connect(gain).connect(this.out); osc.start();
+      this.beeper = { osc, gain };
+    }
+    this.beeper.gain.gain.setTargetAtTime(on ? 0.05 : 0, this.ctx.currentTime, 0.004);
+  }
+}

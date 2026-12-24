@@ -1,0 +1,80 @@
+:root {
+  --ink: #2a1f3d; --ticket: #ffe372; --tomato: #ee4b35; --teal: #2fae9f; --sky: #dfe9ff;
+  --text: 1;
+  font-size: calc(17px * var(--text));
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #4a4590; }
+body { font-family: "Grandstander Variable", sans-serif; font-weight: 550; color: var(--ink); line-height: 1.35; user-select: none; }
+[hidden] { display: none !important; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: none; outline: none; }
+#view.titled { cursor: default; }
+
+#suspense, #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
+#suspense { background: radial-gradient(circle at 50% 55%, transparent 28%, rgba(28, 12, 52, 0.85) 100%); transition: opacity 0.25s; }
+#suspense.on { opacity: 1; }
+#flash { background: #fff3b8; }
+#flash.on { animation: flash 0.28s ease-out; }
+@keyframes flash { from { opacity: 0.8; } to { opacity: 0; } }
+
+.btn {
+  font: inherit; font-weight: 750; color: var(--ink); background: #fff; padding: 0.45em 0.85em 0.35em; cursor: pointer;
+  border: 3px solid var(--ink); border-radius: 14px 9px 15px 8px / 9px 15px 8px 14px; box-shadow: 0 4px 0 var(--ink);
+}
+.btn:hover { background: var(--ticket); }
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.btn:disabled { opacity: 0.5; cursor: default; background: #fff; }
+.btn[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.btn.big { font-size: 1.35rem; background: var(--tomato); color: #fff; padding: 0.6em 1.2em 0.5em; }
+.btn.big:hover { background: #ff6248; }
+:focus-visible { outline: 4px solid #ffd23e; outline-offset: 2px; }
+kbd { font: inherit; font-weight: 850; opacity: 0.6; margin-right: 0.2em; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; }
+#hud button { pointer-events: auto; }
+#corner { position: absolute; top: 14px; right: 16px; display: flex; gap: 8px; font-size: 0.88rem; }
+#dock { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 9px; width: max-content; max-width: 96vw; }
+#tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; font-size: 0.92rem; }
+.tool { background: var(--sky); }
+#swatches { display: flex; gap: 4px; margin: 0 8px; }
+#swatches button { width: 1.9rem; height: 1.9rem; border-radius: 50%; border: 3px solid var(--ink); cursor: pointer; padding: 0; font: inherit; font-size: 0.8rem; font-weight: 850; line-height: 1; }
+#swatches button[aria-pressed="true"] { transform: scale(1.22); box-shadow: 0 0 0 3px #fff; }
+#tip { margin: 0; padding: 0.3em 0.9em 0.2em; color: #fff; background: rgba(42, 31, 61, 0.86); border-radius: 10px; }
+#tip:empty { display: none; }
+
+#label { position: absolute; left: 0; top: 0; padding: 0.25em 0.65em 0.15em; background: var(--ink); color: #fff; border-radius: 9px; font-weight: 700; white-space: nowrap; will-change: transform; }
+#fuse { position: absolute; left: 0; top: 0; background: var(--tomato); color: #fff; }
+#fuse:hover { background: #ff6248; }
+#bubble {
+  position: absolute; left: 0; top: 0; max-width: min(25rem, 46vw); padding: 0.7em 1em 0.6em; background: #fff; border: 3.5px solid var(--ink);
+  border-radius: 26px 20px 28px 18px / 20px 28px 18px 26px; font-size: 1.08rem; font-weight: 620; pointer-events: auto; cursor: pointer;
+}
+#bubble::before { content: ""; position: absolute; left: -21px; top: 34px; width: 24px; height: 22px; background: var(--ink); clip-path: polygon(100% 0, 0 78%, 100% 100%); }
+#bubble::after { content: ""; position: absolute; left: -11px; top: 38px; width: 18px; height: 14px; background: #fff; clip-path: polygon(100% 0, 0 70%, 100% 100%); }
+#bubble.pop { animation: pop 0.24s cubic-bezier(0.3, 1.9, 0.5, 1); }
+@keyframes pop { from { scale: 0.7; } to { scale: 1; } }
+#fps { position: absolute; left: 14px; top: 14px; padding: 0.2em 0.5em; background: var(--ink); color: #fff; border-radius: 6px; font-variant-numeric: tabular-nums; font-size: 0.8rem; }
+
+#title { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding: 0 7vw; background: linear-gradient(90deg, rgba(42, 25, 78, 0.93) 0%, rgba(42, 25, 78, 0.78) 42%, rgba(42, 25, 78, 0) 74%); color: #fff; }
+#title h1 { margin: 0; font-size: clamp(2.8rem, 7.4vw, 6.6rem); line-height: 0.92; font-weight: 900; max-width: 9ch; transform: rotate(-2deg); color: #ffd23e; -webkit-text-stroke: 0.09em var(--ink); paint-order: stroke fill; }
+#title p { font-size: 1.25rem; max-width: 34ch; margin: 1.3em 0 1.2em; }
+#title p.small { font-size: 0.92rem; max-width: 50ch; margin-top: 2em; }
+
+dialog.paper { font: inherit; color: var(--ink); background: var(--ticket); border: 4px solid var(--ink); border-radius: 10px 16px 9px 18px / 16px 9px 18px 10px; padding: 1.5rem 1.8rem; width: min(33rem, 92vw); max-height: 92vh; overflow: auto; box-shadow: 0 12px 0 rgba(42, 31, 61, 0.55); }
+dialog.paper::backdrop { background: rgba(42, 25, 78, 0.55); }
+#settings-box { background: #fff; }
+dialog h2 { margin: 0 0 0.5em; font-size: 1.75rem; line-height: 1.05; font-weight: 880; }
+dialog h3 { margin: 1.1em 0 0.3em; font-size: 1.05rem; font-weight: 800; }
+dialog p { margin: 0 0 0.8em; }
+dialog label { display: flex; align-items: center; gap: 0.7em; margin: 0.55em 0; }
+dialog input[type="range"] { flex: 1; accent-color: var(--tomato); }
+dialog input[type="checkbox"] { width: 1.25em; height: 1.25em; accent-color: var(--tomato); }
+dialog select { font: inherit; padding: 0.2em 0.4em; border: 2px solid var(--ink); border-radius: 7px; background: #fff; color: inherit; }
+dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 0.25em 1em; margin: 0 0 1.2em; font-size: 0.92rem; }
+dialog dt { font-weight: 800; } dialog dd { margin: 0; }
+dialog .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 1.2em; }
+dialog table { border-collapse: collapse; margin: 0.4em 0 1em; }
+dialog td { padding: 0.2em 1.4em 0.2em 0; } dialog td + td { font-weight: 800; }
+
+.calm *, .calm *::before { animation: none !important; transition: none !important; }
+.calm #flash { display: none; }

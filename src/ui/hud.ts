@@ -1,0 +1,128 @@
+import type { JobData } from '../content/jobs';
+import { WIRE_COLOURS, type WireColour } from '../sim/bench';
+import { WIRE_HEX } from '../render/ropes';
+import { saveSettings, type Settings } from '../save/settings';
+
+export type Tool = 'hands' | 'red' | 'black';
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const node = (tag: string, text: string) => { const n = document.createElement(tag); n.textContent = text; return n; };
+
+export interface HudEvents {
+  tool(t: Tool): void; colour(c: WireColour): void; undo(): void; redo(): void; fuse(): void; restart(): void; settings(s: Settings): void;
+}
+
+/** All HTML on top of the 3D view. */
+export class Hud {
+  private bubbleTime = 0;
+  private swatches = new Map<WireColour, HTMLButtonElement>();
+
+  constructor(private on: HudEvents, readonly settings: Settings) {
+    for (const b of document.querySelectorAll<HTMLButtonElement>('.tool')) b.onclick = () => on.tool(b.dataset.tool as Tool);
+    for (const c of WIRE_COLOURS) {
+      const b = document.createElement('button');
+      b.style.background = `#${WIRE_HEX[c].toString(16).padStart(6, '0')}`;
+      b.style.color = c === 'black' || c === 'blue' || c === 'red' ? '#fff' : '#2a1f3d';
+      b.textContent = c === 'black' ? 'K' : c[0].toUpperCase();
+      b.title = `${c[0].toUpperCase()}${c.slice(1)} clip lead`;
+      b.setAttribute('aria-label', b.title);
+      b.onclick = () => on.colour(c);
+      $('swatches').append(b);
+      this.swatches.set(c, b);
+    }
+    $('btn-undo').onclick = () => on.undo();
+    $('btn-redo').onclick = () => on.redo();
+    $('fuse').onclick = () => on.fuse();
+    $('bubble').onclick = () => this.hush();
+    $('btn-ticket').onclick = () => this.open('ticket-box');
+    $('btn-settings').onclick = () => this.open('settings-box');
+    $('btn-mute').onclick = () => { settings.muted = !settings.muted; this.applySettings(); };
+    for (const d of document.querySelectorAll('dialog')) {
+      d.addEventListener('click', (e) => { if (e.target === d || (e.target as HTMLElement).dataset.close !== undefined) d.close(); });
+    }
+    // Buttons must not keep keyboard focus, or Space would press them again.
+    $('hud').addEventListener('click', () => (document.activeElement as HTMLElement | null)?.blur());
+
+    const bind = (id: string, read: (el: HTMLInputElement) => void) => { $<HTMLInputElement>(id).oninput = (e) => { read(e.target as HTMLInputElement); this.applySettings(); }; };
+    bind('set-volume', (el) => { settings.volume = Number(el.value); });
+    bind('set-text', (el) => { settings.textScale = Number(el.value); });
+    bind('set-quality', (el) => { settings.quality = el.value as Settings['quality']; });
+    bind('set-motion', (el) => { settings.reducedMotion = el.checked; });
+    bind('set-fps', (el) => { settings.showFps = el.checked; });
+  }
+
+  applySettings() {
+    const s = this.settings;
+    $<HTMLInputElement>('set-volume').value = String(s.volume);
+    $<HTMLInputElement>('set-text').value = String(s.textScale);
+    $<HTMLInputElement>('set-quality').value = s.quality;
+    $<HTMLInputElement>('set-motion').checked = s.reducedMotion;
+    $<HTMLInputElement>('set-fps').checked = s.showFps;
+    $('btn-mute').textContent = s.muted ? 'Unmute' : 'Mute';
+    $('btn-mute').setAttribute('aria-pressed', String(s.muted));
+    $('fps').hidden = !s.showFps;
+    document.documentElement.style.setProperty('--text', String(s.textScale));
+    document.body.classList.toggle('calm', s.reducedMotion);
+    saveSettings(s);
+    this.on.settings(s);
+  }
+
+  onStart(fn: () => void) {
+    $('btn-start').onclick = () => { $('title').remove(); $('hud').hidden = false; fn(); };
+  }
+  open(id: string) { const d = $<HTMLDialogElement>(id); if (!d.open) d.showModal(); }
+  get modalOpen() { return document.querySelector('dialog[open]') !== null; }
+
+  setTicket(job: JobData) {
+    const box = $('ticket-box');
+    const close = node('button', 'Get to work');
+    close.className = 'btn'; close.dataset.close = '';
+    const row = node('div', ''); row.className = 'row'; row.append(close);
+    box.replaceChildren(node('h2', job.title), node('p', `From ${job.boss}`), ...job.brief.map((t) => node('p', t)), row);
+  }
+
+  showDone(job: JobData, facts: [string, string][]) {
+    const table = document.createElement('table');
+    for (const [k, v] of facts) { const tr = document.createElement('tr'); tr.append(node('td', k), node('td', v)); table.append(tr); }
+    const keep = node('button', 'Keep tinkering'), again = node('button', 'Clear the bench and redo it');
+    keep.className = again.className = 'btn'; keep.dataset.close = ''; again.dataset.close = '';
+    again.onclick = () => this.on.restart();
+    const row = node('div', ''); row.className = 'row'; row.append(keep, again);
+    $('done-box').replaceChildren(node('h2', 'Job done'), node('p', job.learned), node('h3', 'What your circuit did'), table, node('p', 'That is the only job so far. The other seven come in the next version.'), row);
+    this.open('done-box');
+  }
+
+  say(text: string) {
+    const b = $('bubble');
+    b.textContent = text; b.hidden = false;
+    b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+    this.bubbleTime = 4 + text.length / 13;
+  }
+  hush() { $('bubble').hidden = true; this.bubbleTime = 0; }
+
+  tip(text: string) { const t = $('tip'); if (t.textContent !== text) t.textContent = text; }
+
+  private place(id: string, x: number, y: number, anchorX: number, anchorY: number) {
+    const el = $(id), w = el.offsetWidth, h = el.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w * anchorX));
+    const top = Math.max(8, Math.min(window.innerHeight - h - 8, y - h * anchorY));
+    el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+  }
+  label(text: string | null, x = 0, y = 0) {
+    const l = $('label');
+    l.hidden = !text;
+    if (text) { if (l.textContent !== text) l.textContent = text; this.place('label', x, y, 0.5, 1); }
+  }
+  placeBubble(x: number, y: number) { if (!$('bubble').hidden) { $('bubble').style.transform = ''; this.place('bubble', x + 24, y - 44, 0, 0); } }
+  fuse(show: boolean, x = 0, y = 0) { $('fuse').hidden = !show; if (show) this.place('fuse', x, y, 0.5, 0.5); }
+
+  tools(tool: Tool, colour: WireColour, undo: boolean, redo: boolean) {
+    for (const b of document.querySelectorAll<HTMLButtonElement>('.tool')) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
+    for (const [c, b] of this.swatches) b.setAttribute('aria-pressed', String(c === colour));
+    $<HTMLButtonElement>('btn-undo').disabled = !undo;
+    $<HTMLButtonElement>('btn-redo').disabled = !redo;
+  }
+  suspense(on: boolean) { $('suspense').classList.toggle('on', on); }
+  flash() { const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
+  fps(text: string) { $('fps').textContent = text; }
+  update(dt: number) { if (this.bubbleTime > 0 && (this.bubbleTime -= dt) <= 0) this.hush(); }
+}

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>A Mechatronics Engineer</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M9 15a7 7 0 0 1 14 0v7H9z' fill='%23ff3b2e' stroke='%232a1f3d' stroke-width='2.5'/%3E%3Cpath d='M13 23v7M19 23v5' stroke='%232a1f3d' stroke-width='2.5'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Your workbench"></canvas>
+    <div id="suspense"></div>
+    <div id="flash"></div>
+
+    <div id="hud" hidden>
+      <div id="corner">
+        <button id="btn-ticket" class="btn">Job ticket</button>
+        <button id="btn-mute" class="btn" aria-pressed="false">Mute</button>
+        <button id="btn-settings" class="btn">Settings</button>
+      </div>
+      <div id="bubble" role="status" aria-live="polite" hidden></div>
+      <div id="label" hidden></div>
+      <button id="fuse" class="btn" hidden>Fuse blown. Put in a new one</button>
+      <div id="dock">
+        <p id="tip"></p>
+        <div id="tools">
+          <button class="btn tool" data-tool="hands"><kbd>1</kbd> Hands</button>
+          <button class="btn tool" data-tool="red"><kbd>2</kbd> Red probe</button>
+          <button class="btn tool" data-tool="black"><kbd>3</kbd> Black probe</button>
+          <span id="swatches" role="group" aria-label="Clip lead colour"></span>
+          <button class="btn" id="btn-undo" title="Ctrl+Z">Undo</button>
+          <button class="btn" id="btn-redo" title="Ctrl+Y">Redo</button>
+        </div>
+      </div>
+      <div id="fps" hidden></div>
+    </div>
+
+    <main id="title">
+      <h1>A Mechatronics Engineer</h1>
+      <p>Wire it, measure it, flip the switch. Sometimes it even works.</p>
+      <button id="btn-start" class="btn big">Sit down at the bench</button>
+      <p class="small">This is a game, not safety training. The 9 V battery here is harmless, but mains electricity and real machines are not. Learn those from a qualified person.</p>
+    </main>
+
+    <dialog id="ticket-box" class="paper"></dialog>
+    <dialog id="done-box" class="paper"></dialog>
+    <dialog id="settings-box" class="paper">
+      <h2>Settings</h2>
+      <label>Volume <input id="set-volume" type="range" min="0" max="1" step="0.05" /></label>
+      <label>Text size <input id="set-text" type="range" min="0.85" max="1.6" step="0.05" /></label>
+      <label>Picture quality
+        <select id="set-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
+      </label>
+      <label><input id="set-motion" type="checkbox" /> Reduce motion</label>
+      <label><input id="set-fps" type="checkbox" /> Show frames per second</label>
+      <h3>Controls</h3>
+      <dl>
+        <dt>Click a metal loop, then another</dt><dd>Connect a clip lead</dd>
+        <dt>Click or drag a part</dt><dd>Move it</dd>
+        <dt>Right-click</dt><dd>Remove, or let go</dd>
+        <dt>R</dt><dd>Turn a part</dd>
+        <dt>C</dt><dd>Change lead colour</dd>
+        <dt>Scroll</dt><dd>Zoom. Space zooms back out</dd>
+        <dt>Ctrl+Z, Ctrl+Y</dt><dd>Undo, redo</dd>
+      </dl>
+      <button class="btn" data-close>Close settings</button>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
