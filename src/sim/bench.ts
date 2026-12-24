@@ -1,9 +1,11 @@
-import { CLIP_LEAD, MULTIMETER } from '../content/partsData';
+import { MACHINES } from '../content/machines';
+import { CLIP_LEAD, LEAD_LIMIT, MOTOR, MULTIMETER, RELAY, TRANSISTOR } from '../content/partsData';
 import { holeAt, isHole, isRail, isRealHole, strip, stripHoles } from './board';
-import { measure, newMeter, type Meter, type Reading } from './multimeter';
-import { TERMINALS, actualValue, nominalValue, overload, toElement, type Load, type Part, type PartSpec } from './parts';
+import { newFit, newRun, stepMachine, type Fit } from './mechanics';
+import { inSeries, measure, meterFuse, meterOhms, newMeter, type Meter, type Reading } from './multimeter';
+import { TERMINALS, actualValue, isBattery, nominalValue, overload, pathsOf, toElements, type Load, type Part, type PartSpec } from './parts';
 import { Rng } from './rng';
-import type { Element, Solution } from './solver';
+import { solve, type Element, type Solution } from './solver';
 
 export type WireColour = 'red' | 'black' | 'yellow' | 'green' | 'blue' | 'white';
 export const WIRE_COLOURS: WireColour[] = ['red', 'black', 'yellow', 'green', 'blue', 'white'];
@@ -17,10 +19,10 @@ export interface Wire {
 /** Something was destroyed. Carries the real numbers so the game can explain why. */
 export interface FailureEvent extends Load {
   partId: string;
-  what: PartSpec | { kind: 'meterFuse' };
+  what: PartSpec | { kind: 'meterFuse' } | { kind: 'wire' };
 }
 
-interface Layout { parts: Pick<Part, 'id' | 'x' | 'z' | 'rot' | 'holes'>[]; wires: Wire[] }
+interface Layout { parts: Pick<Part, 'id' | 'x' | 'z' | 'rot' | 'holes' | 'fit'>[]; wires: Wire[] }
 
 /** Current along a metal strip inside the breadboard, between two neighbouring holes in use. */
 export interface StripFlow { from: string; to: string; amps: number }
@@ -40,8 +42,12 @@ export class Bench {
   private future: Layout[] = [];
   private nextId = 1;
   private revision = 0;
-  private cache: { key: string; solution: Solution; reading: Reading } | null = null;
+  private cache: { key: string; elements: Element[]; solution: Solution; reading: Reading } | null = null;
   private rng: Rng;
+  /** 0 = cool, 1 = burnt through. Kept by id, so undo cannot mend a lead. */
+  private leadStress = new Map<string, number>();
+  /** V the last switched-off coil threw back, and how many there have been. */
+  kick: { volts: number; count: number } | null = null;
 
   constructor(private opts: { seed: number; ideal?: boolean }) {
     this.rng = new Rng(opts.seed);
@@ -89,7 +95,10 @@ export class Bench {
     this.checkpoint();
     const id = `p${this.nextId++}`;
     const actual = this.opts.ideal ? nominalValue(spec) : actualValue(spec, this.rng);
-    this.made.set(id, { id, spec, x, z, rot, holes, actual, closed: false, stress: 0, failed: false });
+    const part: Part = { id, spec, x, z, rot, holes, actual, closed: false, stress: 0, failed: false };
+    if (spec.kind === 'motor') { part.fit = newFit(MACHINES[spec.machine]); part.run = newRun(); }
+    if (spec.kind === 'hbridge') part.gates = [false, false, false, false];
+    this.made.set(id, part);
     this.present.add(id);
     return id;
   }
@@ -108,6 +117,26 @@ export class Bench {
     this.present.delete(id);
     this.wires = this.wires.filter((w) => partOf(w.a) !== id && partOf(w.b) !== id);
     this.dropLostProbes();
+  }
+
+  /** Puts a new part where an old one of the same kind is, leads and all. */
+  swapPart(id: string, spec: PartSpec): string | null {
+    const old = this.part(id);
+    if (!old || old.spec.kind !== spec.kind) return null;
+    const wires = this.wires, next = this.addPart(spec, old.x, old.z, old.rot, old.holes); // this is the one checkpoint
+    const move = (t: string) => (partOf(t) === id ? next + t.slice(id.length) : t);
+    this.present.delete(id);
+    this.wires = wires.map((w) => ({ ...w, a: move(w.a), b: move(w.b) }));
+    for (const c of ['red', 'black'] as const) if (this.meter[c]) this.meter[c] = move(this.meter[c]!);
+    return next;
+  }
+
+  /** Changes how a machine is set up: gears, belt tension, load. */
+  fit(id: string, change: Fit) {
+    const p = this.part(id);
+    if (!p?.fit) return;
+    this.checkpoint();
+    p.fit = { ...p.fit, ...change };
   }
 
   addWire(from: string, to: string, colour: WireColour): string | null {
@@ -140,7 +169,7 @@ export class Bench {
   clearHistory() { this.past = []; this.future = []; }
 
   private layout(): Layout {
-    return { parts: this.parts.map(({ id, x, z, rot, holes }) => ({ id, x, z, rot, holes })), wires: this.wires };
+    return { parts: this.parts.map(({ id, x, z, rot, holes, fit }) => ({ id, x, z, rot, holes, fit })), wires: this.wires };
   }
   private checkpoint() {
     this.past.push(this.layout());
@@ -172,6 +201,10 @@ export class Bench {
     const p = this.part(id);
     if (p) { p.closed = closed; this.revision++; }
   }
+  setGate(id: string, gate: number, closed: boolean) {
+    const p = this.part(id);
+    if (p?.gates) { p.gates = p.gates.map((g, i) => (i === gate ? closed : g)); this.revision++; }
+  }
   /** Opens every switch. Returns whether any of them was on. */
   powerOff(): boolean {
     const on = this.parts.filter((p) => p.spec.kind === 'switch' && p.closed);
@@ -184,22 +217,32 @@ export class Bench {
   /** Hidden damage, for setting up a fault. Not undoable. */
   tamperPart(id: string, change: Partial<Part>) { const p = this.made.get(id); if (p) { Object.assign(p, change); this.revision++; } }
   tamperWire(id: string, change: Partial<Wire>) { this.wires = this.wires.map((w) => (w.id === id ? { ...w, ...change } : w)); this.revision++; }
+  burnt(wireId: string) { return (this.leadStress.get(wireId) ?? 0) >= 1; }
   replaceMeterFuse() { this.meter.fuseBlown = false; this.meter.fuseStress = 0; }
 
   // ---- simulation ----
 
   private solved() {
-    const { mode, red, black, fuseBlown } = this.meter;
-    const key = `${this.revision}|${mode}|${red}|${black}|${fuseBlown}`;
+    const { mode, red, black, fuseBlown, fine } = this.meter;
+    const key = `${this.revision}|${mode}|${red}|${black}|${fuseBlown}|${fine}`;
     if (this.cache?.key !== key) {
-      const elements: Element[] = this.wires.filter((w) => !w.broken).map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: CLIP_LEAD.ohms }));
-      for (const p of this.parts) {
-        const e = toElement(p, (t) => this.node(t));
-        if (e) elements.push(e);
+      const node = (t: string) => this.node(t), meter = { ...this.meter, red: red && this.node(red), black: black && this.node(black) };
+      const transistors = this.parts.filter((p) => p.spec.kind === 'transistor' && !p.failed), on = new Set<string>();
+      let elements: Element[], result: ReturnType<typeof measure>;
+      // Each transistor that gets base current is switched on, which may feed the next one.
+      for (;;) {
+        elements = [...this.leads(), ...this.parts.flatMap((p) => toElements(p, node, on))];
+        result = measure(elements, meter);
+        const next = transistors.find((p) => !on.has(p.id) && result.solution.amps(`${p.id}:base`) > TRANSISTOR.onAmps);
+        if (!next) break;
+        on.add(next.id);
       }
-      this.cache = { key, ...measure(elements, { ...this.meter, red: red && this.node(red), black: black && this.node(black) }) };
+      this.cache = { key, elements, ...result };
     }
     return this.cache;
+  }
+  private leads(): Element[] {
+    return this.wires.filter((w) => !w.broken && !this.burnt(w.id)).map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: CLIP_LEAD.ohms }));
   }
 
   reading(): Reading { return this.solved().reading; }
@@ -212,10 +255,24 @@ export class Bench {
     if (!p) return { amps: 0, volts: 0, watts: 0 };
     const { solution } = this.solved();
     const [t1, t2] = TERMINALS[p.spec.kind];
+    if (!t1) return { amps: 0, volts: 0, watts: 0 };
     const volts = solution.volts(this.node(`${id}.${t1.pin}`)) - solution.volts(this.node(`${id}.${t2.pin}`));
-    const amps = solution.amps(id);
+    const amps = p.spec.kind === 'motor' ? -solution.amps(id) || 0 : solution.amps(id); // a motor counts as a source inside
     return { amps, volts, watts: Math.abs(volts * amps) };
   }
+
+  /** Current along each path through a part, for drawing. */
+  paths(id: string): { id: string; from: string; to: string; amps: number }[] {
+    const p = this.part(id), { solution } = this.solved();
+    return p ? pathsOf(p).map((x) => ({ id: x.id, from: `${id}.${x.from}`, to: `${id}.${x.to}`, amps: (p.spec.kind === 'motor' ? -1 : 1) * solution.amps(x.id) })) : [];
+  }
+  /** V between two terminals, or 0 where nothing ties them together. */
+  between(a: string, b: string): number {
+    const { solution } = this.solved(), p = this.node(a), q = this.node(b);
+    return solution.connected(p, q) ? solution.volts(p) - solution.volts(q) : 0;
+  }
+  /** V of a fresh battery like the one on the desk. */
+  get supply(): number { const b = this.parts.find(isBattery); return b ? nominalValue(b.spec) : 9; }
 
   /** A. The part of an LED's current that makes light: none in one that is burnt or shorted inside. */
   light(id: string): number {
@@ -225,7 +282,7 @@ export class Bench {
 
   /** Voltage against battery minus, or null where nothing ties the terminal to the battery. */
   voltsAt(terminal: string): number | null {
-    const battery = this.parts.find((p) => p.spec.kind === 'battery9v');
+    const battery = this.parts.find(isBattery);
     if (!battery || !this.hasTerminal(terminal)) return null;
     const { solution } = this.solved(), ground = this.node(`${battery.id}.-`), at = this.node(terminal);
     return solution.connected(at, ground) ? solution.volts(at) - solution.volts(ground) : null;
@@ -248,8 +305,8 @@ export class Bench {
     const into = new Map<string, number>();
     const put = (hole: string | null, amps: number) => { if (hole && isHole(hole)) into.set(hole, (into.get(hole) ?? 0) + amps); };
     for (const w of this.wires) { const i = this.wireAmps(w.id); put(w.a, -i); put(w.b, i); }
-    for (const p of this.parts) if (p.holes) { const i = this.state(p.id).amps * (p.spec.kind === 'battery9v' ? -1 : 1); put(p.holes[0], -i); put(p.holes[1], i); }
-    if (this.meter.mode === 'ma') { const i = this.reading().value; put(this.meter.red, -i); put(this.meter.black, i); }
+    for (const p of this.parts) if (p.holes) { const i = this.state(p.id).amps * (isBattery(p) ? -1 : 1); put(p.holes[0], -i); put(p.holes[1], i); }
+    if (inSeries(this.meter.mode)) { const i = this.reading().value; put(this.meter.red, -i); put(this.meter.black, i); }
     const strips = new Map<string, string[]>();
     for (const h of into.keys()) strips.set(strip(h), [...(strips.get(strip(h)) ?? []), h]);
     const flows: StripFlow[] = [];
@@ -262,14 +319,22 @@ export class Bench {
     return flows;
   }
 
-  /** Advances heating. Returns whatever was destroyed during this step. */
+  /** Moves everything on: machines, relays, heating. Returns whatever was destroyed meanwhile. */
   tick(dt: number): FailureEvent[] {
+    const moving = this.parts.some((p) => p.run || p.spec.kind === 'relay'), steps = moving ? Math.max(1, Math.ceil(dt / 0.021)) : 1;
+    const events: FailureEvent[] = [];
+    for (let i = 0; i < steps; i++) events.push(...this.step1(dt / steps));
+    return events;
+  }
+
+  private step1(dt: number): FailureEvent[] {
     const events: FailureEvent[] = [];
     const heat = (stress: number, ratio: number, seconds: number) =>
       ratio > 1 ? stress + ((ratio - 1) * dt) / seconds : stress * Math.exp((-2 * dt) / seconds);
 
     const loads = this.parts.map((p) => [p, this.state(p.id)] as const);
-    const meterAmps = this.meter.mode === 'ma' ? this.reading().value : 0;
+    const leads = this.wires.map((w) => [w.id, this.wireAmps(w.id)] as const);
+    const meterAmps = inSeries(this.meter.mode) ? this.reading().value : 0;
 
     for (const [p, load] of loads) {
       if (p.failed) continue;
@@ -282,16 +347,62 @@ export class Bench {
         events.push({ partId: p.id, what: p.spec, ...load });
       }
     }
+    for (const [id, amps] of leads) {
+      const before = this.leadStress.get(id) ?? 0;
+      if (before >= 1 || (before === 0 && Math.abs(amps) <= LEAD_LIMIT.maxAmps)) continue;
+      const now = heat(before, (amps / LEAD_LIMIT.maxAmps) ** 2, LEAD_LIMIT.heatSeconds);
+      // Whatever broke the circuit first in this step has already saved the lead.
+      if (now >= 1 && events.length) { this.leadStress.set(id, 0.9); continue; }
+      this.leadStress.set(id, Math.min(now, 1));
+      if (now >= 1) { this.revision++; events.push({ partId: id, what: { kind: 'wire' }, amps: Math.abs(amps), volts: Math.abs(amps) * CLIP_LEAD.ohms, watts: amps * amps * CLIP_LEAD.ohms }); }
+    }
     const m = this.meter;
     if (!m.fuseBlown) {
-      m.fuseStress = heat(m.fuseStress, (meterAmps / MULTIMETER.fuseAmps) ** 2, MULTIMETER.fuseHeatSeconds);
+      m.fuseStress = heat(m.fuseStress, (meterAmps / meterFuse(m.mode)) ** 2, MULTIMETER.fuseHeatSeconds);
       if (m.fuseStress >= 1) {
         m.fuseBlown = true;
-        const volts = meterAmps * (MULTIMETER.shuntOhms + MULTIMETER.leadOhms);
+        const volts = meterAmps * meterOhms(m.mode);
         events.push({ partId: 'meter', what: { kind: 'meterFuse' }, amps: Math.abs(meterAmps), volts, watts: Math.abs(volts * meterAmps) });
       }
     }
+    for (const [p, load] of loads) if (p.run) this.turn(p, load.amps, dt);
+    events.push(...this.relays());
     return events;
+  }
+
+  private turn(p: Part, amps: number, dt: number) {
+    if (p.spec.kind !== 'motor' || !p.fit || !p.run) return;
+    const powered = Math.abs(amps) > 0.01 && !p.failed, before = p.run;
+    if (!powered && before.omega === 0 && before.out === 0) return;
+    p.run = stepMachine(p.spec.machine, p.fit, before, powered ? MOTOR.k * amps : 0, powered ? MOTOR.k ** 2 / p.actual : 0, powered, dt);
+    if (Math.abs(p.run.omega - before.omega) > 1e-4 || p.run.height !== before.height) this.revision++;
+  }
+
+  /** Lets the armatures follow their coils, and works out what a coil does when its current is cut. */
+  private relays(): FailureEvent[] {
+    const events: FailureEvent[] = [];
+    for (const p of this.parts) {
+      if (p.spec.kind !== 'relay' || p.failed) continue;
+      const { amps, volts } = this.state(p.id), before = p.coil ?? 0;
+      if (Math.abs(before) > 0.005 && Math.abs(amps) < Math.abs(before) * 0.3) events.push(...this.kickBack(p, before));
+      p.coil = amps;
+      const closed = Math.abs(volts) > (p.closed ? RELAY.dropVolts : RELAY.pullVolts);
+      if (closed !== p.closed) { p.closed = closed; this.revision++; }
+    }
+    return events;
+  }
+  /** A coil keeps its current going for a moment, whatever is in the way. Only stray capacitance limits the voltage that takes. */
+  private kickBack(relay: Part, amps: number): FailureEvent[] {
+    const pushes = Math.sqrt(RELAY.coilHenry / RELAY.strayFarad), [a1, a2] = ['a1', 'a2'].map((pin) => this.node(`${relay.id}.${pin}`));
+    const now = solve([...this.solved().elements.filter((e) => e.id !== relay.id), { kind: 'source', id: relay.id, plus: a2, minus: a1, volts: amps * pushes, ohms: pushes }]);
+    this.kick = { volts: Math.abs(now.volts(a2) - now.volts(a1)), count: (this.kick?.count ?? 0) + 1 };
+    return this.parts.flatMap((q) => {
+      if (q.spec.kind !== 'transistor' || q.failed) return [];
+      const c = this.node(`${q.id}.c`), e = this.node(`${q.id}.e`), volts = now.connected(c, e) ? now.volts(c) - now.volts(e) : 0;
+      if (volts < TRANSISTOR.maxVolts) return [];
+      q.failed = true; q.stress = 1; this.revision++;
+      return [{ partId: q.id, what: q.spec, amps, volts, watts: amps * volts }];
+    });
   }
 
   /** An independent copy, for looking ahead without touching the real bench. */
@@ -303,6 +414,7 @@ export class Bench {
     copy.present = new Set(this.present);
     copy.nextId = this.nextId;
     copy.board = this.board;
+    copy.leadStress = new Map(this.leadStress);
     return copy;
   }
 }

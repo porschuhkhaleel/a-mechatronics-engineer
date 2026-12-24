@@ -1,6 +1,6 @@
 import type { Bench } from './bench';
 import { present, type Applied } from './faults';
-import { attached, judge, type Goal, type MeasureTask, type Problem } from './judge';
+import { attached, forMachine, judge, type AnyGoal, type MeasureTask, type Problem } from './judge';
 import type { Plan } from './layout';
 import { partName, type Part } from './parts';
 
@@ -19,11 +19,42 @@ const LOOK: Record<Problem, string> = {
   dependent: 'Look at the one wire that joins the two LEDs. All the current of the first has to go through the second.',
   notOnBoard: 'Look at the breadboard: five holes in a column are one piece of metal.',
   burntLed: 'Look at the LED itself. Dark, brown plastic means it is finished.',
+  noMotor: 'Look at the shelf at the back of the bench.',
+  burntMotor: 'Look at the motor. Click it to fit a new one.',
+  wrongLoad: 'Look at the shelf: the big crate is there. Set it on the hook.',
+  stopped: 'Look along the path from battery plus, one lead at a time, and stop where nothing continues.',
+  stalled: 'Look at the two gears. The big one divided by the small one is how many times stronger it gets.',
+  backwards: 'Look at the two leads on the motor.',
+  slips: 'Look at the belt, and at the screw that tightens it.',
+  tooSlow: 'Look at what the motor has to drag along: bearing, belt and load.',
+  overload: 'Look at the gears: a small one on the motor and a big one on the drum is slow and strong.',
+  fuseBlows: 'Look at the number on the fuse, and at what the motor takes while it starts.',
+  partDies: 'Look at the part that got hot, and at what is written on it.',
+  wouldDie: 'Look at the coil of the relay, and at the diode on the shelf.',
+  noFuse: 'Look at the red lead that leaves the battery.',
+  fuseTooBig: 'Look at the number on the fuse. A blocked motor takes about 5 A.',
   openLoop: 'Look along the path from battery plus, one connection at a time, and stop where nothing continues.',
 };
 
+/** The first step of help for machines, by what is wrong. */
+const MACHINE_NUDGE: Partial<Record<Problem, string>> = {
+  wrongLoad: 'It works, but this is not the load the customer has in mind.',
+  stalled: 'It growls because it is not strong enough. You cannot change the motor, but you can change what it drives.',
+  backwards: 'The motor goes the way the current goes through it.',
+  slips: 'The motor turns faster than the thing it drives. Something between them is not holding on.',
+  tooSlow: 'It works too hard. Switch off and turn things by hand.',
+  overload: 'It moves, but listen to the motor. Which gears would make its life easier?',
+  fuseBlows: 'The fuse has to survive the start. How much did the motor take then, and for how long?',
+  noFuse: 'All the current of the motor has to pass through the fuse, so it belongs in the loop, close to battery plus.',
+  fuseTooBig: 'Your fuse sleeps through a jam. It has to be smaller than what a blocked motor takes.',
+  wouldDie: 'Everything is fine until the moment you switch off. What in this circuit does not like its current being cut?',
+  partDies: 'One part has to carry more than it is made for. Read what is written on the parts.',
+  short: 'Do not flip that switch yet. Current can run from battery plus to battery minus without passing through anything that slows it.',
+  switchBypassed: 'Follow each lead with your finger. One of them lets current go around the switch.',
+};
+
 /** One nudge about whatever is most in the way right now. Looks ahead with the switch closed, so it can warn before a part burns. */
-export function hintFor(bench: Bench, goal: Goal): string {
+export function hintFor(bench: Bench, goal: AnyGoal): string {
   // What is really wrong, even on jobs where the professor only talks about symptoms.
   const verdict = judge(bench, { ...goal, symptomsOnly: false });
   if (verdict.passed) {
@@ -33,7 +64,14 @@ export function hintFor(bench: Bench, goal: Goal): string {
   const loose = (p: Part) => attached(bench, p).filter((x) => !x).length;
   const wired = bench.parts.filter((p) => loose(p) < 2);
   const dead = wired.find((p) => p.failed);
-  if (dead) return `The ${partName(dead.spec)} is burnt out and blocks the current. Bin it with a right-click and take a fresh one.`;
+  if (dead?.spec.kind === 'motor') return 'The motor is burnt out. Click it to fit a new one, and find out what it was fighting before you switch on again.';
+  if (dead) return `The ${partName(dead.spec)} is burnt out and blocks the current. ${forMachine(goal) ? 'Set a fresh one down on top of it: it takes over the leads.' : 'Bin it with a right-click and take a fresh one.'}`;
+  if (forMachine(goal)) {
+    const known = verdict.problem && MACHINE_NUDGE[verdict.problem];
+    if (known) return known;
+    const hanging = wired.find((p) => loose(p) > 0);
+    return hanging ? `The ${partName(hanging.spec)} has a terminal with nothing clipped to it. Compare it with the drawing on the ticket.` : verdict.text;
+  }
 
   switch (verdict.problem) {
     case 'noLed': return bench.parts.some((p) => p.spec.kind === 'led') ? 'One LED is not enough for this job. There are more on the shelf.' : 'You need something that glows. The LEDs are on the shelf at the back.';
@@ -58,10 +96,14 @@ export function hintFor(bench: Bench, goal: Goal): string {
     : 'Trace the path from battery plus with your finger. Somewhere it comes back without passing through every part.';
 }
 
-export function helpFor(bench: Bench, goal: Goal, now: { plan?: Plan; faults?: Applied[]; task?: MeasureTask }): Help {
+export function helpFor(bench: Bench, goal: AnyGoal, now: { plan?: Plan; faults?: Applied[]; task?: MeasureTask }): Help {
   const left = (now.faults ?? []).filter((f) => present(bench, now.plan!, f));
   if (left.length) {
     const [f] = left, more = left.length > 1 ? 'There is more than one thing wrong, so take them one at a time. ' : '';
+    if (f.fault.proof.motor) return {
+      nudge: `${more}Compare its running current with what the ticket says is healthy. Then switch off, and click its parts to feel them by hand.`,
+      look: 'Look at how the turning gets from the motor to the other end: belt, bearing, and whatever could be stuck in between.',
+    };
     return {
       nudge: `${more}Keep the black probe on battery minus and walk the red one along the path from plus. Where the voltage suddenly changes, or refuses to, is where to dig.`,
       look: `Look in this area: ${f.zone}. ${f.fault.proof.on ? 'Measure the volts across each thing in it with the switch on.' : 'Switch off, then measure each thing in it on its own.'}`,

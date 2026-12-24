@@ -1,6 +1,10 @@
-import { BATTERY_9V, LEDS, MULTIMETER, RESISTOR, type LedColour } from '../content/partsData';
+import { MACHINES } from '../content/machines';
+import { BATTERY_12V, BATTERY_9V, DIODE, LEAD_LIMIT, LEDS, MOTOR, RESISTOR, TRANSISTOR, type LedColour } from '../content/partsData';
 import type { Bench, FailureEvent } from './bench';
-import { TERMINALS, partName, type Part, type PartSpec } from './parts';
+import { judgeMachine, type MachineGoal } from './machineJudge';
+import { rpm } from './mechanics';
+import { inSeries, meterFuse } from './multimeter';
+import { TERMINALS, isBattery, partName, type Part, type PartSpec } from './parts';
 
 /** What a job's circuit has to do. Judged by running it, never by comparing layouts. */
 export interface Goal {
@@ -21,10 +25,16 @@ export interface Goal {
   symptomsOnly?: boolean;
 }
 
-/** One measurement a job asks for: volts across a part, or the current through it. */
+/** A circuit of LEDs, or a machine. */
+export type AnyGoal = Goal | MachineGoal;
+export const forMachine = (g: AnyGoal): g is MachineGoal => 'machine' in g;
+
+/** One measurement a job asks for: volts across a part, or the current through it. watch: a machine has to be seen turning. */
 export interface MeasureTask {
-  id: string; text: string; mode: 'dcv' | 'ma';
-  part: 'led' | 'resistor' | 'battery9v'; colour?: LedColour;
+  id: string; text: string; mode: 'dcv' | 'ma' | 'amp' | 'watch';
+  part: 'led' | 'resistor' | 'battery9v' | 'motor' | 'relay'; colour?: LedColour;
+  /** Which way it has to be turning, and with what on the hook. */
+  way?: 1 | -1; kg?: number;
   /** What the professor says about it. {value} is the reading. */
   done: string;
   /** LEDs that have to be glowing meanwhile, where the reading is about all of them. */
@@ -35,13 +45,14 @@ export interface MeasureTask {
 }
 
 export type Problem =
-  | 'noLed' | 'openLoop' | 'reversedLed' | 'tooDim' | 'tooBright' | 'short' | 'burntLed' | 'overdriven' | 'switchBypassed' | 'dependent' | 'notOnBoard' | 'meterAcross';
+  | 'noLed' | 'openLoop' | 'reversedLed' | 'tooDim' | 'tooBright' | 'short' | 'burntLed' | 'overdriven' | 'switchBypassed' | 'dependent' | 'notOnBoard' | 'meterAcross'
+  | 'noMotor' | 'burntMotor' | 'wrongLoad' | 'stopped' | 'stalled' | 'backwards' | 'slips' | 'tooSlow' | 'overload' | 'fuseBlows' | 'partDies' | 'wouldDie' | 'noFuse' | 'fuseTooBig';
 
 export interface Verdict { passed: boolean; problem: Problem | null; text: string }
 
 export function ampsText(amps: number): string {
   const ma = Math.abs(amps) * 1000;
-  if (ma >= 1000) return `${(ma / 1000).toFixed(1)} A`;
+  if (ma >= 995) return `${(ma / 1000).toFixed(1)} A`;
   return `${ma >= 10 ? Math.round(ma) : ma >= 1 ? ma.toFixed(1) : ma.toFixed(2)} mA`;
 }
 
@@ -88,7 +99,7 @@ export function diagnose(bench: Bench, goal: Goal = LIT): Verdict {
   if (enough(lit, goal)) return { passed: true, problem: null, text: '' };
 
   for (const p of bench.parts) {
-    if (p.spec.kind !== 'battery9v') continue;
+    if (!isBattery(p)) continue;
     const amps = bench.state(p.id).amps;
     if (amps > BATTERY_9V.maxAmps) {
       return fail('short', `${ampsText(amps)} is pouring straight out of the battery and back in. That is a short circuit: nothing in the path is holding the current down.`);
@@ -133,7 +144,8 @@ export function attached(bench: Bench, p: Part): boolean[] {
 }
 
 /** Decides whether the goal is met, by running a copy of the bench into the future. */
-export function judge(bench: Bench, goal: Goal): Verdict {
+export function judge(bench: Bench, goal: AnyGoal): Verdict {
+  if (forMachine(goal)) return judgeMachine(bench, goal);
   const no = (problem: Problem, text: string): Verdict => ({ passed: false, problem, text });
   const ahead = bench.clone();
   const setAll = (b: Bench, closed: boolean) => {
@@ -172,9 +184,23 @@ export function judge(bench: Bench, goal: Goal): Verdict {
   return { passed: true, problem: null, text: '' };
 }
 
+/** A motor only counts once it is turning, with the right load on it: the start surge is another number. */
+const working = (p: Part, task: MeasureTask) => !p.run || (Math.abs(p.run.out) > 0.5 && (!task.kg || p.fit?.kg === task.kg) && settled(p));
+const settled = (p: Part) => Math.abs(p.run!.omega) > 80; // rad/s: half speed or more
+/** The same with a clamp around a lead. */
+export function clamped(bench: Bench, wire: string, task: MeasureTask): { value: number; backwards: boolean } | null {
+  const amps = bench.wireAmps(wire), p = bench.parts.find((x) => x.spec.kind === task.part && !x.failed);
+  if (!inSeries(task.mode as 'ma') || !p || Math.abs(amps) < 0.01 || !working(p, task)) return null;
+  return Math.abs(Math.abs(amps) - Math.abs(bench.state(p.id).amps)) < 0.03 * Math.abs(amps) ? { value: Math.abs(amps), backwards: false } : null;
+}
+
 /** What the meter shows, if it is really measuring what the task asks for right now. */
 export function measured(bench: Bench, task: MeasureTask): { value: number; backwards: boolean } | null {
   const { meter } = bench;
+  if (task.mode === 'watch') {
+    const p = bench.parts.find((x) => x.spec.kind === 'motor'), speed = rpm(p?.run?.out ?? 0) * (task.way ?? 1);
+    return speed > 5 && (!task.kg || p!.fit?.kg === task.kg) ? { value: speed, backwards: false } : null;
+  }
   if (meter.mode !== task.mode || !meter.red || !meter.black) return null;
   if (task.lit && bench.parts.filter((p) => isLed(p) && bench.light(p.id) > 0.001).length < task.lit) return null;
   const { value } = bench.reading();
@@ -182,8 +208,8 @@ export function measured(bench: Bench, task: MeasureTask): { value: number; back
     if (p.spec.kind !== task.part || p.failed || (task.colour && !(isLed(p) && p.spec.colour === task.colour))) continue;
     const { amps, volts } = bench.state(p.id);
     if (task.part !== 'battery9v' && Math.abs(amps) < 0.001) continue; // nothing is running through it
-    if (task.mode === 'ma') {
-      if (Math.abs(value) > MULTIMETER.fuseAmps) continue; // that is the fuse going, not a measurement
+    if (inSeries(task.mode as 'ma')) {
+      if (Math.abs(value) > meterFuse(meter.mode) || !working(p, task)) continue; // that is the fuse going, not a measurement
       if (Math.abs(amps) > 0.001 && Math.abs(Math.abs(value) - Math.abs(amps)) < 0.02 * Math.abs(amps)) return { value, backwards: value < 0 };
       continue;
     }
@@ -206,8 +232,25 @@ export function explainFailure(e: FailureEvent): string {
     case 'battery9v':
       return `The battery was pushing out ${ampsText(e.amps)} and cooked itself. With almost nothing in the path to slow it, current runs wild: that is a short circuit.`;
     case 'meterFuse':
-      return `${ampsText(e.amps)} went through the meter, and its fuse blew at ${ampsText(MULTIMETER.fuseAmps)} to save it. In mA mode the meter is almost a plain wire, so put it in the loop, never across a battery.`;
+      if (e.amps < 8) return `${ampsText(e.amps)} went through the meter, and its 500 mA fuse blew. A motor takes amps, not milliamps: use the 10A= position for it.`;
+      return `${ampsText(e.amps)} went through the meter, and its fuse blew to save it. In a current mode the meter is almost a plain wire, so put it in the loop, never across a battery.`;
     case 'switch':
-      return 'The switch failed.';
+      return `The little switch had to carry ${ampsText(e.amps)}, and its contacts are made for ${ampsText(e.what.amps ?? 0)}. They burnt off, so let it work a relay instead.`;
+    case 'battery12v':
+      return `The battery was pushing out ${ampsText(e.amps)} and gave up. It is made for ${BATTERY_12V.maxAmps} A at the very most.`;
+    case 'wire':
+      return `${ampsText(e.amps)} went through a lead made for ${LEAD_LIMIT.maxAmps} A, and it burnt through. A fuse would have gone first, and a fuse is cheaper.`;
+    case 'fuse':
+      return e.amps > 12 ? `${ampsText(e.amps)} went through the ${e.what.amps} A fuse, so it opened. That much means a short circuit: find it before you put in a new fuse.`
+        : `The motor took ${ampsText(e.amps)} for too long, so the ${e.what.amps} A fuse opened. Either the motor is working too hard, or the fuse is too small.`;
+    case 'motor':
+      return `The motor took ${ampsText(e.amps)} until its winding burnt. It is made for ${MOTOR.maxAmps} A: a ${MACHINES[e.what.machine].name.toLowerCase()} that cannot turn makes no back-EMF, so nothing holds the current down.`;
+    case 'transistor':
+      return e.volts > TRANSISTOR.maxVolts ? `Switching off the relay coil threw ${Math.round(e.volts / 10) * 10} V at the transistor, and it is made for ${TRANSISTOR.maxVolts} V. A coil keeps its current going whatever is in the way, so give that current a detour: a diode across the coil.`
+        : `${ampsText(e.amps)} went through the transistor, and it is made for ${ampsText(TRANSISTOR.maxAmps)}. Something let the current go around the coil.`;
+    case 'diode':
+      return `${ampsText(e.amps)} went through the diode, and it is made for ${DIODE.maxAmps} A. The end with the ring has to face plus, so that it blocks while the coil is on.`;
+    default:
+      return 'That part is finished.';
   }
 }

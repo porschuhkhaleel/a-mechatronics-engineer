@@ -1,8 +1,8 @@
-import { MULTIMETER as M } from '../content/partsData';
+import { MULTIMETER as M, TEN_AMP } from '../content/partsData';
 import { solve, type Element, type Solution } from './solver';
 
-export type MeterMode = 'off' | 'dcv' | 'acv' | 'ohm' | 'cont' | 'ma';
-export const METER_MODES: MeterMode[] = ['off', 'dcv', 'acv', 'ohm', 'cont', 'ma'];
+export type MeterMode = 'off' | 'dcv' | 'acv' | 'ohm' | 'cont' | 'ma' | 'amp';
+export const METER_MODES: MeterMode[] = ['off', 'dcv', 'acv', 'ohm', 'cont', 'ma', 'amp'];
 
 export interface Meter {
   mode: MeterMode;
@@ -11,7 +11,12 @@ export interface Meter {
   black: string | null;
   fuseBlown: boolean;
   fuseStress: number;
+  /** The better meter from the shop: one more digit. */
+  fine?: boolean;
 }
+export const inSeries = (mode: MeterMode) => mode === 'ma' || mode === 'amp';
+export const meterFuse = (mode: MeterMode) => (mode === 'amp' ? TEN_AMP.fuseAmps : M.fuseAmps);
+export const meterOhms = (mode: MeterMode) => (mode === 'amp' ? TEN_AMP.shuntOhms : M.shuntOhms) + M.leadOhms;
 
 export interface Reading {
   /** V, ohm or A. Infinity for an open circuit. */
@@ -39,12 +44,13 @@ const RANGES: Record<Exclude<MeterMode, 'off'>, Range[]> = {
   ohm: OHMS,
   cont: OHMS.slice(0, 2),
   ma: [r(19.99, 1e3, 2, 'mA'), r(199.9, 1e3, 1, 'mA'), r(500, 1e3, 0, 'mA')],
+  amp: [r(19.99, 1, 2, 'A')],
 };
 
 /** Turns a value into what a 3 1/2 digit auto-ranging display shows. */
-export function formatReading(value: number, mode: MeterMode, flickerCounts = 0): { text: string; unit: string } {
+export function formatReading(value: number, mode: MeterMode, flickerCounts = 0, fine = false): { text: string; unit: string } {
   if (mode === 'off') return { text: '', unit: '' };
-  const ranges = RANGES[mode];
+  const ranges = fine ? RANGES[mode].map((x) => ({ ...x, decimals: x.decimals + 1 })) : RANGES[mode];
   for (const range of ranges) {
     const step = 10 ** -range.decimals;
     const shown = Math.round((value * range.scale) / step) * step;
@@ -70,7 +76,7 @@ function voltmeter(meter: Meter): Element {
 export function measure(elements: Element[], meter: Meter): { solution: Solution; reading: Reading } {
   const done = (solution: Solution, value: number, extra: Partial<Reading> = {}) => ({
     solution,
-    reading: { value, live: false, beep: false, ...formatReading(value, meter.mode), ...extra },
+    reading: { value, live: false, beep: false, ...formatReading(value, meter.mode, 0, meter.fine), ...extra },
   });
   const { mode } = meter;
   const connected = mode !== 'off' && meter.red && meter.black && meter.red !== meter.black;
@@ -86,10 +92,10 @@ export function measure(elements: Element[], meter: Meter): { solution: Solution
     return done(solution, mode === 'acv' ? 0 : solution.amps(PROBE) * M.voltsInputOhms);
   }
 
-  if (mode === 'ma') {
+  if (inSeries(mode)) {
     if (meter.fuseBlown) return done(solve(elements), 0);
     const solution = solve([
-      ...elements, { kind: 'resistor', id: PROBE, a: meter.red!, b: meter.black!, ohms: M.shuntOhms + M.leadOhms },
+      ...elements, { kind: 'resistor', id: PROBE, a: meter.red!, b: meter.black!, ohms: meterOhms(mode) },
     ]);
     return done(solution, solution.amps(PROBE));
   }

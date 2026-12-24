@@ -103,3 +103,70 @@ export const MULTIMETER = {
   continuityOhms: 30, // ohm, beeps below this
   liveWarningVolts: 0.05, // V on the probes that means "circuit is powered"
 };
+
+// ---- the workshop ----
+export const BATTERY_12V = {
+  name: '12 V workshop battery',
+  emfVolts: 12.0, // V, nominal (a full lead-acid battery rests nearer 12.7 V)
+  internalOhms: 0.03, // ohm, sealed 7 Ah lead-acid: it can push out hundreds of amps
+  maxAmps: 100, // A, for a moment
+  heatSeconds: 30,
+};
+/** A lead-acid battery somebody left the lights on with. */
+export const FLAT_12V = { emfVolts: 7.5, internalOhms: 1.2 };
+
+export const LEAD_LIMIT = {
+  maxAmps: 7.5, // A, thin clip lead of about 0.5 mm2
+  heatSeconds: 12, // the insulation of a real one softens within half a minute at twice its limit
+};
+
+export const MOTOR = {
+  name: '12 V motor',
+  ohms: 2, // ohm, winding and brushes of a 15 W brushed motor
+  k: 0.045, // V per rad/s and N m per A: the same number in SI units
+  friction: 0.004, // N m, brushes and its own bearings
+  drag: 5e-6, // N m per rad/s, grease and iron losses
+  inertia: 5e-5, // kg m2, armature
+  maxAmps: 2, // A, continuous. Stalled it draws nearly three times that
+  heatSeconds: 40, // a stalled motor of this size really lasts a minute or two; sped up
+};
+
+export const FUSES = [1, 2, 3, 5, 10, 15]; // A, common sizes
+export const FUSE = {
+  ohmAmps: 0.1, // V dropped at the rated current, typical for glass fuses
+  holds: 1.25, // times its rating: carried for a long time, as real fuses do
+  heatSeconds: 0.5, // medium-acting: lets a short surge pass
+};
+
+export const RELAY = {
+  name: 'Relay',
+  coilOhms: 270, // ohm, about 44 mA at 12 V: the usual sugar-cube relay
+  coilHenry: 0.4, // H, typical for that coil with the armature pulled in
+  strayFarad: 1e-9, // F, winding and wiring; decides how high a bare coil can kick
+  pullVolts: 8.4, // V, 70 % of 12 V
+  dropVolts: 1.2, // V, 10 %
+  contactOhms: 0.05, maxAmps: 10, heatSeconds: 10,
+};
+
+export const TRANSISTOR = {
+  name: 'Transistor (NPN)',
+  baseVolts: 0.7, // V, base to emitter when on
+  onAmps: 5e-4, // A into the base that counts as "on" here
+  onOhms: 1.5, // ohm, fully on: about 0.1 V at relay currents
+  maxAmps: 0.8, // A, BC337 collector limit
+  maxVolts: 45, // V, BC337 collector to emitter
+  heatSeconds: 0.6,
+};
+
+export const DIODE = {
+  name: 'Diode',
+  forwardVolts: 0.8, testAmps: 1, // V at A: 1N4007
+  maxAmps: 1, heatSeconds: 3,
+};
+
+export const HBRIDGE = { name: 'H-bridge', contactOhms: 0.03 };
+/** A dainty panel switch, only made for signals. */
+export const SMALL_SWITCH = { name: 'Small panel switch', heatSeconds: 12 };
+
+/** The unfused 10 A socket of cheap meters gets a fuse here. */
+export const TEN_AMP = { shuntOhms: 0.01, fuseAmps: 10 };

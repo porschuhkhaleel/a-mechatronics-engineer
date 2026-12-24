@@ -25,5 +25,16 @@ export const PAGES: Page[] = [
   { id: 'gap', title: 'A gap shows the full voltage', picture: PICTURES.gap, text: 'No current flows through a break, so nothing else takes a share. The whole battery voltage ends up across the gap.' },
   { id: 'shorted', title: 'Failed short', picture: PICTURES.shorted, text: 'Some parts fail as a gap, others as a plain wire. Current keeps flowing, but almost no voltage sits across them.' },
   { id: 'flat', title: 'A tired battery', picture: PICTURES.flat, text: 'The label only says what it was when new. Measure it, first on its own and then with the circuit switched on.' },
+  { id: 'direction', title: 'Which way a motor turns', picture: PICTURES.direction, text: 'A DC motor turns the way the current runs through it. Swap its two leads and it turns the other way.' },
+  { id: 'motor', title: 'A motor pushes back', picture: PICTURES.motor, text: 'A turning motor makes a voltage of its own, back-EMF, that holds the current down. At the start there is none, so it takes several times as much.' },
+  { id: 'stall', title: 'Load costs current', picture: PICTURES.stall, text: 'The heavier the load, the slower a motor turns and the more current it takes. Stalled, it takes the most, and all of it becomes heat.' },
+  { id: 'gears', title: 'Gears', picture: PICTURES.gears, text: 'A small gear driving a big one gives up speed and gains strength in the same proportion. The motor then feels only a fraction of the load.' },
+  { id: 'fuses', title: 'Choosing a fuse', picture: PICTURES.fuses, text: 'It has to be bigger than the running current and smaller than the current of a stuck motor. A short extra peak at the start does it no harm.' },
+  { id: 'relay', title: 'The relay', picture: PICTURES.relay, text: 'A small current through the coil makes a magnet, and the magnet closes a contact for a big one. The two circuits never touch.' },
+  { id: 'transistor', title: 'A transistor as a switch', picture: PICTURES.transistor, text: 'A few milliamps into the base let a much bigger current through from collector to emitter. The base needs a resistor, just like an LED.' },
+  { id: 'flyback', title: 'A coil kicks back', picture: PICTURES.flyback, text: 'Cut the current of a coil and it pushes the voltage up to hundreds of volts to keep going. A diode across it, ring towards plus, gives that current a way round.' },
+  { id: 'hbridge', title: 'The H-bridge', picture: PICTURES.hbridge, text: 'Two switches across from each other send current through the motor one way, the other two send it back. Two on the same side are a short circuit.' },
+  { id: 'belt', title: 'Belt tension', picture: PICTURES.belt, text: 'Too slack and the belt slips and squeals, too tight and it drags on the bearing. It should give about a thumb when you push it.' },
+  { id: 'bearing', title: 'Listen to the current', picture: PICTURES.bearing, text: 'A bad bearing makes the motor work harder, and that shows up as current. Then switch off and turn it by hand: gravel means worn.' },
 ];
 export const page = (id: string) => PAGES.find((p) => p.id === id);

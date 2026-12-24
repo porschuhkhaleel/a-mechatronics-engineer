@@ -246,7 +246,7 @@ export class Game {
   private get undone(): MeasureTask[] { return (this.job.tasks ?? []).filter((t) => !this.readings.has(t.id)); }
   private showTasks() {
     const { tasks } = this.job;
-    this.hud.tasks(tasks ? [{ text: this.job.goal.lit > 1 ? 'Both LEDs glow' : 'The LED glows', done: this.works }, ...tasks.map((t) => ({ text: t.text, done: this.readings.has(t.id), value: this.readings.get(t.id) }))] : []);
+    this.hud.tasks(tasks ? [{ text: this.job.works ?? 'The LED glows', done: this.works }, ...tasks.map((t) => ({ text: t.text, done: this.readings.has(t.id), value: this.readings.get(t.id) }))] : []);
   }
 
   /** Watches the probes for the measurements a job asks for. A reading has to be held for a moment. */

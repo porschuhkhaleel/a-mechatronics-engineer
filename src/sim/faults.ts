@@ -1,7 +1,10 @@
 import { FAULTS, type FaultData } from '../content/faults';
+import { MACHINES, TENSION } from '../content/machines';
 import { Bench } from './bench';
 import { BOARD, isHole, isRail, strip } from './board';
 import { layOut, terminalOf, type Plan, type Tags } from './layout';
+import { machineSymptom, theMachine } from './machineJudge';
+import { rpm, type Fit } from './mechanics';
 import { formatReading } from './multimeter';
 import { TERMINALS } from './parts';
 import type { Rng } from './rng';
@@ -15,7 +18,7 @@ export interface Applied extends Candidate {
   /** Where a moved wire ended up. */
   movedTo?: string;
 }
-export interface FaultSetup { pool: string[]; count: number; /** Always this fault, at this place. */ always?: { id: string; tag: string } }
+export interface FaultSetup { pool: string[]; count: number; /** One fault from each group instead of count from the pool. */ groups?: string[][]; /** Always this fault, at this place. */ always?: { id: string; tag: string } }
 
 export interface Option { text: string; right?: boolean; why: string }
 export interface Question { question: string; options: Option[]; /** Faults behind the false claims, for checking they are false. */ rivals?: Candidate[] }
@@ -23,11 +26,15 @@ export interface Question { question: string; options: Option[]; /** Faults behi
 const nameOf = (x: { tag: string; name?: string }) => x.name ?? x.tag;
 const holeEnd = (end: string) => !end.includes('.') && !isRail(`bb.${end}`);
 
+/** What a mechanical fault does to the way a machine is set up. */
+const FIT: Partial<Record<string, Fit>> = { slack: { tension: TENSION.slack }, tight: { tension: TENSION.tight }, worn: { bearing: 'worn' }, jam: { jam: true } };
+const fits = (machine: string, effect: string) => (effect === 'slack' || effect === 'tight' ? !!MACHINES[machine].belt : true);
+
 export function candidates(plan: Plan, pool: string[]): Candidate[] {
   const kinds = FAULTS.filter((f) => pool.includes(f.id));
   return kinds.flatMap((fault) => (fault.on === 'wire'
     ? plan.wires.filter((w) => fault.effect !== 'moved' || holeEnd(w.a) || holeEnd(w.b))
-    : plan.parts.filter((p) => p.spec.kind === fault.on)
+    : plan.parts.filter((p) => p.spec.kind === fault.on && (p.spec.kind !== 'motor' || fits(p.spec.machine, fault.effect)))
   ).map((x) => ({ fault, tag: x.tag, zone: x.zone ?? 'circuit', name: nameOf(x) })));
 }
 
@@ -35,6 +42,7 @@ export function candidates(plan: Plan, pool: string[]): Candidate[] {
 export function pickFaults(plan: Plan, setup: FaultSetup, rng: Rng, avoid: string[] = []): Candidate[] {
   let left = candidates(plan, setup.pool);
   if (setup.always) return left.filter((c) => c.fault.id === setup.always!.id && c.tag === setup.always!.tag);
+  if (setup.groups) return setup.groups.flatMap((pool) => pickFaults(plan, { pool, count: 1 }, rng, avoid));
   const chosen: Candidate[] = [];
   while (chosen.length < setup.count) {
     const fresh = left.filter((c) => !avoid.includes(c.fault.id));
@@ -52,7 +60,8 @@ export function applyFault(bench: Bench, tags: Tags, c: Candidate): Applied {
   const id = tags[c.tag], applied: Applied = { ...c, id, what: c.fault.what(c.name) };
   switch (c.fault.effect) {
     case 'broken': bench.tamperWire(id, { broken: true }); break;
-    case 'open': case 'short': case 'flat': bench.tamperPart(id, { fault: c.fault.effect }); break;
+    case 'open': case 'short': case 'flat': case 'stuck': bench.tamperPart(id, { fault: c.fault.effect }); break;
+    case 'slack': case 'tight': case 'worn': case 'jam': bench.tamperPart(id, { fit: { ...bench.part(id)!.fit, ...FIT[c.fault.effect] } }); break;
     case 'times100': {
       const p = bench.part(id)!;
       if (p.spec.kind === 'resistor') bench.tamperPart(id, { spec: { kind: 'resistor', ohms: p.spec.ohms * 100 }, actual: p.actual * 100 });
@@ -86,6 +95,12 @@ export function present(bench: Bench, plan: Plan, a: Applied): boolean {
   if (a.fault.effect === 'broken') return !!wire;
   if (a.fault.effect === 'moved') return !!wire && (wire.a === a.movedTo || wire.b === a.movedTo);
   if (!part) return false;
+  switch (a.fault.effect) {
+    case 'slack': return part.fit!.tension! < TENSION.good;
+    case 'tight': return part.fit!.tension! >= TENSION.tight;
+    case 'worn': return part.fit!.bearing === 'worn';
+    case 'jam': return !!part.fit!.jam;
+  }
   if (a.fault.effect !== 'swapped') return true;
   if (part.holes) return part.holes[0] === `bb.${plan.parts.find((p) => p.tag === a.tag)!.at![1]}`;
   const look = bench.clone();
@@ -95,6 +110,7 @@ export function present(bench: Bench, plan: Plan, a: Applied): boolean {
 
 /** Puts things right the obvious way: takes out the damaged item and fits a new one as drawn. */
 export function repair(bench: Bench, tags: Tags, plan: Plan, a: Applied) {
+  if (FIT[a.fault.effect]) { bench.fit(a.id, { tension: MACHINES[(bench.part(a.id)!.spec as { machine: string }).machine].belt && TENSION.good, bearing: 'good', jam: false }); return; }
   if (bench.part(a.id)) bench.removePart(a.id); else bench.removeWire(a.id);
   layOut(bench, { parts: plan.parts.filter((p) => p.tag === a.tag), wires: [] }, tags);
   for (const w of plan.wires) if (!bench.wires.some((x) => x.id === tags[w.tag])) layOut(bench, { parts: [], wires: [w] }, tags);
@@ -109,22 +125,29 @@ function measureAt(plan: Plan, c: Candidate, faults: Candidate[]): number {
   for (const f of faults) applyFault(b, tags, f);
   let ends: string[];
   if (wire) ends = [terminalOf(tags, wire.a), terminalOf(tags, wire.b)];
+  else if (c.fault.proof.pins) ends = c.fault.proof.pins.map((pin) => `${id}.${pin}`);
   else { const p = b.part(id)!; ends = p.holes ? [...p.holes] : TERMINALS[part!.spec.kind].map((t) => `${id}.${t.pin}`); }
+  const on = c.fault.proof.on;
+  for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, on);
+  if (c.fault.proof.motor) { b.tick(2.5); return Math.abs(b.state(id).amps); }
+  if (on) b.tick(0.3); // time for relays to pull in
   b.meter.mode = c.fault.proof.mode;
   b.placeProbe('red', ends[0]); b.placeProbe('black', ends[1]);
-  for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, c.fault.proof.on);
   return b.reading().value;
 }
 export const proofValue = (plan: Plan, c: Candidate, faulty: boolean) => measureAt(plan, c, faulty ? [c] : []);
 
 /** Whether the evidence for a candidate fault would also be seen on a board that really has these faults. */
 export function claimHolds(plan: Plan, actual: Candidate[], c: Candidate): boolean {
+  if (c.fault.proof.motor) return actual.some((a) => a.fault.id === c.fault.id && a.tag === c.tag); // trying it by hand settles it
   const claim = proofValue(plan, c, true), seen = measureAt(plan, c, actual);
   if (!Number.isFinite(claim) || !Number.isFinite(seen)) return Number.isFinite(claim) === Number.isFinite(seen);
   return Math.abs(claim - seen) < 0.35 * Math.max(Math.abs(claim), Math.abs(seen), 0.05);
 }
 
 const readText = (value: number, c: Candidate) => {
+  if (c.fault.proof.motor) return `${value.toFixed(1)} A`;
+  if (c.fault.proof.mode === 'dcv' && ['wire', 'switch', 'relay'].includes(c.fault.on) && Math.abs(value) < 0.35) return 'about 0 V';
   const { text, unit } = formatReading(Math.abs(value) < 1e-4 && c.fault.proof.mode === 'dcv' ? 0 : value, c.fault.proof.mode);
   return text === 'OL' ? 'OL (no path at all)' : /^-?0\.0*\d?$/.test(text) && unit === 'mV' ? 'about 0 V' : c.fault.on === 'wire' && Math.abs(value) < 0.05 ? 'about 0 V' : `${text} ${unit}`.replace('-', '−');
 };
@@ -136,7 +159,15 @@ const shuffled = <T>(list: T[], rng: Rng) => { const a = [...list]; for (let i =
 
 /** What the LEDs looked like before the repair: those in one area, or all of them if that area has none. */
 function looked(plan: Plan, applied: Applied[], zone: string): string {
-  const b = new Bench({ seed: 1, ideal: true }), tags = layOut(b, plan), light = () => plan.parts.flatMap((p) => (p.spec.kind === 'led' ? [{ zone: p.zone, colour: p.spec.colour, amps: b.light(tags[p.tag]) }] : []));
+  const b = new Bench({ seed: 1, ideal: true }), tags = layOut(b, plan);
+  if (theMachine(b)) {
+    const speed = () => { for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, true); b.tick(2.5); return rpm(theMachine(b)!.run!.out); };
+    const good = speed();
+    for (const f of applied) applyFault(b, tags, f);
+    b.tick(2.5);
+    return machineSymptom(b, good);
+  }
+  const light = () => plan.parts.flatMap((p) => (p.spec.kind === 'led' ? [{ zone: p.zone, colour: p.spec.colour, amps: b.light(tags[p.tag]) }] : []));
   for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, true);
   const good = light();
   for (const f of applied) applyFault(b, tags, f);
@@ -157,7 +188,7 @@ export function reportFor(plan: Plan, pool: string[], applied: Applied[], rng: R
     if (rivals.length < 2) add(others, false);
     if (applied.length === 1) add(others, false);
     const where = applied.length > 1 ? ` in the ${a.zone}` : '';
-    const supplyIsFine: Option = { text: 'The battery measures 9.0 V.', why: 'True, and worth checking first. But it only clears the battery, it does not say what is broken.' };
+    const supplyIsFine: Option = { text: `The battery measures ${plan.parts.some((p) => p.spec.kind === 'battery12v') ? '12.0' : '9.0'} V.`, why: 'True, and worth checking first. But it only clears the battery, it does not say what is broken.' };
     return [
       {
         question: `What had failed${where}?`,

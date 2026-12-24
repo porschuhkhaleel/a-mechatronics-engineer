@@ -1,14 +1,22 @@
 import {
-  BATTERY_9V, FLAT_9V, LEDS, LED_FORWARD_SPREAD, RESISTOR, SHORTED_OHMS, TOGGLE_SWITCH, ledElectrical, type LedColour,
+  BATTERY_12V, BATTERY_9V, DIODE, FLAT_12V, FLAT_9V, FUSE, HBRIDGE, LEDS, LED_FORWARD_SPREAD, MOTOR, RELAY, RESISTOR, SHORTED_OHMS, SMALL_SWITCH, TOGGLE_SWITCH, TRANSISTOR, ledElectrical, type LedColour,
 } from '../content/partsData';
+import { MACHINES } from '../content/machines';
+import { atEnd, type Fit, type Run } from './mechanics';
 import type { Rng } from './rng';
 import type { Element } from './solver';
 
 export type PartSpec =
   | { kind: 'battery9v' }
-  | { kind: 'switch' }
+  /** amps: only for a dainty one that burns above that. */
+  | { kind: 'switch'; amps?: number }
   | { kind: 'resistor'; ohms: number }
-  | { kind: 'led'; colour: LedColour };
+  | { kind: 'led'; colour: LedColour }
+  | { kind: 'battery12v' } | { kind: 'fuse'; amps: number } | { kind: 'relay' } | { kind: 'transistor' } | { kind: 'diode' } | { kind: 'hbridge' }
+  | { kind: 'motor'; machine: string }
+  // Spares that go onto a machine, not into the circuit.
+  | { kind: 'gear'; teeth: number } | { kind: 'weight'; kg: number } | { kind: 'bearing' };
+export type Kind = PartSpec['kind'];
 
 export interface Part {
   id: string;
@@ -26,16 +34,35 @@ export interface Part {
   stress: number;
   failed: boolean;
   /** Hidden damage that does not show: found only by measuring. */
-  fault?: 'open' | 'short' | 'flat';
+  fault?: 'open' | 'short' | 'flat' | 'stuck';
+  /** The four switches of an H-bridge: plus to M1, minus to M1, plus to M2, minus to M2. */
+  gates?: boolean[];
+  /** Machines only: how it is set up, and what it is doing. */
+  fit?: Fit;
+  run?: Run;
+  /** A through a relay coil a moment ago. */
+  coil?: number;
 }
+export const isBattery = (p: { spec: PartSpec }) => p.spec.kind === 'battery9v' || p.spec.kind === 'battery12v';
+/** Whether it is a spare for a machine. */
+export const isSpare = (s: PartSpec) => s.kind === 'gear' || s.kind === 'weight' || s.kind === 'bearing';
 
 export interface TerminalInfo { pin: string; label: string }
 
-export const TERMINALS: Record<PartSpec['kind'], [TerminalInfo, TerminalInfo]> = {
+/** The first two are the ends that state() reports on. */
+export const TERMINALS: Record<Kind, TerminalInfo[]> = {
   battery9v: [{ pin: '+', label: 'Battery plus (+)' }, { pin: '-', label: 'Battery minus (−)' }],
   switch: [{ pin: 'a', label: 'Switch terminal A' }, { pin: 'b', label: 'Switch terminal B' }],
   resistor: [{ pin: '1', label: 'Resistor leg' }, { pin: '2', label: 'Resistor leg' }],
   led: [{ pin: 'a', label: 'LED long leg (+), the anode' }, { pin: 'k', label: 'LED short leg (−), the cathode' }],
+  battery12v: [{ pin: '+', label: 'Battery plus (+)' }, { pin: '-', label: 'Battery minus (−)' }],
+  fuse: [{ pin: '1', label: 'Fuse holder' }, { pin: '2', label: 'Fuse holder' }],
+  relay: [{ pin: 'a1', label: 'Coil, A1' }, { pin: 'a2', label: 'Coil, A2' }, { pin: 'com', label: 'Contact, common (COM)' }, { pin: 'no', label: 'Contact, open at rest (NO)' }, { pin: 'nc', label: 'Contact, closed at rest (NC)' }],
+  transistor: [{ pin: 'c', label: 'Collector: current goes in' }, { pin: 'e', label: 'Emitter: current comes out, to minus' }, { pin: 'b', label: 'Base: the control leg' }],
+  diode: [{ pin: 'a', label: 'Diode, plain end' }, { pin: 'k', label: 'Diode, end with the ring' }],
+  hbridge: [{ pin: '+', label: 'Bridge supply plus (+)' }, { pin: '-', label: 'Bridge supply minus (−)' }, { pin: 'm1', label: 'Motor output M1' }, { pin: 'm2', label: 'Motor output M2' }],
+  motor: [{ pin: '+', label: 'Motor, red terminal' }, { pin: '-', label: 'Motor, black terminal' }],
+  gear: [], weight: [], bearing: [],
 };
 
 export function nominalValue(spec: PartSpec): number {
@@ -44,31 +71,65 @@ export function nominalValue(spec: PartSpec): number {
     case 'resistor': return spec.ohms;
     case 'led': return LEDS[spec.colour].forwardVolts;
     case 'switch': return TOGGLE_SWITCH.contactOhms;
+    case 'battery12v': return BATTERY_12V.emfVolts;
+    case 'fuse': return FUSE.ohmAmps / spec.amps;
+    case 'relay': return RELAY.coilOhms;
+    case 'motor': return MOTOR.ohms;
+    default: return 0;
   }
 }
 
 export function actualValue(spec: PartSpec, rng: Rng): number {
   const nominal = nominalValue(spec);
   if (spec.kind === 'resistor') return nominal * (1 + RESISTOR.tolerance * rng.spread());
+  if (spec.kind === 'relay' || spec.kind === 'motor') return nominal * (1 + 0.04 * rng.spread()); // copper windings are not precision parts
   if (spec.kind === 'led') return nominal + LED_FORWARD_SPREAD * rng.spread();
   return nominal;
 }
 
-/** The circuit element for a part, or null when it conducts nothing. */
-export function toElement(p: Part, node = (terminal: string) => terminal): Element | null {
-  if (p.failed || p.fault === 'open') return null; // everything that burns here fails open
-  const [t1, t2] = TERMINALS[p.spec.kind].map((t) => node(`${p.id}.${t.pin}`));
-  if (p.fault === 'short') return { kind: 'resistor', id: p.id, a: t1, b: t2, ohms: SHORTED_OHMS };
-  if (p.fault === 'flat') return { kind: 'source', id: p.id, plus: t1, minus: t2, volts: FLAT_9V.emfVolts, ohms: FLAT_9V.internalOhms };
+/** Everything a part adds to the circuit. The element with the part's own id joins its first two terminals. on: transistors that are conducting. */
+export function toElements(p: Part, node = (terminal: string) => terminal, on?: Set<string>): Element[] {
+  if (p.failed || p.fault === 'open') return []; // everything that burns here fails open
+  const at = (pin: string) => node(`${p.id}.${pin}`), id = p.id;
+  const link = (name: string, a: string, b: string, ohms: number): Element => ({ kind: 'resistor', id: name, a: at(a), b: at(b), ohms });
+  const [t1, t2] = TERMINALS[p.spec.kind].map((t) => t.pin);
+  if (p.fault === 'short') return [link(id, t1, t2, SHORTED_OHMS)];
+  const cell = (volts: number, ohms: number): Element[] => [{ kind: 'source', id, plus: at('+'), minus: at('-'), volts, ohms }];
   switch (p.spec.kind) {
-    case 'battery9v':
-      return { kind: 'source', id: p.id, plus: t1, minus: t2, volts: p.actual, ohms: BATTERY_9V.internalOhms };
-    case 'resistor':
-      return { kind: 'resistor', id: p.id, a: t1, b: t2, ohms: p.actual };
-    case 'led':
-      return { kind: 'diode', id: p.id, anode: t1, cathode: t2, ...ledElectrical(LEDS[p.spec.colour], p.actual) };
-    case 'switch':
-      return p.closed ? { kind: 'resistor', id: p.id, a: t1, b: t2, ohms: p.actual } : null;
+    case 'battery9v': return p.fault === 'flat' ? cell(FLAT_9V.emfVolts, FLAT_9V.internalOhms) : cell(p.actual, BATTERY_9V.internalOhms);
+    case 'battery12v': return p.fault === 'flat' ? cell(FLAT_12V.emfVolts, FLAT_12V.internalOhms) : cell(p.actual, BATTERY_12V.internalOhms);
+    case 'resistor': case 'fuse': return [link(id, '1', '2', p.actual)];
+    case 'led': return [{ kind: 'diode', id, anode: at('a'), cathode: at('k'), ...ledElectrical(LEDS[p.spec.colour], p.actual) }];
+    case 'diode': return [{ kind: 'diode', id, anode: at('a'), cathode: at('k'), is: DIODE.testAmps / Math.expm1((DIODE.forwardVolts - 0.05) / 0.05), nVt: 0.05, rs: 0.05 }];
+    case 'switch': return p.closed ? [link(id, 'a', 'b', p.actual)] : [];
+    case 'relay': return [
+      link(id, 'a1', 'a2', p.actual),
+      ...(p.fault === 'stuck' && p.closed ? [] : [link(`${id}:contact`, 'com', p.closed ? 'no' : 'nc', RELAY.contactOhms)]),
+    ];
+    case 'transistor': return [
+      ...(on?.has(id) ? [link(id, 'c', 'e', TRANSISTOR.onOhms)] : []),
+      { kind: 'diode', id: `${id}:base`, anode: at('b'), cathode: at('e'), is: 0.01 / Math.expm1(TRANSISTOR.baseVolts / 0.04), nVt: 0.04, rs: 1 },
+    ];
+    case 'hbridge': return [['+', 'm1'], ['-', 'm1'], ['+', 'm2'], ['-', 'm2']].flatMap(([a, b], i) => (p.gates?.[i] ? [link(`${id}:${i}`, a, b, HBRIDGE.contactOhms)] : []));
+    case 'motor': {
+      const volts = MOTOR.k * (p.run?.omega ?? 0), end = p.run && atEnd(MACHINES[p.spec.machine], p.run, 1) ? 1 : 0;
+      // At the top a limit switch opens, with a diode across it that still lets the hoist come down.
+      const inner = end ? `${id}:limit` : at('+');
+      return [{ kind: 'source', id, plus: inner, minus: at('-'), volts, ohms: p.actual }, ...(end ? [{ kind: 'diode', id: `${id}:down`, anode: inner, cathode: at('+'), is: 1e-9, nVt: 0.04, rs: 0.02 } as Element] : [])];
+    }
+    default: return [];
+  }
+}
+
+/** Every path through a part that current can take, for drawing it: element id and the two pins it joins. */
+export function pathsOf(p: Part): { id: string; from: string; to: string }[] {
+  const { id } = p, [t1, t2] = TERMINALS[p.spec.kind].map((t) => t.pin);
+  switch (p.spec.kind) {
+    case 'battery9v': case 'battery12v': case 'gear': case 'weight': case 'bearing': return [];
+    case 'relay': return [{ id, from: 'a1', to: 'a2' }, { id: `${id}:contact`, from: 'com', to: p.closed ? 'no' : 'nc' }];
+    case 'transistor': return [{ id, from: 'c', to: 'e' }, { id: `${id}:base`, from: 'b', to: 'e' }];
+    case 'hbridge': return [['+', 'm1'], ['-', 'm1'], ['+', 'm2'], ['-', 'm2']].map(([from, to], i) => ({ id: `${id}:${i}`, from, to }));
+    default: return [{ id, from: t1, to: t2 }];
   }
 }
 
@@ -83,9 +144,16 @@ export function overload(spec: PartSpec, load: Load): { ratio: number; heatSecon
     }
     case 'resistor': return { ratio: load.watts / RESISTOR.ratedWatts, heatSeconds: RESISTOR.heatSeconds };
     case 'battery9v': return { ratio: Math.abs(load.amps) / BATTERY_9V.maxAmps, heatSeconds: BATTERY_9V.heatSeconds };
-    case 'switch': return { ratio: 0, heatSeconds: 1 };
+    case 'switch': return spec.amps ? { ratio: (load.amps / spec.amps) ** 2, heatSeconds: SMALL_SWITCH.heatSeconds } : NEVER;
+    case 'battery12v': return { ratio: Math.abs(load.amps) / BATTERY_12V.maxAmps, heatSeconds: BATTERY_12V.heatSeconds };
+    case 'fuse': return { ratio: (load.amps / (spec.amps * FUSE.holds)) ** 2, heatSeconds: FUSE.heatSeconds };
+    case 'motor': return { ratio: (load.amps / MOTOR.maxAmps) ** 2, heatSeconds: MOTOR.heatSeconds };
+    case 'transistor': return { ratio: (load.amps / TRANSISTOR.maxAmps) ** 2, heatSeconds: TRANSISTOR.heatSeconds };
+    case 'diode': return { ratio: (Math.max(load.amps, 0) / DIODE.maxAmps) ** 2, heatSeconds: DIODE.heatSeconds };
+    default: return NEVER;
   }
 }
+const NEVER = { ratio: 0, heatSeconds: 1 };
 
 const BAND = ['black', 'brown', 'red', 'orange', 'yellow', 'green', 'blue', 'violet', 'grey', 'white'];
 
@@ -105,8 +173,18 @@ export function ohmsText(ohms: number): string {
 export function partName(spec: PartSpec): string {
   switch (spec.kind) {
     case 'battery9v': return BATTERY_9V.name;
-    case 'switch': return TOGGLE_SWITCH.name;
+    case 'switch': return spec.amps ? `${SMALL_SWITCH.name}, ${spec.amps} A` : TOGGLE_SWITCH.name;
     case 'resistor': return `${ohmsText(spec.ohms)} resistor`;
     case 'led': return LEDS[spec.colour].name;
+    case 'battery12v': return BATTERY_12V.name;
+    case 'fuse': return `${spec.amps} A fuse`;
+    case 'relay': return RELAY.name;
+    case 'transistor': return TRANSISTOR.name;
+    case 'diode': return DIODE.name;
+    case 'hbridge': return HBRIDGE.name;
+    case 'motor': return MACHINES[spec.machine].name;
+    case 'gear': return `Gear, ${spec.teeth} teeth`;
+    case 'weight': return `${spec.kg} kg ${spec.kg > 10 ? 'crate' : 'toolbox'}`;
+    case 'bearing': return 'New bearing';
   }
 }

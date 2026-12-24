@@ -8,6 +8,8 @@ export interface PartPlan {
   at?: [string, string]; x?: number; z?: number; rot?: number;
   /** Which area of the circuit it is in, and what to call it in a report. Only fault jobs need these. */
   zone?: string; name?: string;
+  /** Already burnt out when the job starts. */
+  dead?: boolean;
 }
 /** Ends are "TAG.pin" for a loose part or a hole such as "j3" or "T+3". */
 export interface WirePlan { tag: string; a: string; b: string; colour: WireColour; zone?: string; name?: string }
@@ -25,6 +27,7 @@ export function layOut(bench: Bench, plan: Plan, tags: Tags = {}): Tags {
   for (const p of plan.parts) {
     if (p.at) { const s = seatFrom([`bb.${p.at[0]}`, `bb.${p.at[1]}`]); tags[p.tag] = bench.addPart(p.spec, s.x, s.z, s.rot, s.holes); }
     else tags[p.tag] = bench.addPart(p.spec, p.x ?? 0, p.z ?? 0, p.rot);
+    if (p.dead) bench.tamperPart(tags[p.tag], { failed: true, stress: 1 });
   }
   for (const w of plan.wires) tags[w.tag] = bench.addWire(terminalOf(tags, w.a), terminalOf(tags, w.b), w.colour)!;
   return tags;

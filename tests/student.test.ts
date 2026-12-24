@@ -6,6 +6,7 @@ import { applyFault, candidates, claimHolds, pickFaults, present, proofValue, re
 import { helpFor } from '../src/sim/hints';
 import { judge, measured, meterAcross } from '../src/sim/judge';
 import { layOut, terminalOf, type Plan, type Tags } from '../src/sim/layout';
+import type { MeterMode } from '../src/sim/multimeter';
 import { Rng } from '../src/sim/rng';
 import type { PartSpec } from '../src/sim/parts';
 
@@ -18,14 +19,15 @@ const same = (a: PartSpec, b: PartSpec) => JSON.stringify(a) === JSON.stringify(
 function follow(job: JobData, b: Bench, tags: Tags) {
   const done = new Set<string>();
   for (const step of job.solution!.do) {
-    if ('part' in step) {
+    if ('part' in step && 'tag' in step) {
       expect(job.shelf.some((s) => same(s, step.part)), `${job.id}: ${JSON.stringify(step.part)} is on the shelf`).toBe(true);
       Object.assign(tags, layOut(b, { parts: [{ tag: step.tag, spec: step.part, at: step.at, x: 0, z: 0 }], wires: [] }));
     } else if ('wire' in step) expect(b.addWire(terminalOf(tags, step.wire[0]), terminalOf(tags, step.wire[1]), 'red'), step.wire.join()).toBeTruthy();
+    else if ('swap' in step || 'fit' in step || 'gates' in step) throw new Error('not in the Student year');
     else if ('remove' in step) { const id = tags[step.remove]; if (b.part(id)) b.removePart(id); else b.removeWire(id); }
     else {
       const task = job.tasks!.find((t) => t.id === step.task)!;
-      b.meter.mode = task.mode; b.placeProbe('red', terminalOf(tags, step.red)); b.placeProbe('black', terminalOf(tags, step.black));
+      b.meter.mode = task.mode as MeterMode; b.placeProbe('red', terminalOf(tags, step.red!)); b.placeProbe('black', terminalOf(tags, step.black!));
       switches(b, true);
       const got = measured(b, task);
       expect(got, `${job.id} ${task.id} reads ${b.reading().text} ${b.reading().unit}`).toMatchObject({ backwards: false });

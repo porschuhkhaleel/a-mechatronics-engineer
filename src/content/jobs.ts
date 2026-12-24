@@ -1,16 +1,21 @@
 import type { FaultSetup, Question } from '../sim/faults';
-import type { Goal, MeasureTask } from '../sim/judge';
+import type { AnyGoal, MeasureTask } from '../sim/judge';
 import type { PartPlan, Plan, WirePlan } from '../sim/layout';
-import type { PartSpec } from '../sim/parts';
+import type { Kind, PartSpec } from '../sim/parts';
 import { AMMETER, IN_SERIES, LED_LOOP, TWO_BRANCHES, ohmLoop } from './diagrams';
+import { INTERN } from './internJobs';
 import type { LedColour } from './partsData';
 
 /** One move of a written solution. A test carries them out and judges the result. */
 export type Move =
   | { part: PartSpec; tag: string; at?: [string, string] }
-  | { wire: [string, string] }
+  | { wire: [string, string]; tag?: string }
+  /** A new part set down on an old one, a spare put onto a machine, the four switches of an H-bridge. */
+  | { swap: string; part: PartSpec }
+  | { fit: string; spare: PartSpec }
+  | { gates: string; on: boolean[] }
   | { remove: string }
-  | { task: string; red: string; black: string; /** What it should read, roughly, in V or A. */ about?: number };
+  | { task: string; red?: string; black?: string; /** What it should read, roughly, in V or A. */ about?: number };
 
 export interface JobData {
   id: string;
@@ -20,7 +25,13 @@ export interface JobData {
   brief: string[];
   /** Circuit diagram on the ticket. */
   drawing?: string;
-  goal: Goal;
+  goal: AnyGoal;
+  /** First line of the task list, for when the thing itself works. */
+  works?: string;
+  /** What a finished job pays, before stars and parts. Student jobs pay nothing. */
+  fee?: number;
+  /** Kinds of part that may die here without costing the star, because that is the lesson. */
+  spares?: Kind[];
   tasks?: MeasureTask[];
   /** What is on the desk at the start. With faults, this is the healthy version. */
   start: Plan;
@@ -299,7 +310,7 @@ export const JOBS: JobData[] = [
       'Current is counted by letting it run through the meter. Switch off, take out one wire, and let the two probes stand in for it.',
       'Set the meter to mA=. Never touch the probes straight to the battery in that mode, or we shall be buying fuses.',
     ],
-    drawing: TWO_BRANCHES('330 Ω', '1 kΩ'),
+    drawing: TWO_BRANCHES('330 Ω', '1 kΩ'), works: 'Both LEDs glow',
     goal: { lit: 2, minAmps: 0.002, soakSeconds: 10 },
     tasks: [
       { id: 'red', text: 'Current through the red LED', mode: 'ma', part: 'led', colour: 'red', done: '{value} through the red LED. Now put that wire back, and do the same for the whole board.', page: 'ammeter', hint: 'The current of the red LED has to pass through the meter. Which wire carries that current and no other?', look: 'Switch off and take out the black wire next to the red LED. Red probe in the column it came from, black probe in the minus rail, then switch on.' },
@@ -388,8 +399,17 @@ export const JOBS: JobData[] = [
 ];
 for (const j of JOBS) if (j.variants) Object.assign(j, j.variants[0]);
 
+/** The whole career so far, in order. */
+export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN];
+export interface Rank { id: string; title: string; heading: string; place: string; setBy: string; due: string; jobs: JobData[]; /** What the promotion at the end of it says. */ promotion: { to: string; words: string } }
+export const RANKS: Rank[] = [
+  { id: 'student', title: 'Student', heading: 'Student year', place: 'Dept. of Electrical Engineering', setBy: 'Wattnot', due: 'before I retire', jobs: JOBS, promotion: { to: 'Intern', words: 'You have learned everything I know about nine volts. The workshop is waiting.  Wattnot' } },
+  { id: 'intern', title: 'Intern', heading: 'Intern at the workshop', place: 'Knopf & Daughter, repairs', setBy: 'Berta', due: 'yesterday', jobs: INTERN, promotion: { to: 'Junior engineer', words: 'You listen before you swap things. Keep doing that, and keep the badge, I already paid for it.  Berta' } },
+];
+export const rankOf = (id: string) => RANKS.find((r) => r.jobs.some((j) => j.id === id))!;
+
 /** A job as it should be played: replays pick another variant. */
 export function jobFor(id: string, variant = 0): JobData {
-  const job = JOBS.find((j) => j.id === id)!;
+  const job = ALL_JOBS.find((j) => j.id === id)!;
   return job.variants ? { ...job, ...job.variants[variant % job.variants.length] } : job;
 }
