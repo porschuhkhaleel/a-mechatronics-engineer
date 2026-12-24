@@ -547,7 +547,7 @@ export class Game {
   private undo(redo: boolean) {
     if (this.locked) return;
     this.dropEverything();
-    if (redo ? this.bench.redo() : this.bench.undo()) { this.sound.unclip(); this.sync(); }
+    if (redo ? this.bench.redo() : this.bench.undo()) { this.powerOff(); this.sound.unclip(); this.sync(); }
   }
 
   private leftDown() {
@@ -600,10 +600,10 @@ export class Game {
       const probe = (['red', 'black'] as const).find((c) => this.bench.meter[c] === h.id);
       if (probe) { this.bench.placeProbe(probe, null); this.sound.unclip(); return; }
       const wire = [...this.bench.wires].reverse().find((w) => w.a === h.id || w.b === h.id);
-      if (wire) { this.bench.removeWire(wire.id); this.sound.unclip(); this.handled(); this.sync(); }
+      if (wire) { this.powerOff(); this.bench.removeWire(wire.id); this.sound.unclip(); this.sync(); }
       return;
     }
-    if (h.kind === 'wire') { this.bench.removeWire(h.id); this.sound.unclip(); this.handled(); this.sync(); }
+    if (h.kind === 'wire') { this.powerOff(); this.bench.removeWire(h.id); this.sound.unclip(); this.sync(); }
     if (h.kind === 'part') {
       this.fx.smoke(this.views.get(h.id)!.group.position.clone().setY(0.5), 4);
       if (this.wired(h.id)) this.powerOff();
@@ -614,7 +614,7 @@ export class Game {
   // ---- wiring ----
 
   private note(text: string) { this.notice = { text, until: this.time + 3.5 }; }
-  /** The switch goes off by itself when a connected part is taken out, so that never costs the safety star. */
+  /** The switch goes off by itself when a wire or a connected part is taken out, so that never costs the safety star. */
   private powerOff() {
     if (!this.bench.powerOff()) return;
     this.flipToken++; // a verdict still on its way would be about a circuit that is gone
@@ -711,7 +711,8 @@ export class Game {
     const p = this.bench.part(id);
     if (!p || !this.views.has(id) || this.carry || this.tool !== 'hands') return;
     const unplugged = !!p.holes;
-    if (unplugged) { this.powerOff(); this.bench.movePart(id, p.x, p.z, p.rot); this.sync(); } // out of its holes the moment it is lifted
+    if (p.spec.kind !== 'switch' && this.wired(id)) this.powerOff();
+    if (unplugged) { this.bench.movePart(id, p.x, p.z, p.rot); this.sync(); } // out of its holes the moment it is lifted
     this.carry = { view: this.views.get(id)!, id, spec: p.spec, rot: p.rot, unplugged, offset: new THREE.Vector3(p.x - this.onBench.x, 0, p.z - this.onBench.z).clampLength(0, 0.8) };
     this.sound.pick();
   }
