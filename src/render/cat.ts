@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CatMood } from '../game/catMood';
 import { TREAT_SECONDS } from '../game/catMood';
 import { Clay } from './clay';
+import { normalAt, type Hand, type Surface } from './hands';
 import { HAND_FONT, PAINT, PRINT } from './look';
 import { Sculpt, age, card, dress, ease, paint, setHot } from './sculpt';
 
@@ -38,6 +39,10 @@ export class Mozi {
   private twitch = 3;
   private flick = 5;
   private jarHot = false;
+  private bodyClay = new Clay();
+  private headClay = new Clay();
+  /** How far each ear is folded out of the way of a hand. */
+  private folded = [0, 0];
 
   constructor() {
     this.group.add(this.body);
@@ -88,7 +93,7 @@ export class Mozi {
   }
 
   private buildBody() {
-    const c = new Clay()
+    const c = this.bodyClay
       .ball([0, 0.62, -0.32], [0.72, 0.64, 0.76], coat)
       .limb([0, 0.85, -0.24], [0, 1.78, 0.1], 0.56, 0.37, coat, { blend: 0.2 })
       .ball([-0.52, 0.48, 0.02], [0.29, 0.46, 0.5], coat, { rot: [0, 0, 0.12], blend: 0.08 }).ball([0.52, 0.48, 0.02], [0.29, 0.46, 0.5], coat, { rot: [0, 0, -0.12], blend: 0.08 })
@@ -111,7 +116,7 @@ export class Mozi {
   }
 
   private buildHead() {
-    const c = new Clay()
+    const c = this.headClay
       .ball([0, 0.38, 0.04], [0.485, 0.41, 0.42], coat)
       .ball([-0.25, 0.25, 0.17], [0.25, 0.21, 0.23], coat, { blend: 0.1 }).ball([0.25, 0.25, 0.17], [0.25, 0.21, 0.23], coat, { blend: 0.1 })
       .limb([0, 0.52, 0.36], [0, 0.3, 0.5], 0.1, 0.07, coat, { blend: 0.08 })
@@ -167,30 +172,45 @@ export class Mozi {
     this.jar.traverse((o) => { o.userData.treats = true; });
   }
 
-  /** Where a treat is held out for her. */
-  nose(out: THREE.Vector3) { return this.head.localToWorld(out.set(0.2, 0.0, 0.7)); }
-  /** Moves a point on her to where a hand would rest: the crown or her far side, never over the face. */
-  strokeSpot(p: THREE.Vector3) {
+  /** Where fingers holding a treat go: just below her nose. */
+  nose(out: THREE.Vector3) { return this.head.localToWorld(out.set(0.02, -0.1, 0.72)); }
+  /** Her body and head as one solid, posed as she sits this frame. */
+  feel(): Surface {
+    const parts = [[this.body, this.bodyClay], [this.head, this.headClay]].map(([o, clay]) => {
+      (o as THREE.Group).updateWorldMatrix(true, false);
+      return { inverse: (o as THREE.Group).matrixWorld.clone().invert(), clay: clay as Clay };
+    });
+    const q = new THREE.Vector3(), scale = this.group.scale.y;
+    return { distance: (p) => Math.min(...parts.map(({ inverse, clay }) => { q.copy(p).applyMatrix4(inverse); return clay.distance(q.x, q.y, q.z); })) * scale };
+  }
+
+  /** Where on her fur a hand goes for this point: over the crown, or down the shoulder and flank. Never across the face. */
+  strokeSpot(p: THREE.Vector3, surface: Surface) {
     this.group.worldToLocal(p);
-    const head = soft(p.y, 1.75, 2.15);
-    p.x = Math.max(p.x, 0) * 0.5 + THREE.MathUtils.lerp(0.42, 0.44, head);
-    p.y += head * 0.66;
-    p.z = p.z * 0.45 - head * 0.12 + 0.1;
-    return this.group.localToWorld(p);
+    const head = soft(p.y, 1.55, 2.25);
+    p.set(
+      THREE.MathUtils.lerp(0.75 + p.x * 0.35, 0.16 + p.x * 0.45, head),
+      THREE.MathUtils.lerp(THREE.MathUtils.clamp(p.y, 0.6, 1.6), 3.1, head),
+      THREE.MathUtils.lerp(0.12 + p.x * -0.3, 0.42 - p.y * 0.17, head),
+    );
+    this.group.localToWorld(p);
+    const n = new THREE.Vector3();
+    for (let i = 0; i < 6; i++) { const d = surface.distance(p); if (Math.abs(d) < 0.01) break; p.addScaledVector(normalAt(surface, p, n), -d); }
+    return p;
   }
   above(out: THREE.Vector3) { return this.head.localToWorld(out.set(0, 1.25, 0)); }
   hoverJar(hot: boolean) { if (hot !== this.jarHot) { this.jarHot = hot; setHot(this.jar, hot); } }
 
-  /** @param hand where the stroking hand is, or null */
-  update(dt: number, time: number, mood: CatMood, hand: THREE.Vector3 | null, look: THREE.Vector3, calm: boolean) {
+  /** @param hand the hand touching her, or null */
+  update(dt: number, time: number, mood: CatMood, touching: Hand | null, look: THREE.Vector3, calm: boolean) {
     const { comfort, phase } = mood, move = calm ? 0 : 1;
     const breath = Math.sin(time * (1.5 - comfort * 0.4));
     this.body.scale.set(1 + breath * 0.006 * move, 1 + breath * 0.004 * move, 1 + breath * 0.009 * move);
 
     // Lean into the hand; otherwise follow the work with mild, slow interest.
-    const to = (hand ?? look).clone();
+    const hand = touching?.palm(new THREE.Vector3()) ?? null, to = (hand ?? look).clone();
     const at = this.group.worldToLocal(to);
-    const reach = hand ? THREE.MathUtils.clamp(at.x * 0.9, -1, 1) : 0;
+    const reach = hand ? THREE.MathUtils.clamp(at.x * 0.8, -1, 1) : 0;
     const yaw = hand ? reach * 0.22 : THREE.MathUtils.clamp(Math.atan2(at.x, Math.max(at.z, 1)), -0.55, 0.45) * 0.55;
     let pitch = -0.06 - comfort * 0.16, forward = 0;
     const done = phase === 'calm' ? 0 : 1 - mood.left / TREAT_SECONDS[phase];
@@ -213,8 +233,12 @@ export class Mozi {
     for (const l of this.lids) l.rotation.x = 0.5 - this.open * 1.14;
     this.ears.forEach((e, i) => {
       const side = i ? 1 : -1, tw = !calm && i === Math.floor(this.twitch * 10) % 2 && this.twitch < 0.35 ? Math.sin(this.twitch * 36) * 0.2 : 0;
+      // An ear under a hand folds down and out, measured from where it would stand.
+      const near = touching ? touching.reach(this.head.localToWorld(new THREE.Vector3(side * 0.36, 0.95, 0.02))) : 1;
+      const fold = this.folded[i] = ease(this.folded[i], 1 - soft(near, 0.02, 0.3), 12, dt);
+      e.rotation.x = -0.06 - fold * 0.35;
       e.rotation.y = side * (0.25 + comfort * 0.35) + tw;
-      e.rotation.z = -side * (0.24 + comfort * 0.16);
+      e.rotation.z = -side * (0.24 + comfort * 0.16 + fold * 0.95);
     });
     this.tail.rotation.y = calm ? 0 : Math.sin(Math.min(Math.max(1.4 - this.flick, 0), 1.4) / 1.4 * Math.PI * 2) * -0.22;
 

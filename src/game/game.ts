@@ -45,7 +45,9 @@ export class Game {
   private mood = new CatMood();
   /** A treat between the fingers, and whether it is being held out to her. */
   private treat: { model: THREE.Mesh; given: boolean } | null = null;
-  private petting: { last: THREE.Vector3 | null } | null = null;
+  private petting = false;
+  /** The hand on her fur: where on her, the pointer then, and seconds since it got there. */
+  private stroking: { last: THREE.Vector3; pointer: THREE.Vector2; time: number; away: number } | null = null;
   private chew = 0;
   private meter: MeterView;
   private fx: Effects;
@@ -247,9 +249,9 @@ export class Game {
       if (e.button === 0) { this.press = { x: e.clientX, y: e.clientY, moved: false, part: null }; this.leftDown(); }
       if (e.button === 2) this.rightDown();
     });
-    addEventListener('pointerup', (e) => { if (e.button === 0) { this.look(); this.leftUp(); this.press = null; this.petting = null; } });
+    addEventListener('pointerup', (e) => { if (e.button === 0) { this.look(); this.leftUp(); this.press = null; this.petting = false; } });
     addEventListener('contextmenu', (e) => { if (!(e.target instanceof HTMLTextAreaElement)) e.preventDefault(); });
-    addEventListener('blur', () => { this.press = null; this.petting = null; });
+    addEventListener('blur', () => { this.press = null; this.petting = false; });
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (!this.started || this.locked) return;
@@ -346,7 +348,7 @@ export class Game {
       case 'notes': this.sound.pick(); this.hud.open('notes-box'); break;
       case 'professor': this.say(this.job.lines.idle[this.idleLine++ % this.job.lines.idle.length]); break;
       case 'meter': this.useMeter(); break;
-      case 'cat': this.petting = { last: null }; break;
+      case 'cat': this.petting = true; break;
       case 'treats': this.takeTreat(); break;
     }
   }
@@ -431,10 +433,17 @@ export class Game {
   }
 
   private updateMozi(dt: number) {
-    const { mood, petting } = this, hand = petting && this.hover.kind === 'cat' ? this.onThing : null;
-    if (petting) {
-      if (hand && petting.last) mood.stroke(hand.distanceTo(petting.last));
-      petting.last = hand ? hand.clone() : null;
+    const { mood } = this;
+    // Moving over her is enough. The first moment does not count, so just passing by does not set her off.
+    const on = this.hover.kind === 'cat';
+    if (this.stroking) this.stroking.away = on ? 0 : this.stroking.away + dt;
+    // Slipping off an ear for a moment does not lift the hand.
+    if (this.treat || (!on && !this.petting && (this.hover.kind !== 'none' || (this.stroking?.away ?? 1) > 0.3))) this.stroking = null;
+    else if (on) {
+      const s = this.stroking ??= { last: this.onThing.clone(), pointer: this.pointer.clone(), time: 0, away: 0 };
+      s.time += dt;
+      if (s.time > 0.3 && !s.pointer.equals(this.pointer)) mood.stroke(s.last.distanceTo(this.onThing)); // her own breathing is not a stroke
+      s.last.copy(this.onThing); s.pointer.copy(this.pointer);
     }
     mood.update(dt);
     this.chew -= dt;
@@ -444,7 +453,7 @@ export class Game {
     }
     if (this.treat?.given && mood.phase !== 'sniff') { this.treat.model.removeFromParent(); this.treat = null; }
     this.sound.purr(mood.purr);
-    this.mozi.update(dt, this.time, mood, hand, this.onThing, this.calm);
+    this.mozi.update(dt, this.time, mood, this.stroking ? this.right : null, this.onThing, this.calm);
     this.mozi.hoverJar(this.hover.kind === 'treats');
   }
 
@@ -800,6 +809,7 @@ export class Game {
     const { right, left } = this;
     const snapped = this.hover.kind === 'terminal' ? this.terminalAt(this.hover.id) : null;
     right.target.copy(snapped ?? this.onThing);
+    right.touch = null;
     if (this.flipping) {
       const v = this.views.get(this.flipping.id)!;
       right.pose = 'pinch';
@@ -808,11 +818,19 @@ export class Game {
       right.pose = 'grip';
       right.target.copy(this.carry.view.group.position).add(new THREE.Vector3(0.1, GRIP_HEIGHT[this.carry.spec.kind] + 0.15, 0.1));
     } else if (this.treat) {
-      right.pose = 'offer';
-      if (this.treat.given) this.mozi.nose(right.target); else right.target.add(new THREE.Vector3(0, 0.45, 0.2));
-    } else if (this.petting || this.hover.kind === 'cat') {
+      const near = this.treat.given || this.hover.kind === 'cat';
+      right.pose = near ? 'feed' : 'offer';
+      if (near) right.touch = { surface: this.mozi.feel(), rest: false };
+      if (near) this.mozi.nose(right.target); else right.target.add(new THREE.Vector3(0, 0.45, 0.2));
+    } else if (this.mood.phase === 'eat' && this.hover.kind === 'cat') {
+      right.pose = 'feed'; // she finishes off the palm
+      right.touch = { surface: this.mozi.feel(), rest: false };
+      this.mozi.nose(right.target);
+    } else if (this.stroking) {
       right.pose = 'stroke';
-      this.mozi.strokeSpot(right.target).y += this.petting ? 0 : 0.14;
+      const surface = this.mozi.feel();
+      this.mozi.strokeSpot(right.target.copy(this.stroking.last), surface);
+      right.touch = { surface, rest: true };
     } else if (this.tool !== 'hands') {
       right.pose = 'pinch';
       right.target.copy(this.meter.probes[this.tool].model.localToWorld(new THREE.Vector3(0.1, 1.1, 0)));
@@ -832,8 +850,8 @@ export class Game {
       left.target.set(-4.4 + this.onBench.x * 0.12, 0.55, 4.9 + this.onBench.z * 0.06);
     }
     if (!this.started) { right.pose = 'rest'; right.target.set(4.2, 0.55, 4.9); }
-    right.update(dt, this.stage.camera, this.calm, this.treat?.given || this.petting ? 16 : 45);
-    if (this.treat) right.fingertip(this.treat.model.position);
+    right.update(dt, this.stage.camera, this.calm, this.treat?.given || this.stroking ? 14 : 45);
+    if (this.treat) { right.fingertip(this.treat.model.position); if (right.pose === 'feed') this.treat.model.position.y += 0.16; }
     left.update(dt, this.stage.camera, this.calm, 11);
   }
 
@@ -856,7 +874,7 @@ export class Game {
     } else if (h.kind === 'bin' && !this.carry) { label = this.describe(this.room.bins[h.index].spec); at = this.room.bins[h.index].group.position.clone().setY(1.4); }
     else if (h.kind === 'meter') { const mode = this.meter.modeAt(this.onThing); label = mode ? MODE_NAMES[mode] : 'Click for a closer look'; }
     else if (h.kind === 'probe') label = `${h.colour === 'red' ? 'Red' : 'Black'} probe`;
-    else if (h.kind === 'cat') { label = this.petting ? null : 'Mozi'; at = this.mozi.above(at); }
+    else if (h.kind === 'cat') { label = this.stroking && this.stroking.time > 1 ? null : 'Mozi'; at = this.mozi.above(at); }
     else if (h.kind === 'treats') label = 'Treat jar';
     const s = this.project(at);
     this.hud.label(this.started ? label : null, s.x, s.y - 26);
@@ -887,7 +905,7 @@ export class Game {
       case 'meter': return 'Click a symbol to turn the dial.';
       case 'ticket': return 'Click to read the ticket.';
       case 'notes': return 'Click to write in your notebook.';
-      case 'cat': return 'Hold the button and move to stroke her.';
+      case 'cat': return 'Move over her to stroke her.';
       case 'treats': return 'Click to take a treat.';
     }
     if (!this.bench.parts.some((p) => p.spec.kind === 'led')) return 'Take an LED from the shelf at the back.';

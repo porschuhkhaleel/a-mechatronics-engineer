@@ -43,7 +43,8 @@ export class Clay {
     }, finish, blend, cut, [Math.min(a[0], b[0]) - r, Math.min(a[1], b[1]) - r, Math.min(a[2], b[2]) - r], [Math.max(a[0], b[0]) + r, Math.max(a[1], b[1]) + r, Math.max(a[2], b[2]) + r]);
   }
 
-  private field(x: number, y: number, z: number): number {
+  /** Signed distance to the skin: negative inside. */
+  distance(x: number, y: number, z: number): number {
     let d = 1e3;
     for (const l of this.lumps) {
       const e = l.dist(x, y, z), k = l.blend;
@@ -73,7 +74,7 @@ export class Clay {
     const n = [0, 1, 2].map((i) => Math.ceil((max[i] - min[i]) / cell) + 1);
     const at = (i: number, j: number, k: number) => i + n[0] * (j + n[1] * k);
     const f = new Float32Array(n[0] * n[1] * n[2]);
-    for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) f[at(i, j, k)] = this.field(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
+    for (let k = 0; k < n[2]; k++) for (let j = 0; j < n[1]; j++) for (let i = 0; i < n[0]; i++) f[at(i, j, k)] = this.distance(min[0] + i * cell, min[1] + j * cell, min[2] + k * cell);
 
     const id = new Int32Array(f.length).fill(-1), points: number[] = [], faces: number[] = [];
     for (let k = 0; k < n[2] - 1; k++) for (let j = 0; j < n[1] - 1; j++) for (let i = 0; i < n[0] - 1; i++) {
@@ -104,7 +105,7 @@ export class Clay {
     const p = new THREE.Vector3(), c = new THREE.Color(), g = new THREE.Vector3(), e = cell * 0.35;
     for (let i = 0; i < count; i++) {
       p.fromArray(points, i * 3);
-      g.set(this.field(p.x + e, p.y, p.z) - this.field(p.x - e, p.y, p.z), this.field(p.x, p.y + e, p.z) - this.field(p.x, p.y - e, p.z), this.field(p.x, p.y, p.z + e) - this.field(p.x, p.y, p.z - e)).normalize().toArray(normals, i * 3);
+      g.set(this.distance(p.x + e, p.y, p.z) - this.distance(p.x - e, p.y, p.z), this.distance(p.x, p.y + e, p.z) - this.distance(p.x, p.y - e, p.z), this.distance(p.x, p.y, p.z + e) - this.distance(p.x, p.y, p.z - e)).normalize().toArray(normals, i * 3);
       c.set(0);
       surfaces[i] = this.tint(p, c);
       repaint?.(p, c);

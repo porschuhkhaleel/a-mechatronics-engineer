@@ -50,3 +50,9 @@ export const stroke = (seconds, release = true) => {
   for (let t = 0; t < seconds; t += 1 / 60) { fire('pointermove', { x: c.x + Math.sin(t * 5) * 20, y: c.y + Math.cos(t * 5) * 12 }); step(1 / 60); }
   if (release) fire('pointerup', c);
 };
+/** Strokes Mozi by moving over her at height y without pressing anything; returns the deepest and widest gap seen. */
+export const pet = (seconds, y = 2.2, dx = 0, settle = 0.8) => {
+  const p = g.mozi.group.position, c = at(p.x + dx, y, p.z + 0.35), gaps = [];
+  for (let t = 0; t < seconds; t += 1 / 60) { fire('pointermove', { x: c.x + Math.sin(t * 4) * 16, y: c.y + Math.cos(t * 4) * 10 }); step(1 / 60); if (t > settle) gaps.push(g.right.gap(g.mozi.feel())); }
+  return { min: Math.min(...gaps).toFixed(3), max: Math.max(...gaps).toFixed(3) };
+};
