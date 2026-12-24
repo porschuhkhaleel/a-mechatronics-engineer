@@ -21,3 +21,9 @@ test('a full bench reports no room', () => {
   for (let x = -5; x <= 5; x++) for (let z = -2; z <= 4; z++) packed.push({ x, z, r: 1 });
   expect(freeSpot({ x: 0, z: 0, r: 1 }, packed, area)).toBeNull();
 });
+
+test('a battery dropped on the breadboard ends up beside it', () => {
+  const board = { minX: -1.6, maxX: 4.7, minZ: -1.7, maxZ: 3.6 }, mat = { minX: -4.9, maxX: 4.7, minZ: -2.1, maxZ: 4 };
+  const spot = freeSpot({ x: 0, z: 1, r: 0.95 }, [], mat, board)!;
+  expect(spot.x).toBeLessThan(-1.6);
+});

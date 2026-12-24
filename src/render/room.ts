@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { partName, type PartSpec, ohmsText } from '../sim/parts';
+import { boardModel } from './boardView';
 import { FONT, HAND_FONT, LIGHT, PAINT, PRINT, deskMaterial } from './look';
 import { CAT_AT, JAR_AT } from './cat';
 import { PartView } from './partViews';
@@ -8,6 +9,7 @@ import { DESK, Sculpt, age, card, ease, paint, setHot } from './sculpt';
 /** The area where parts may be placed. */
 export const MAT = { minX: -4.9, maxX: 4.7, minZ: -2.1, maxZ: 4.0 };
 
+const SLOTS = 6, SLOT = 1.66;
 export interface Bin { spec: PartSpec; group: THREE.Group; lift: number; hot: boolean }
 
 /** Dark smudges baked under things that never move: x, z, half width, half depth. */
@@ -142,18 +144,33 @@ export class Room {
   private notebook = new THREE.Group();
   private notesHot = false;
   private noteLabel = paint(220, 144, () => {});
-  get clickable() { return [this.ticket, this.notebook]; }
+  private sheet = paint(436, 560, () => {});
+  /** The breadboard, on the desk only for jobs that use it. */
+  readonly board = boardModel();
+  get clickable() { return this.board.visible ? [this.ticket, this.notebook, this.board] : [this.ticket, this.notebook]; }
 
-  constructor(shelf: PartSpec[], ticketTitle: string, shadow: THREE.Texture) {
+  constructor(shadow: THREE.Texture) {
     this.buildShell(shadow);
-    this.buildRack(shelf.length);
+    this.buildRack(SLOTS);
     this.buildSupply();
     this.buildLamp();
     this.buildClutter();
     this.buildClock();
-    shelf.forEach((spec, i) => this.addBin(spec, (i - (shelf.length - 1) / 2) * 1.66, i));
-    this.buildTicket(ticketTitle);
+    this.buildTicket();
     this.buildNotebook();
+    this.board.visible = false;
+    this.group.add(this.board);
+  }
+
+  /** Fills the drawers, writes the ticket and sets out the breadboard for a job. */
+  setJob(shelf: PartSpec[], title: string, stamp: string, options: { board: boolean; blankLabels: boolean }) {
+    for (const b of this.bins.splice(0)) {
+      b.group.removeFromParent();
+      b.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.name !== 'rim') { m.geometry.dispose(); (m.material as THREE.MeshLambertMaterial).map?.dispose(); } });
+    }
+    shelf.forEach((spec, i) => this.addBin(spec, (i - (shelf.length - 1) / 2) * SLOT, i, options.blankLabels));
+    this.board.visible = options.board;
+    this.drawTicket(title, stamp);
   }
 
   private label(w: number, h: number, pos: [number, number, number], rot: [number, number, number], pw: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, opts = {}) {
@@ -287,7 +304,7 @@ export class Room {
     }
   }
 
-  private addBin(spec: PartSpec, x: number, i: number) {
+  private addBin(spec: PartSpec, x: number, i: number, blank: boolean) {
     const group = new THREE.Group();
     const s = new Sculpt(), m = PAINT.binGrey;
     s.box(1.4, 0.07, 1.4, m, { p: [0, 0.05, 0] }, 0.02).box(1.42, 0.92, 0.06, m, { p: [0, 0.48, -0.68] }, 0.02)
@@ -297,14 +314,15 @@ export class Room {
       .cyl(0.04, 0.04, 1.42, m, { p: [-0.69, 0.76, 0], r: [Math.PI / 2, 0, 0] }, 8).cyl(0.04, 0.04, 1.42, m, { p: [0.69, 0.76, 0], r: [Math.PI / 2, 0, 0] }, 8)
       .box(1.26, 0.05, 0.05, PAINT.steel, { p: [0, 0.07, 0.775], r: [-0.14, 0, 0] }, 0.01).box(0.05, 0.42, 0.05, PAINT.steel, { p: [-0.62, 0.27, 0.755], r: [-0.14, 0, 0] }, 0.01).box(0.05, 0.42, 0.05, PAINT.steel, { p: [0.62, 0.27, 0.755], r: [-0.14, 0, 0] }, 0.01);
     group.add(s.mesh());
-    const isLed = spec.kind === 'led';
+    const isLed = spec.kind === 'led', bulky = spec.kind === 'battery9v' || spec.kind === 'switch';
     Sculpt.detail = 0.45;
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < (bulky ? 1 : 3); k++) {
       // Only the body: no glow, no contact smudge.
       const { body } = new PartView(spec);
       body.scale.setScalar(isLed ? 0.62 : 0.46);
       body.position.set((k - 1) * 0.36 + (isLed ? 0.03 : 0), isLed ? 0.08 : 0.26 + k * 0.1, (k % 2) * 0.28 - 0.18);
       body.rotation.set(0.35, isLed ? 0.4 * k : 0.9 + k * 0.5, isLed ? 0.2 * (k - 1) : 0.12);
+      if (bulky) { body.scale.setScalar(0.56); body.position.set(0, 0.1, -0.1); body.rotation.set(spec.kind === 'switch' ? 0.5 : 0.12, -0.25, 0.05); }
       body.traverse((o) => o.layers.set(0));
       group.add(body);
     }
@@ -312,8 +330,11 @@ export class Room {
     const label = card(1.2, 0.4, paint(264, 88, (g) => {
       g.fillStyle = PRINT.card; g.fillRect(0, 0, 264, 88);
       g.strokeStyle = 'rgba(140,58,44,0.6)'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 72); g.lineTo(264, 72); g.stroke();
-      g.fillStyle = PRINT.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${isLed ? 48 : 60}px ${FONT}`;
-      g.fillText(spec.kind === 'resistor' ? ohmsText(spec.ohms) : partName(spec), 132, 40); age(g);
+      g.fillStyle = PRINT.ink; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `700 ${spec.kind === 'resistor' ? 60 : bulky ? 44 : 48}px ${FONT}`;
+      if (blank && spec.kind === 'resistor') { // somebody soaked the label off
+        g.fillStyle = 'rgba(70,84,110,0.16)'; for (let k = 0; k < 5; k++) { g.beginPath(); g.ellipse(40 + k * 48, 42, 40, 20 + (k % 3) * 8, 0, 0, 7); g.fill(); }
+      } else g.fillText(spec.kind === 'resistor' ? ohmsText(spec.ohms) : spec.kind === 'switch' ? 'Switch' : partName(spec), 132, 40, 240);
+      age(g);
     }).texture);
     label.position.set(0, 0.29, 0.768); label.rotation.x = -0.14;
     group.add(label);
@@ -349,23 +370,27 @@ export class Room {
     age(g); texture.needsUpdate = true;
   }
 
-  private buildTicket(title: string) {
+  private drawTicket(title: string, stamp: string) {
+    const { g, texture } = this.sheet;
+    g.fillStyle = PRINT.card; g.fillRect(0, 0, 436, 560); g.textAlign = 'left';
+    g.fillStyle = PRINT.ink; g.font = `700 46px ${FONT}`; g.fillText('Job ticket', 30, 72);
+    g.font = `500 20px ${FONT}`; g.fillStyle = PRINT.faded; g.fillText('Dept. of Electrical Engineering', 30, 102);
+    g.strokeStyle = PRINT.ink; g.lineWidth = 2.5; g.beginPath(); g.moveTo(30, 118); g.lineTo(406, 118); g.stroke();
+    const row = (y: number, name: string, value: string) => { g.font = `500 20px ${FONT}`; g.fillStyle = PRINT.faded; g.fillText(name, 30, y); g.font = `400 42px ${HAND_FONT}`; g.fillStyle = '#27324a'; g.fillText(value, 122, y + 4, 284); g.strokeStyle = 'rgba(60,52,40,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(118, y + 12); g.lineTo(406, y + 12); g.stroke(); };
+    row(166, 'Task', title); row(220, 'Set by', 'Wattnot'); row(274, 'Due', 'before I retire');
+    g.strokeStyle = 'rgba(39,50,74,0.55)'; g.lineWidth = 2.2;
+    for (let i = 0; i < 4; i++) { g.beginPath(); for (let x = 32; x < 392 - (i % 3) * 70; x += 7) g.lineTo(x, 330 + i * 34 + Math.sin(x * 1.7 + i) * 4 * (x % 5 ? 1 : 0.2)); g.stroke(); }
+    g.save(); g.translate(300, 500); g.rotate(-0.16); g.strokeStyle = g.fillStyle = PRINT.stamp; g.globalAlpha = 0.75; g.lineWidth = 4; g.strokeRect(-88, -31, 176, 58); g.font = `700 34px ${FONT}`; g.textAlign = 'center'; g.fillText(stamp, 0, 10); g.restore();
+    g.fillStyle = PRINT.faded; g.font = `600 22px ${FONT}`; g.fillText('Click to read', 30, 528); age(g, 2);
+    texture.needsUpdate = true;
+  }
+
+  private buildTicket() {
     this.ticket.add(new Sculpt()
       .box(2.45, 0.09, 3.3, PAINT.card, { p: [0, 0.055, 0] }, 0.03)
       .box(0.95, 0.05, 0.34, PAINT.steel, { p: [0, 0.14, -1.46] }, 0.015).cyl(0.07, 0.07, 0.9, PAINT.steel, { p: [0, 0.2, -1.52], r: [0, 0, Math.PI / 2] }).box(0.6, 0.03, 0.4, PAINT.steel, { p: [0, 0.23, -1.62], r: [0.35, 0, 0] }, 0.01)
       .mesh());
-    const sheet = card(2.18, 2.8, paint(436, 560, (g) => {
-      g.fillStyle = PRINT.card; g.fillRect(0, 0, 436, 560);
-      g.fillStyle = PRINT.ink; g.font = `700 46px ${FONT}`; g.fillText('Job ticket', 30, 72);
-      g.font = `500 20px ${FONT}`; g.fillStyle = PRINT.faded; g.fillText('Dept. of Electrical Engineering', 30, 102);
-      g.strokeStyle = PRINT.ink; g.lineWidth = 2.5; g.beginPath(); g.moveTo(30, 118); g.lineTo(406, 118); g.stroke();
-      const row = (y: number, name: string, value: string) => { g.font = `500 20px ${FONT}`; g.fillStyle = PRINT.faded; g.fillText(name, 30, y); g.font = `400 42px ${HAND_FONT}`; g.fillStyle = '#27324a'; g.fillText(value, 122, y + 4); g.strokeStyle = 'rgba(60,52,40,0.35)'; g.lineWidth = 1; g.beginPath(); g.moveTo(118, y + 12); g.lineTo(406, y + 12); g.stroke(); };
-      row(166, 'Task', title); row(220, 'Set by', 'Wattnot'); row(274, 'Due', 'before I retire');
-      g.strokeStyle = 'rgba(39,50,74,0.55)'; g.lineWidth = 2.2;
-      for (let i = 0; i < 4; i++) { g.beginPath(); for (let x = 32; x < 392 - (i % 3) * 70; x += 7) g.lineTo(x, 330 + i * 34 + Math.sin(x * 1.7 + i) * 4 * (x % 5 ? 1 : 0.2)); g.stroke(); }
-      g.save(); g.translate(300, 500); g.rotate(-0.16); g.strokeStyle = g.fillStyle = PRINT.stamp; g.globalAlpha = 0.75; g.lineWidth = 4; g.strokeRect(-88, -31, 176, 58); g.font = `700 34px ${FONT}`; g.textAlign = 'center'; g.fillText('OPEN', 0, 10); g.restore();
-      g.fillStyle = PRINT.faded; g.font = `600 22px ${FONT}`; g.fillText('Click to read', 30, 528); age(g, 2);
-    }).texture);
+    const sheet = card(2.18, 2.8, this.sheet.texture);
     sheet.rotation.set(-Math.PI / 2, 0, -0.012); sheet.position.set(0, 0.112, 0.12);
     this.ticket.add(sheet);
     this.ticket.position.set(-6.75, 0, 0.6);

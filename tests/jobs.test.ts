@@ -8,9 +8,9 @@ const job = JOBS[0];
 /** Builds a bench from job data and returns helpers for wiring it. */
 function setup(ideal = true) {
   const b = new Bench({ seed: 3, ideal });
-  const ids = job.startParts.map((p) => b.addPart(p.spec, p.x, p.z, p.rot));
-  const bat = ids[job.startParts.findIndex((p) => p.spec.kind === 'battery9v')];
-  const sw = ids[job.startParts.findIndex((p) => p.spec.kind === 'switch')];
+  const ids = job.start.parts.map((p) => b.addPart(p.spec, p.x!, p.z!, p.rot));
+  const bat = ids[job.start.parts.findIndex((p) => p.spec.kind === 'battery9v')];
+  const sw = ids[job.start.parts.findIndex((p) => p.spec.kind === 'switch')];
   const chain = (...terminals: string[]) => {
     for (let i = 0; i < terminals.length; i += 2) b.addWire(terminals[i], terminals[i + 1], 'red');
   };

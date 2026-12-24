@@ -16,11 +16,17 @@
       <div id="corner">
         <button id="btn-hint" class="btn">Hint</button>
         <button id="btn-ticket" class="btn">Job ticket</button>
-        <button id="btn-notes" class="btn">Notes</button>
+        <button id="btn-notes" class="btn">Notebook</button>
+        <button id="btn-flow" class="btn lamp" aria-pressed="false" title="E">Electricity</button>
+        <button id="btn-jobs" class="btn">All jobs</button>
         <button id="btn-mute" class="btn" aria-pressed="false">Mute</button>
         <button id="btn-settings" class="btn">Settings</button>
       </div>
       <div id="bubble" role="status" aria-live="polite" hidden></div>
+      <ul id="tasks" aria-label="What this job asks for" hidden></ul>
+      <button id="new-page" class="slip" hidden></button>
+      <div id="tags" aria-hidden="true"></div>
+      <div id="scale" hidden><span>0 V</span><i></i><span>9 V</span><em>Dots show current. The labels are volts against battery minus.</em></div>
       <div id="label" hidden></div>
       <button id="fuse" class="btn" hidden>Fuse blown. Put in a new one</button>
       <div id="dock">
@@ -40,23 +46,31 @@
     <main id="title">
       <h1>A Mechatronics Engineer</h1>
       <p>Wire it, measure it, flip the switch. Sometimes it even works.</p>
-      <button id="btn-start" class="btn">Sit down at the bench</button>
+      <div class="row"><button id="btn-start" class="btn">Sit down at the bench</button><button id="btn-choose" class="btn">Choose a job</button></div>
+      <p id="next-up"></p>
       <p class="small">This is a game, not safety training. The 9 V battery here is harmless, but mains electricity and real machines are not. Learn those from a qualified person.</p>
     </main>
 
     <dialog id="ticket-box" class="paper"></dialog>
-    <dialog id="done-box" class="paper"></dialog>
+    <dialog id="report-box" class="paper"></dialog>
+    <dialog id="jobs-box" class="paper"></dialog>
     <dialog id="warn-box" class="paper">
       <h2>Show the solution?</h2>
-      <p>The next page gives you the whole circuit, step by step. You will not be able to unsee it, and working it out yourself is most of the fun.</p>
+      <p id="warn-look"></p>
+      <p id="warn-cost"></p>
       <div class="row"><button class="btn" data-close>Keep trying</button><button class="btn danger" id="btn-solution">Show the solution</button></div>
     </dialog>
     <dialog id="solution-box" class="paper"></dialog>
     <dialog id="notes-box" class="paper">
-      <h2>Laboratory notes</h2>
+      <h2>Laboratory notebook</h2>
+      <div class="tabs" role="tablist"><button id="tab-mine" class="btn" role="tab" aria-controls="notes-mine">My notes</button><button id="tab-pages" class="btn" role="tab" aria-controls="notes-pages">Pages</button></div>
+      <div id="notes-pages" role="tabpanel" hidden></div>
+      <div id="notes-mine" role="tabpanel">
       <textarea id="notes-text" aria-label="Your notes" spellcheck="false" dir="auto" placeholder="Write anything you want to remember."></textarea>
       <p id="notes-state" role="status"></p>
-      <div class="row"><button class="btn" data-close>Close notes</button><button class="btn" id="btn-export">Save a copy as a text file</button></div>
+      <div class="row"><button class="btn" id="btn-export">Save a copy as a text file</button></div>
+      </div>
+      <div class="row"><button class="btn" data-close>Close notebook</button></div>
     </dialog>
     <dialog id="settings-box" class="paper">
       <h2>Settings</h2>
@@ -68,9 +82,15 @@
       <label><input id="set-purr" type="checkbox" /> Mozi purring</label>
       <label><input id="set-motion" type="checkbox" /> Reduce motion</label>
       <label><input id="set-fps" type="checkbox" /> Show frames per second</label>
+      <h3>Your progress</h3>
+      <p id="save-state" role="status"></p>
+      <div class="row tight"><button class="btn" id="btn-save-file">Save progress to a file</button><button class="btn" id="btn-load-file">Load a progress file</button><button class="btn danger" id="btn-replace" hidden>Replace my progress</button></div>
+      <input id="load-file" type="file" accept=".json,application/json" hidden />
       <h3>Controls</h3>
       <dl>
-        <dt>Click a metal loop, then another</dt><dd>Connect a clip lead</dd>
+        <dt>Click a metal loop or hole, then another</dt><dd>Connect a wire</dd>
+        <dt>Drop a part on the breadboard</dt><dd>Plug it in</dd>
+        <dt>E</dt><dd>See the electricity</dd>
         <dt>Click or drag a part</dt><dd>Move it</dd>
         <dt>Right-click</dt><dd>Remove, or let go</dd>
         <dt>R</dt><dd>Turn a part</dd>

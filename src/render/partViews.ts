@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LEDS } from '../content/partsData';
-import { TERMINALS, colourBands, type Load, type Part, type PartSpec } from '../sim/parts';
+import { BOARD } from '../sim/board';
+import { TERMINALS, colourBands, type Part, type PartSpec } from '../sim/parts';
 import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL, solidMaterial, type Finish } from './look';
 import { Sculpt, age, card, dress, ease, paint, setHot } from './sculpt';
 
@@ -64,12 +65,13 @@ export class PartView {
   private swell = 1;
   hot = false;
 
-  constructor(readonly spec: PartSpec, readonly id = 'ghost') {
+  /** span: distance between its two holes when it is plugged into the breadboard, 0 while it lies loose. */
+  constructor(readonly spec: PartSpec, readonly id = 'ghost', readonly span = 0) {
     this.group.add(this.body);
-    this.terminals = TERMINALS[spec.kind].map((t, i) => ({ id: `${id}.${t.pin}`, label: t.label, at: TERMINAL_AT[spec.kind][i] }));
+    this.terminals = TERMINALS[spec.kind].map((t, i) => ({ id: `${id}.${t.pin}`, label: t.label, at: span ? new THREE.Vector3((i - 0.5) * span, BOARD.top + 0.05, 0) : TERMINAL_AT[spec.kind][i] }));
     this.build();
-    const [w, h, d] = GRAB[spec.kind];
-    const grab = new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(spec.kind === 'led' ? -0.05 : 0, h / 2, 0), unseen);
+    const [w, h, d] = span ? (spec.kind === 'led' ? [0.46, 0.58, 0.42] : [1.0, 0.45, 0.45]) : GRAB[spec.kind];
+    const grab = new THREE.Mesh(new THREE.BoxGeometry(w, h, d).translate(!span && spec.kind === 'led' ? -0.05 : 0, h / 2 + (span ? BOARD.top : 0), 0), unseen);
     grab.name = 'grab';
     this.body.add(grab);
     const contact = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), contactMaterial());
@@ -95,6 +97,9 @@ export class PartView {
       case 'led': this.buildLed(SIGNAL.ledPlastic[this.spec.colour]); break;
     }
   }
+
+  /** Leg that goes from the part down into its hole. */
+  private static pin(s: Sculpt, from: number, y: number, to: number) { s.rod([[from, y, 0], [to, y - 0.02, 0], [to, BOARD.top - 0.05, 0]], 0.028, PAINT.steel); }
 
   /** Bent wire leg ending in the little eye that a clip bites. */
   private static leg(s: Sculpt, points: [number, number, number][]) {
@@ -162,29 +167,36 @@ export class PartView {
   }
 
   private buildResistor(ohms: number) {
-    const s = new Sculpt();
-    PartView.leg(s, [[-0.5, 0.36, 0], [-0.78, 0.36, 0.01], [-0.98, 0.34, 0], [-1.2, 0.34, 0]]);
-    PartView.leg(s, [[0.5, 0.36, 0], [0.8, 0.355, -0.015], [1.0, 0.34, 0], [1.2, 0.34, 0]]);
+    const s = new Sculpt(), k = this.span ? 0.78 : 1, y = this.span ? BOARD.top + 0.21 : 0.36;
+    if (this.span) for (const side of [-1, 1]) PartView.pin(s, side * 0.42, y, (side * this.span) / 2);
+    else {
+      PartView.leg(s, [[-0.5, 0.36, 0], [-0.78, 0.36, 0.01], [-0.98, 0.34, 0], [-1.2, 0.34, 0]]);
+      PartView.leg(s, [[0.5, 0.36, 0], [0.8, 0.355, -0.015], [1.0, 0.34, 0], [1.2, 0.34, 0]]);
+    }
     const across: [number, number, number] = [0, 0, -Math.PI / 2];
-    s.lathe([[0, -0.6], [0.1, -0.6], [0.2, -0.56], [0.25, -0.47], [0.25, -0.36], [0.205, -0.27], [0.195, 0], [0.205, 0.27], [0.25, 0.36], [0.25, 0.47], [0.2, 0.56], [0.1, 0.6], [0, 0.6]], SIGNAL.resistor, { p: [0, 0.36, 0], r: across }, 20);
+    s.lathe([[0, -0.6], [0.1, -0.6], [0.2, -0.56], [0.25, -0.47], [0.25, -0.36], [0.205, -0.27], [0.195, 0], [0.205, 0.27], [0.25, 0.36], [0.25, 0.47], [0.2, 0.56], [0.1, 0.6], [0, 0.6]], SIGNAL.resistor, { p: [0, y, 0], r: across, s: k }, 20);
     colourBands(ohms).forEach((name, i) => {
       const x = [-0.42, -0.17, 0.05, 0.42][i], r = i === 0 || i === 3 ? 0.258 : 0.205;
-      s.cyl(r, r, 0.1, { colour: SIGNAL.band[name], surface: name === 'gold' ? 'metal' : 'plastic' }, { p: [x, 0.36, 0], r: across }, 20);
+      s.cyl(r, r, 0.1, { colour: SIGNAL.band[name], surface: name === 'gold' ? 'metal' : 'plastic' }, { p: [x * k, y, 0], r: across, s: k }, 20);
     });
     this.body.add(s.mesh());
   }
 
   private buildLed(plastic: number) {
     // The long leg (anode) reaches further out; the rim is flat on the cathode side.
-    const s = new Sculpt();
-    PartView.leg(s, [[-0.17, 1.15, 0], [-0.17, 0.62, 0], [-0.24, 0.38, 0], [-0.55, 0.34, 0.01], [-1.15, 0.34, 0]]);
-    PartView.leg(s, [[0.17, 1.15, 0], [0.17, 0.6, 0], [0.24, 0.38, 0], [0.45, 0.34, 0], [0.8, 0.34, 0]]);
-    s.box(0.22, 0.2, 0.07, PAINT.steel, { p: [-0.13, 1.2, 0] }, 0.01).lathe([[0.03, 0], [0.12, 0.05], [0.16, 0.2], [0.13, 0.2], [0.06, 0.1]], PAINT.steel, { p: [0.12, 1.14, 0] }, 12);
+    // Plugged in, everything is smaller and sits lower: base of the dome just above the board.
+    const s = new Sculpt(), k = this.span ? 0.5 : 1, up = (y: number) => (this.span ? BOARD.top + 0.13 + (y - 0.92) * k : y);
+    if (this.span) for (const side of [-1, 1]) s.rod([[side * 0.13, up(1.15), 0], [side * 0.13, BOARD.top + 0.11, 0], [(side * this.span) / 2, BOARD.top + 0.05, 0], [(side * this.span) / 2, BOARD.top - 0.05, 0]], 0.028, PAINT.steel);
+    else {
+      PartView.leg(s, [[-0.17, 1.15, 0], [-0.17, 0.62, 0], [-0.24, 0.38, 0], [-0.55, 0.34, 0.01], [-1.15, 0.34, 0]]);
+      PartView.leg(s, [[0.17, 1.15, 0], [0.17, 0.6, 0], [0.24, 0.38, 0], [0.45, 0.34, 0], [0.8, 0.34, 0]]);
+    }
+    s.box(0.22, 0.2, 0.07, PAINT.steel, { p: [-0.13 * k, up(1.2), 0], s: k }, 0.01).lathe([[0.03, 0], [0.12, 0.05], [0.16, 0.2], [0.13, 0.2], [0.06, 0.1]], PAINT.steel, { p: [0.12 * k, up(1.14), 0], s: k }, 12);
     this.body.add(s.mesh());
     const epoxy: Finish = { colour: 0xffffff, surface: 'plastic' };
     const dome = new Sculpt()
-      .lathe([[0, 0.92], [0.4, 0.92], [0.42, 0.95], [0.415, 1.38], [0.385, 1.56], [0.3, 1.72], [0.16, 1.82], [0, 1.85]], epoxy, {}, 24)
-      .add(new THREE.CylinderGeometry(0.5, 0.51, 0.11, 24, 1, false, 0.42 + Math.PI / 2, Math.PI * 2 - 0.84), epoxy, { p: [0, 0.94, 0] })
+      .lathe([[0, 0.92], [0.4, 0.92], [0.42, 0.95], [0.415, 1.38], [0.385, 1.56], [0.3, 1.72], [0.16, 1.82], [0, 1.85]], epoxy, { p: [0, up(0), 0], s: k }, 24)
+      .add(new THREE.CylinderGeometry(0.5, 0.51, 0.11, 24, 1, false, 0.42 + Math.PI / 2, Math.PI * 2 - 0.84), epoxy, { p: [0, up(0.94), 0], s: k })
       .geometry();
     this.bulb = solidMaterial({ color: plastic, emissive: this.glow, emissiveIntensity: 0, transparent: true, opacity: 0.88 });
     this.bulbPlastic = plastic;
@@ -192,9 +204,9 @@ export class PartView {
     glow ??= glowTexture();
     const light = { map: glow, color: this.glow, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 };
     this.halo = new THREE.Sprite(new THREE.SpriteMaterial({ ...light, depthTest: false }));
-    this.halo.position.y = 1.4;
+    this.halo.position.y = up(1.4);
     this.pool = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), new THREE.MeshBasicMaterial(light));
-    this.pool.rotation.x = -Math.PI / 2; this.pool.position.y = 0.03;
+    this.pool.rotation.x = -Math.PI / 2; this.pool.position.y = this.span ? BOARD.top + 0.03 : 0.03; this.pool.scale.setScalar(this.span ? 0.55 : 1);
     this.halo.raycast = this.pool.raycast = () => {};
     this.group.add(this.halo, this.pool);
   }
@@ -220,7 +232,7 @@ export class PartView {
   }
 
   /** Mirrors the simulated part. time drives small wobbles. */
-  update(dt: number, part: Part, load: Load, time: number, calm: boolean) {
+  update(dt: number, part: Part, light: number, time: number, calm: boolean) {
     this.hopSpeed -= 26 * dt;
     this.hop += this.hopSpeed * dt;
     if (this.hop < 0) { this.hop = 0; this.hopSpeed = this.hopSpeed < -1.2 ? -this.hopSpeed * 0.35 : 0; }
@@ -228,7 +240,7 @@ export class PartView {
     this.body.position.y = calm ? 0 : this.hop;
     this.body.scale.setScalar(this.swell);
     this.contact.position.y = 0.015 - this.group.position.y;
-    this.contact.visible = this.group.position.y < 0.3;
+    this.contact.visible = !this.span && this.group.position.y < 0.3;
     if (part.stress > 0.15 && !part.failed && !calm) this.body.position.x = Math.sin(time * 70) * 0.03 * part.stress;
     else this.body.position.x = 0;
 
@@ -244,8 +256,8 @@ export class PartView {
 
     if (this.bulb && this.halo && this.pool && this.spec.kind === 'led') {
       const spec = LEDS[this.spec.colour];
-      const amps = Math.max(load.amps, 0);
-      let b = part.failed || amps < 1e-5 ? 0 : Math.min((amps / spec.normalAmps) ** 0.55, 1.7);
+      const amps = light;
+      let b = amps < 1e-5 ? 0 : Math.min((amps / spec.normalAmps) ** 0.55, 1.7);
       if (amps > spec.maxAmps && !calm) b *= 0.85 + 0.15 * Math.sin(time * 55);
       this.brightness = ease(this.brightness, b, 30, dt);
       this.bulb.emissiveIntensity = this.brightness * 0.9;
@@ -262,7 +274,10 @@ export class PartView {
     this.group.removeFromParent();
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh && m.name !== 'rim') m.geometry.dispose();
+      if (!m.isMesh || m.name === 'rim') return;
+      m.geometry.dispose();
+      const { map } = m.material as THREE.MeshLambertMaterial; // printed labels are painted for each part
+      if (map && map !== glow && map !== smudge?.map) map.dispose();
     });
   }
 }

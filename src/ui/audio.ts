@@ -71,6 +71,11 @@ export class Sound {
     this.tone(480, 0.16, { to: 50, gain: 0.8 });
     this.hiss(0.6, { freq: 5200, gain: 0.13, delay: 0.06, q: 0.5 });
   }
+  /** One bright note; a higher one for each step. */
+  ding(delay = 0, step = 0) { const f = [880, 1109, 1319][step] ?? 880; this.tone(f, 0.5, { gain: 0.2, delay }); this.tone(f * 2, 0.3, { gain: 0.07, delay, type: 'triangle' }); }
+  page() { this.hiss(0.16, { freq: 1500, to: 3800, gain: 0.16, q: 0.7 }); this.hiss(0.07, { freq: 900, gain: 0.1, delay: 0.13 }); }
+  /** Rubber stamp on paper. */
+  stamp() { this.tone(130, 0.14, { to: 55, gain: 0.6 }); this.hiss(0.05, { freq: 700, gain: 0.35, type: 'lowpass' }); }
   sizzle() { this.hiss(0.22, { freq: 5200 + Math.random() * 2000, gain: 0.07, q: 0.6 }); }
   fusePop() { this.hiss(0.05, { freq: 3000, gain: 0.7 }); this.tone(900, 0.1, { to: 90, gain: 0.5, type: 'square' }); }
   hum() { this.tone(330, 0.5, { to: 660, gain: 0.12, type: 'triangle', attack: 0.1 }); }

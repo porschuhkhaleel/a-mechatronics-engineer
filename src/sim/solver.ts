@@ -12,6 +12,8 @@ export interface Solution {
   converged: boolean;
   /** Node voltage relative to its island's reference. Compare nodes, never read one alone. */
   volts(node: string): number;
+  /** Whether any element path joins two nodes. Voltages only compare within such a group. */
+  connected(a: string, b: string): boolean;
   /** resistor: a to b. diode: anode to cathode. source: delivered out of plus. */
   amps(id: string): number;
 }
@@ -132,5 +134,6 @@ export function solve(elements: Element[]): Solution {
     else if (e.kind === 'source') amps.set(e.id, x[row++]);
     else amps.set(e.id, diodeCurrent(v(e.anode) - v(e.cathode), e.is, e.nVt, e.rs).amps);
   }
-  return { converged, volts: v, amps: (id) => amps.get(id) ?? 0 };
+  const connected = (a: string, b: string) => a === b || (parent.has(a) && parent.has(b) && find(a) === find(b));
+  return { converged, connected, volts: v, amps: (id) => amps.get(id) ?? 0 };
 }

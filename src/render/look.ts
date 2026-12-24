@@ -71,7 +71,14 @@ export const SIGNAL = {
     violet: 0x7a43b0, grey: 0x85858a, white: 0xe8e6de, gold: 0xb8892c,
   } as Record<string, number>,
   resistor: f(0xc9ab7c, 'plastic'),
+  /** Electricity view: colour for 0 V, half way and 9 V. The number is always written next to it. */
+  volts: [0x3f7fd0, 0xb9b2c0, 0xf07a2c],
 };
+const low = new THREE.Color(SIGNAL.volts[0]), mid = new THREE.Color(SIGNAL.volts[1]), high = new THREE.Color(SIGNAL.volts[2]);
+export function voltColour(volts: number, out = new THREE.Color()): THREE.Color {
+  const t = Math.max(0, Math.min(1, volts / 9));
+  return t < 0.5 ? out.copy(low).lerp(mid, t * 2) : out.copy(mid).lerp(high, t * 2 - 1);
+}
 
 /** Colours for flat drawings on labels, paper and the wall. */
 export const PRINT = {

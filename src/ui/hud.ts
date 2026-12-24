@@ -1,14 +1,30 @@
 import type { JobData } from '../content/jobs';
 import { WIRE_COLOURS, type WireColour } from '../sim/bench';
+import type { Page } from '../content/notebook';
 import { SIGNAL } from '../render/look';
 import { loadNotes, saveNotes } from '../save/notes';
+import type { Stars } from '../save/progress';
 import { saveSettings, type Settings } from '../save/settings';
+import type { Question } from '../sim/faults';
 
 export type Tool = 'hands' | 'red' | 'black';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const node = (tag: string, text: string) => { const n = document.createElement(tag); n.textContent = text; return n; };
 
+const button = (text: string, run?: () => void, close = true) => { const b = node('button', text) as HTMLButtonElement; b.className = 'btn'; if (close) b.dataset.close = ''; if (run) b.onclick = run; return b; };
+const row = (...items: HTMLElement[]) => { const r = node('div', ''); r.className = 'row'; r.append(...items); return r; };
+/** Our own drawings only, never player text. */
+const drawing = (svg: string) => { const d = document.createElement('div'); d.innerHTML = svg; return d; };
+
+export interface JobRow { id: string; title: string; stars: Stars | null; open: boolean; current: boolean }
+export interface TaskRow { text: string; done: boolean; value?: string }
+export interface Result { stars: Stars; why: [string, string, string]; learned: string; promotion?: string; next?: { title: string; go: () => void }; redo: () => void }
+export interface Answer { steps: string[]; why: string; diagram: string; title: string }
+export interface Tag { x: number; y: number; text: string; colour: string }
+
 export interface HudEvents {
+  flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
+ 
   tool(t: Tool): void; colour(c: WireColour): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; notes(text: string): void; settings(s: Settings): void;
 }
 
@@ -39,6 +55,20 @@ export class Hud {
     $('btn-solution').onclick = () => { $<HTMLDialogElement>('warn-box').close(); on.solution(); };
     this.setUpNotes();
     $('btn-settings').onclick = () => this.open('settings-box');
+    $('btn-flow').onclick = () => on.flow();
+    $('btn-jobs').onclick = () => on.jobs();
+    $('new-page').onclick = () => { this.pageTime = 0; $('new-page').hidden = true; this.openNotes('pages'); };
+    $('btn-save-file').onclick = () => on.saveFile();
+    $('btn-load-file').onclick = () => $<HTMLInputElement>('load-file').click();
+    $<HTMLInputElement>('load-file').onchange = async (e) => {
+      const input = e.target as HTMLInputElement, file = input.files?.[0];
+      if (!file) return;
+      const found = file.size < 2e6 ? on.loadFile(await file.text()) : null;
+      input.value = '';
+      this.progressSaid(found ?? 'That is not a save file from this game. Nothing has changed.');
+      $('btn-replace').hidden = !found;
+    };
+    $('btn-replace').onclick = () => { $('btn-replace').hidden = true; on.replaceProgress(); };
     $('btn-mute').onclick = () => { settings.muted = !settings.muted; this.applySettings(); };
     for (const d of document.querySelectorAll('dialog')) {
       // Close on a click that starts and ends outside the page, so selecting text or missing a button does not.
@@ -76,41 +106,133 @@ export class Hud {
     this.on.settings(s);
   }
 
-  onStart(fn: () => void) {
-    $('btn-start').onclick = () => { $('title').remove(); $('hud').hidden = false; fn(); };
+  onStart(nextUp: string, sit: () => void, choose: () => void) {
+    $('next-up').textContent = nextUp;
+    $('btn-start').onclick = sit;
+    $('btn-choose').onclick = choose;
   }
+  leaveTitle() { $('title').remove(); $('hud').hidden = false; }
   open(id: string) { const d = $<HTMLDialogElement>(id); if (!d.open) d.showModal(); }
   get modalOpen() { return document.querySelector('dialog[open]') !== null; }
 
-  setTicket(job: JobData) {
-    const box = $('ticket-box');
-    const close = node('button', 'Get to work');
-    close.className = 'btn'; close.dataset.close = '';
-    const row = node('div', ''); row.className = 'row'; row.append(close);
+  setTicket(job: JobData, reportDue: boolean) {
     const signed = node('p', job.boss); signed.className = 'signed';
-    box.replaceChildren(node('h2', job.title), ...job.brief.map((t) => node('p', t)), signed, row);
+    $('ticket-box').replaceChildren(
+      node('h2', job.title), ...job.brief.map((t) => node('p', t)), ...(job.drawing ? [drawing(job.drawing)] : []), signed,
+      row(...(reportDue ? [button('Write the report', () => this.on.report())] : []), button('Get to work'), button('Start this job over', () => this.on.restart())),
+    );
+    $('btn-ticket').textContent = reportDue ? 'Write report' : 'Job ticket';
   }
 
-  showDone(job: JobData, facts: [string, string][]) {
+  /** The report form. filed gets the index chosen for every question. */
+  showReport(facts: [string, string][], questions: Question[], filed: (choices: number[]) => void) {
     const table = document.createElement('table');
     for (const [k, v] of facts) { const tr = document.createElement('tr'); tr.append(node('td', k), node('td', v)); table.append(tr); }
-    const keep = node('button', 'Keep tinkering'), again = node('button', 'Clear the bench and redo it');
-    keep.className = again.className = 'btn'; keep.dataset.close = ''; again.dataset.close = '';
-    again.onclick = () => this.on.restart();
-    const row = node('div', ''); row.className = 'row'; row.append(keep, again);
-    $('done-box').replaceChildren(node('h2', 'Job done'), node('p', job.learned), node('h3', 'What your circuit did'), table, node('p', 'That is the only job so far. The other seven come in the next version.'), row);
-    this.open('done-box');
+    const chosen: number[] = questions.map(() => -1), file = button('File the report', () => filed(chosen), false);
+    file.disabled = true;
+    const sets = questions.map((q, i) => {
+      const set = document.createElement('fieldset');
+      set.append(node('legend', q.question), ...q.options.map((o, k) => {
+        const label = document.createElement('label'), input = document.createElement('input');
+        input.type = 'radio'; input.name = `q${i}`;
+        input.onchange = () => { chosen[i] = k; file.disabled = chosen.includes(-1); };
+        label.append(input, node('span', o.text));
+        return label;
+      }));
+      return set;
+    });
+    $('report-box').replaceChildren(node('h2', 'Job report'), ...(facts.length ? [node('h3', 'What your circuit did'), table] : []), ...sets, row(file, button('Not yet, back to the bench')));
+    this.open('report-box'); $('report-box').scrollTop = 0;
   }
 
-  showSolution(job: JobData) {
-    const { solution } = job, list = document.createElement('ol'), picture = document.createElement('div');
-    picture.innerHTML = solution.diagram; // our own drawing, never player text
-    list.append(...solution.steps.map((s) => node('li', s)));
-    const close = node('button', 'Back to the bench'); close.className = 'btn'; close.dataset.close = '';
-    const row = node('div', ''); row.className = 'row'; row.append(close);
-    $('solution-box').replaceChildren(node('h2', `One way to do it: ${job.title}`), picture, list, node('p', solution.why), row);
+  showResult(title: string, questions: Question[], chosen: number[], r: Result) {
+    const answers = questions.flatMap((q, i) => {
+      const o = q.options[chosen[i]], p = node('p', o.text);
+      p.className = `answer ${o.right ? 'right' : 'wrong'}`;
+      p.append(node('small', o.why));
+      return [node('h3', q.question), p];
+    });
+    const stars = document.createElement('ul'); stars.className = 'stars';
+    ['Diagnosis', 'No parts burnt', 'Safe work'].forEach((name, i) => {
+      const li = document.createElement('li'), words = document.createElement('div');
+      li.classList.toggle('on', r.stars[i]); li.setAttribute('aria-label', `${name}: ${r.stars[i] ? 'star earned' : 'no star'}`);
+      words.append(node('b', `${name}. `), node('span', r.why[i])); li.append(words); stars.append(li);
+    });
+    const extra: HTMLElement[] = [];
+    if (r.promotion) { const box = node('div', ''); box.className = 'promotion'; box.append(node('strong', 'Promoted to Intern'), node('em', r.promotion)); extra.push(box); }
+    const go = r.next ? [button(`Next job: ${r.next.title}`, r.next.go)] : [];
+    $('report-box').replaceChildren(node('h2', `${title}: done`), ...extra, stars, node('p', r.learned), ...answers, row(...go, button('Keep tinkering'), button('Do this job again', r.redo)));
+    this.open('report-box'); $('report-box').scrollTop = 0;
+  }
+
+  showJobs(rows: JobRow[], stars: number) {
+    const list = document.createElement('ol');
+    rows.forEach((j, i) => {
+      const li = document.createElement('li'), marks = node('i', j.stars ? j.stars.map((s) => (s ? '★' : '☆')).join('') : '');
+      if (j.stars) marks.setAttribute('aria-label', `${j.stars.filter(Boolean).length} of 3 stars`);
+      li.classList.toggle('shut', !j.open); li.classList.toggle('here', j.current);
+      li.append(node('b', String(i + 1)), node('span', j.title), marks, j.open ? button(j.stars ? 'Play again' : 'Start', () => this.on.pickJob(j.id)) : node('small', 'Locked'));
+      list.append(li);
+    });
+    $('jobs-box').replaceChildren(node('h2', 'Student year'), node('p', `${stars} of ${rows.length * 3} stars. Finish a job to open the next one; a star once earned is yours to keep.`), list, row(button('Close')));
+    this.open('jobs-box');
+  }
+
+  warn(look: string, cost: string) { $('warn-look').textContent = look; $('warn-cost').textContent = cost; this.open('warn-box'); }
+
+  showSolution(answer: Answer) {
+    const list = document.createElement('ol');
+    list.append(...answer.steps.map((s) => node('li', s)));
+    $('solution-box').replaceChildren(node('h2', answer.title), drawing(answer.diagram), list, node('p', answer.why), row(button('Back to the bench')));
     this.open('solution-box');
     $('solution-box').scrollTop = 0; // focus lands on the button at the bottom
+  }
+
+  tasks(rows: TaskRow[]) {
+    const box = $('tasks');
+    box.hidden = rows.length === 0;
+    box.replaceChildren(...rows.map((t) => { const li = node('li', ''); li.className = t.done ? 'done' : ''; li.append(node('span', t.text)); if (t.value) li.append(node('b', t.value)); return li; }));
+  }
+
+  /** The electricity button and its legend. left is how many looks remain, null for as many as you like. */
+  flowState(allowed: boolean, on: boolean, left: number | null) {
+    const b = $<HTMLButtonElement>('btn-flow');
+    b.hidden = !allowed; b.disabled = !on && left === 0;
+    b.textContent = left === null ? 'Electricity' : `Electricity (${left} left)`;
+    b.setAttribute('aria-pressed', String(on));
+    $('scale').hidden = !on;
+    if (!on) this.tags([]);
+  }
+  tags(list: Tag[]) {
+    const box = $('tags'), placed: Tag[] = [];
+    for (const t of [...list].sort((a, b) => a.x - b.x)) { // neighbours step up instead of covering each other
+      for (let hit; (hit = placed.find((q) => Math.abs(q.x - t.x) < 50 && Math.abs(q.y - t.y) < 23)); ) t.y = hit.y - 24;
+      placed.push(t);
+    }
+    while (box.children.length < list.length) box.append(document.createElement('span'));
+    [...box.children].forEach((el, i) => {
+      const t = list[i], span = el as HTMLElement;
+      span.hidden = !t;
+      if (!t) return;
+      if (span.textContent !== t.text) span.textContent = t.text;
+      if (span.style.backgroundColor !== t.colour) span.style.backgroundColor = t.colour;
+      span.style.transform = `translate(${Math.round(t.x)}px, ${Math.round(t.y)}px) translate(-50%, -130%)`;
+    });
+  }
+
+  progressSaid(text: string) { $('save-state').textContent = text; }
+
+  private pageTime = 0;
+  newPage(title: string) { const b = $('new-page'); b.textContent = `New in your notebook: ${title}`; b.hidden = true; void b.offsetWidth; b.hidden = false; this.pageTime = 9; }
+  /** Newest page first. */
+  setPages(pages: Page[]) {
+    $('tab-pages').textContent = `Pages (${pages.length})`;
+    $('notes-pages').replaceChildren(...(pages.length ? pages.map((p) => { const a = document.createElement('article'); a.append(node('h3', p.title), drawing(p.picture), node('p', p.text)); return a; }) : [node('p', 'Empty so far. Pages write themselves when you meet a new idea.')]));
+  }
+  openNotes(tab: 'mine' | 'pages' = 'mine') {
+    for (const t of ['mine', 'pages'] as const) { $(`notes-${t}`).hidden = t !== tab; $(`tab-${t}`).setAttribute('aria-selected', String(t === tab)); }
+    this.open('notes-box');
+    if (tab === 'pages') $('notes-pages').scrollTop = 0;
   }
 
   private setUpNotes() {
@@ -119,7 +241,9 @@ export class Hud {
     const report = (kept: boolean) => { state.textContent = kept ? 'Saved on this computer as you type.' : 'This browser will not keep your notes. Save a copy as a text file before you leave.'; };
     report(true);
     box.oninput = () => { report(saveNotes(box.value)); this.on.notes(box.value); };
-    $('btn-notes').onclick = () => this.open('notes-box');
+    $('btn-notes').onclick = () => this.openNotes();
+    $('tab-mine').onclick = () => this.openNotes('mine');
+    $('tab-pages').onclick = () => this.openNotes('pages');
     $('btn-export').onclick = () => {
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([box.value], { type: 'text/plain;charset=utf-8' })); a.download = 'laboratory-notes.txt';
@@ -128,6 +252,7 @@ export class Hud {
     };
   }
   get notes() { return $<HTMLTextAreaElement>('notes-text').value; }
+  set notes(text: string) { const box = $<HTMLTextAreaElement>('notes-text'); box.value = text; box.dispatchEvent(new Event('input')); }
 
   /** Whether the words on screen belong to the professor. */
   get professorTalking() { return this.bubbleTime > 0 && !$('bubble').classList.contains('note'); }
@@ -173,5 +298,8 @@ export class Hud {
   suspense(on: boolean) { $('suspense').classList.toggle('on', on); }
   flash() { const f = $('flash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); }
   fps(text: string) { $('fps').textContent = text; }
-  update(dt: number) { if (this.bubbleTime > 0 && (this.bubbleTime -= dt) <= 0) this.hush(); }
+  update(dt: number) {
+    if (this.bubbleTime > 0 && (this.bubbleTime -= dt) <= 0) this.hush();
+    if (this.pageTime > 0 && (this.pageTime -= dt) <= 0) $('new-page').hidden = true;
+  }
 }

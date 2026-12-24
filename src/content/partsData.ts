@@ -64,6 +64,15 @@ export const BATTERY_9V = {
   heatSeconds: 20, // a shorted PP3 really takes a minute or so to get dangerous
 };
 
+/** A PP3 that has been left connected all weekend: well under 6 V, with a high internal resistance. */
+export const FLAT_9V = {
+  emfVolts: 4.8, // V, open-circuit voltage of a thoroughly used PP3
+  internalOhms: 40, // ohm, rises steeply as the cells dry out
+};
+
+/** ohm. A die that has failed short, bond wires included. */
+export const SHORTED_OHMS = 0.5;
+
 export const RESISTOR = {
   ratedWatts: 0.25, // W, the common 1/4 W axial resistor
   tolerance: 0.05, // 5 %, the gold band

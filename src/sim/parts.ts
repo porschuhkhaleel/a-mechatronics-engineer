@@ -1,5 +1,5 @@
 import {
-  BATTERY_9V, LEDS, LED_FORWARD_SPREAD, RESISTOR, TOGGLE_SWITCH, ledElectrical, type LedColour,
+  BATTERY_9V, FLAT_9V, LEDS, LED_FORWARD_SPREAD, RESISTOR, SHORTED_OHMS, TOGGLE_SWITCH, ledElectrical, type LedColour,
 } from '../content/partsData';
 import type { Rng } from './rng';
 import type { Element } from './solver';
@@ -17,12 +17,16 @@ export interface Part {
   x: number;
   z: number;
   rot: number;
+  /** Breadboard holes its two legs are in, in TERMINALS order. Undefined while it lies loose. */
+  holes?: [string, string];
   /** This unit's true main value (ohm or V), fixed when it is made. */
   actual: number;
   closed: boolean;
   /** 0 = cool, 1 = destroyed */
   stress: number;
   failed: boolean;
+  /** Hidden damage that does not show: found only by measuring. */
+  fault?: 'open' | 'short' | 'flat';
 }
 
 export interface TerminalInfo { pin: string; label: string }
@@ -51,9 +55,11 @@ export function actualValue(spec: PartSpec, rng: Rng): number {
 }
 
 /** The circuit element for a part, or null when it conducts nothing. */
-export function toElement(p: Part): Element | null {
-  if (p.failed) return null; // every part here fails open
-  const [t1, t2] = TERMINALS[p.spec.kind].map((t) => `${p.id}.${t.pin}`);
+export function toElement(p: Part, node = (terminal: string) => terminal): Element | null {
+  if (p.failed || p.fault === 'open') return null; // everything that burns here fails open
+  const [t1, t2] = TERMINALS[p.spec.kind].map((t) => node(`${p.id}.${t.pin}`));
+  if (p.fault === 'short') return { kind: 'resistor', id: p.id, a: t1, b: t2, ohms: SHORTED_OHMS };
+  if (p.fault === 'flat') return { kind: 'source', id: p.id, plus: t1, minus: t2, volts: FLAT_9V.emfVolts, ohms: FLAT_9V.internalOhms };
   switch (p.spec.kind) {
     case 'battery9v':
       return { kind: 'source', id: p.id, plus: t1, minus: t2, volts: p.actual, ohms: BATTERY_9V.internalOhms };

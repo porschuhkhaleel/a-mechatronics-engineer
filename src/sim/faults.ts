@@ -1,0 +1,181 @@
+import { FAULTS, type FaultData } from '../content/faults';
+import { Bench } from './bench';
+import { BOARD, isHole, isRail, strip } from './board';
+import { layOut, terminalOf, type Plan, type Tags } from './layout';
+import { formatReading } from './multimeter';
+import { TERMINALS } from './parts';
+import type { Rng } from './rng';
+
+/** A place on a plan where a fault can be. */
+export interface Candidate { fault: FaultData; tag: string; zone: string; name: string }
+export interface Applied extends Candidate {
+  what: string;
+  /** Id of the damaged thing on the bench. */
+  id: string;
+  /** Where a moved wire ended up. */
+  movedTo?: string;
+}
+export interface FaultSetup { pool: string[]; count: number; /** Always this fault, at this place. */ always?: { id: string; tag: string } }
+
+export interface Option { text: string; right?: boolean; why: string }
+export interface Question { question: string; options: Option[]; /** Faults behind the false claims, for checking they are false. */ rivals?: Candidate[] }
+
+const nameOf = (x: { tag: string; name?: string }) => x.name ?? x.tag;
+const holeEnd = (end: string) => !end.includes('.') && !isRail(`bb.${end}`);
+
+export function candidates(plan: Plan, pool: string[]): Candidate[] {
+  const kinds = FAULTS.filter((f) => pool.includes(f.id));
+  return kinds.flatMap((fault) => (fault.on === 'wire'
+    ? plan.wires.filter((w) => fault.effect !== 'moved' || holeEnd(w.a) || holeEnd(w.b))
+    : plan.parts.filter((p) => p.spec.kind === fault.on)
+  ).map((x) => ({ fault, tag: x.tag, zone: x.zone ?? 'circuit', name: nameOf(x) })));
+}
+
+/** Chooses faults in different areas. avoid lists fault ids from last time. */
+export function pickFaults(plan: Plan, setup: FaultSetup, rng: Rng, avoid: string[] = []): Candidate[] {
+  let left = candidates(plan, setup.pool);
+  if (setup.always) return left.filter((c) => c.fault.id === setup.always!.id && c.tag === setup.always!.tag);
+  const chosen: Candidate[] = [];
+  while (chosen.length < setup.count) {
+    const fresh = left.filter((c) => !avoid.includes(c.fault.id));
+    // Kind of fault first, then place, so faults with many possible places do not crowd out the rest.
+    const ids = [...new Set((fresh.length ? fresh : left).map((c) => c.fault.id))], id = ids[Math.floor(rng.next() * ids.length)];
+    const places = left.filter((c) => c.fault.id === id), c = places[Math.floor(rng.next() * places.length)];
+    chosen.push(c);
+    left = left.filter((x) => x.zone !== c.zone && x.fault.id !== id);
+  }
+  return chosen;
+}
+
+/** Damages the bench. Nothing here leaves a visible mark that real life would not leave. */
+export function applyFault(bench: Bench, tags: Tags, c: Candidate): Applied {
+  const id = tags[c.tag], applied: Applied = { ...c, id, what: c.fault.what(c.name) };
+  switch (c.fault.effect) {
+    case 'broken': bench.tamperWire(id, { broken: true }); break;
+    case 'open': case 'short': case 'flat': bench.tamperPart(id, { fault: c.fault.effect }); break;
+    case 'times100': {
+      const p = bench.part(id)!;
+      if (p.spec.kind === 'resistor') bench.tamperPart(id, { spec: { kind: 'resistor', ohms: p.spec.ohms * 100 }, actual: p.actual * 100 });
+      break;
+    }
+    case 'swapped': {
+      const p = bench.part(id)!;
+      if (p.holes) bench.tamperPart(id, { holes: [p.holes[1], p.holes[0]], rot: (p.rot + 4) % 8 });
+      else {
+        const [t1, t2] = TERMINALS[p.spec.kind].map((t) => `${id}.${t.pin}`), flip = (t: string) => (t === t1 ? t2 : t === t2 ? t1 : t);
+        for (const w of bench.wires) bench.tamperWire(w.id, { a: flip(w.a), b: flip(w.b) });
+        bench.tamperPart(id, { rot: (p.rot + 4) % 8 });
+      }
+      break;
+    }
+    case 'moved': {
+      const w = bench.wires.find((x) => x.id === id)!, end = isHole(w.b) && !isRail(w.b) ? 'b' : 'a';
+      const [, row, col] = /^bb\.([a-j])(\d+)$/.exec(w[end])!, used = new Set([...bench.takenHoles()].map(strip));
+      const to = [Number(col) - 1, Number(col) + 1].filter((n) => n >= 1 && n <= BOARD.cols).map((n) => `bb.${row}${n}`).find((h) => !used.has(strip(h)))!;
+      bench.tamperWire(id, { [end]: to });
+      applied.movedTo = to;
+      break;
+    }
+  }
+  return applied;
+}
+
+/** Whether the damage is still in the circuit. */
+export function present(bench: Bench, plan: Plan, a: Applied): boolean {
+  const wire = bench.wires.find((w) => w.id === a.id), part = bench.part(a.id);
+  if (a.fault.effect === 'broken') return !!wire;
+  if (a.fault.effect === 'moved') return !!wire && (wire.a === a.movedTo || wire.b === a.movedTo);
+  if (!part) return false;
+  if (a.fault.effect !== 'swapped') return true;
+  if (part.holes) return part.holes[0] === `bb.${plan.parts.find((p) => p.tag === a.tag)!.at![1]}`;
+  const look = bench.clone();
+  for (const p of look.parts) if (p.spec.kind === 'switch') look.setSwitch(p.id, true);
+  return look.state(a.id).volts < -0.5;
+}
+
+/** Puts things right the obvious way: takes out the damaged item and fits a new one as drawn. */
+export function repair(bench: Bench, tags: Tags, plan: Plan, a: Applied) {
+  if (bench.part(a.id)) bench.removePart(a.id); else bench.removeWire(a.id);
+  layOut(bench, { parts: plan.parts.filter((p) => p.tag === a.tag), wires: [] }, tags);
+  for (const w of plan.wires) if (!bench.wires.some((x) => x.id === tags[w.tag])) layOut(bench, { parts: [], wires: [w] }, tags);
+}
+
+/** Takes the proving measurement for a place on a plan, on a fresh ideal board with the given faults in it. */
+function measureAt(plan: Plan, c: Candidate, faults: Candidate[]): number {
+  const b = new Bench({ seed: 1, ideal: true }), tags = layOut(b, plan);
+  // Where the probes go is decided on the good board: "the two ends" as the drawing shows them.
+  const wire = plan.wires.find((w) => w.tag === c.tag), part = plan.parts.find((p) => p.tag === c.tag);
+  const id = tags[c.tag];
+  for (const f of faults) applyFault(b, tags, f);
+  let ends: string[];
+  if (wire) ends = [terminalOf(tags, wire.a), terminalOf(tags, wire.b)];
+  else { const p = b.part(id)!; ends = p.holes ? [...p.holes] : TERMINALS[part!.spec.kind].map((t) => `${id}.${t.pin}`); }
+  b.meter.mode = c.fault.proof.mode;
+  b.placeProbe('red', ends[0]); b.placeProbe('black', ends[1]);
+  for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, c.fault.proof.on);
+  return b.reading().value;
+}
+export const proofValue = (plan: Plan, c: Candidate, faulty: boolean) => measureAt(plan, c, faulty ? [c] : []);
+
+/** Whether the evidence for a candidate fault would also be seen on a board that really has these faults. */
+export function claimHolds(plan: Plan, actual: Candidate[], c: Candidate): boolean {
+  const claim = proofValue(plan, c, true), seen = measureAt(plan, c, actual);
+  if (!Number.isFinite(claim) || !Number.isFinite(seen)) return Number.isFinite(claim) === Number.isFinite(seen);
+  return Math.abs(claim - seen) < 0.35 * Math.max(Math.abs(claim), Math.abs(seen), 0.05);
+}
+
+const readText = (value: number, c: Candidate) => {
+  const { text, unit } = formatReading(Math.abs(value) < 1e-4 && c.fault.proof.mode === 'dcv' ? 0 : value, c.fault.proof.mode);
+  return text === 'OL' ? 'OL (no path at all)' : /^-?0\.0*\d?$/.test(text) && unit === 'mV' ? 'about 0 V' : c.fault.on === 'wire' && Math.abs(value) < 0.05 ? 'about 0 V' : `${text} ${unit}`.replace('-', '−');
+};
+export function proofText(plan: Plan, c: Candidate): string {
+  return c.fault.proof.text(c.name, readText(proofValue(plan, c, true), c), readText(proofValue(plan, c, false), c));
+}
+
+const shuffled = <T>(list: T[], rng: Rng) => { const a = [...list]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng.next() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+/** What the LEDs looked like before the repair: those in one area, or all of them if that area has none. */
+function looked(plan: Plan, applied: Applied[], zone: string): string {
+  const b = new Bench({ seed: 1, ideal: true }), tags = layOut(b, plan), light = () => plan.parts.flatMap((p) => (p.spec.kind === 'led' ? [{ zone: p.zone, colour: p.spec.colour, amps: b.light(tags[p.tag]) }] : []));
+  for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, true);
+  const good = light();
+  for (const f of applied) applyFault(b, tags, f);
+  const bad = light().filter((l, i) => l.amps < 0.7 * good[i].amps).map((l) => ({ ...l, dark: l.amps < 5e-6 })), here = bad.filter((l) => l.zone === zone), leds = here.length ? here : bad;
+  const alike = leds.filter((l) => l.dark === leds[0].dark), who = alike.length > 1 ? 'Both LEDs' : `The ${leds[0].colour} LED`;
+  return leds[0].dark ? `${who} stayed dark with the switch on.` : `${who} glowed far too dimly.`;
+}
+
+/** The report to file after a repair: for each fault, what failed and which evidence proves it. */
+export function reportFor(plan: Plan, pool: string[], applied: Applied[], rng: Rng): Question[] {
+  return applied.flatMap((a) => {
+    const others = shuffled(candidates(plan, pool), rng).filter((c) => !applied.some((x) => x.tag === c.tag && x.fault.id === c.fault.id) && !claimHolds(plan, applied, c));
+    const near = others.filter((c) => c.zone === a.zone);
+    const rivals: Candidate[] = [];
+    const add = (list: Candidate[], sameKind: boolean) => { for (const c of list) if (rivals.length < 3 && !rivals.includes(c) && (sameKind || !rivals.some((r) => r.fault.id === c.fault.id))) rivals.push(c); };
+    add(near, false); // different kinds of fault first, then the same kind in another place, then further away
+    if (applied.length > 1) add(near, true);
+    if (rivals.length < 2) add(others, false);
+    if (applied.length === 1) add(others, false);
+    const where = applied.length > 1 ? ` in the ${a.zone}` : '';
+    const supplyIsFine: Option = { text: 'The battery measures 9.0 V.', why: 'True, and worth checking first. But it only clears the battery, it does not say what is broken.' };
+    return [
+      {
+        question: `What had failed${where}?`,
+        options: shuffled([
+          { text: a.what, right: true, why: 'That is what it was.' },
+          ...rivals.map((r) => ({ text: r.fault.what(r.name), why: `The meter disagrees. This is what it was: ${a.what[0].toLowerCase()}${a.what.slice(1)}.` })),
+        ], rng),
+      },
+      {
+        question: 'Which evidence proves it?',
+        rivals: rivals.slice(0, 1),
+        options: shuffled([
+          { text: proofText(plan, a), right: true, why: 'That measurement leaves only one explanation.' },
+          { text: looked(plan, applied, a.zone), why: 'True, but that is the symptom. Half a dozen different faults look exactly like it.' },
+          ...(applied.some((x) => x.fault.effect === 'flat') ? [] : [supplyIsFine]),
+          ...rivals.slice(0, 1).map((r) => ({ text: proofText(plan, r), why: 'You would not have measured that on this board. That is what a different fault looks like.' })),
+        ], rng),
+      },
+    ];
+  });
+}

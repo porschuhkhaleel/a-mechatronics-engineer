@@ -167,4 +167,15 @@ export function clipModel(colour: number): THREE.Mesh {
   return dress(new THREE.Mesh(clipGeometry.get(colour)!, solid));
 }
 export const CLIP_TAIL = 0.72;
+
+const pinGeometry = new Map<number, THREE.BufferGeometry>();
+/** The moulded end of a jumper wire. Its pin is in the hole at the origin, the wire leaves at the top. */
+export function pinModel(colour: number): THREE.Mesh {
+  if (!pinGeometry.has(colour)) {
+    pinGeometry.set(colour, new Sculpt().cyl(0.022, 0.022, 0.14, PAINT.steel, { p: [0, 0.02, 0] }, 6)
+      .box(0.15, 0.36, 0.15, { colour, surface: 'rubber' }, { p: [0, 0.24, 0] }, 0.03).cyl(0.05, 0.066, 0.1, { colour, surface: 'rubber' }, { p: [0, 0.45, 0] }, 8).geometry());
+  }
+  return dress(new THREE.Mesh(pinGeometry.get(colour)!, solid));
+}
+export const PIN_TAIL = 0.48;
 export const WIRE_HEX = SIGNAL.wire;
