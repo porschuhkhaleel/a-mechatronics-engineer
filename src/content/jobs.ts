@@ -411,6 +411,8 @@ for (const j of JOBS) if (j.variants) Object.assign(j, j.variants[0]);
 
 /** The whole career so far, in order. */
 export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN, ...JUNIOR, ...ENGINEER];
+/** Every program a job works with when it is healthy: what the PLC starts with, and what solves it. */
+export const plcPrograms = (job: JobData): Rung[][] => [...job.start.parts.flatMap((p) => (p.program ? [p.program] : [])), ...(job.solution?.do ?? []).flatMap((m) => ('load' in m ? [m.program] : []))];
 export interface Rank { id: string; title: string; heading: string; place: string; setBy: string; due: string; jobs: JobData[]; /** What the promotion at the end of it says. */ promotion: { to: string; words: string } }
 export const RANKS: Rank[] = [
   { id: 'student', title: 'Student', heading: 'Student year', place: 'Dept. of Electrical Engineering', setBy: 'Wattnot', due: 'before I retire', jobs: JOBS, promotion: { to: 'Intern', words: 'You have learned everything I know about nine volts. The workshop is waiting.  Wattnot' } },

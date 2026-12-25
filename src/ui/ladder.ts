@@ -1,6 +1,6 @@
 import { INPUTS, OUTPUTS, fighting, isTimer, tick, toSeconds, wrongAddress, type Rung } from '../sim/plc';
 import { networksOf, programOf, programText, readText, toText, type Mistake, type Network } from '../sim/instructions';
-import { MOST_ROWS, badAddress, below, branch, covered, dropRow, erase, isBox, isContact, kindOf, layOut, newGrid, place, powerIn, readGrid, unfinished, type El, type Grid, type Tile } from '../sim/ladderGrid';
+import { MOST_ROWS, badAddress, below, branch, covered, dropRow, erase, isBox, isContact, kindOf, layOut, newGrid, place, powerIn, readGrid, unfinished, written, type El, type Grid, type Tile } from '../sim/ladderGrid';
 import { CELL_H, CELL_W, X, Y, drawGrid, gridSize } from '../content/ladderSvg';
 import type { Part } from '../sim/parts';
 
@@ -11,11 +11,15 @@ const TOOLS: [Tool, string, string, string?][] = [
   ['NO', 'NO', 'Normally open contact', PATH('M1 11h7M16 11h7M8 4v14M16 4v14')], ['NC', 'NC', 'Normally closed contact', PATH('M1 11h7M16 11h7M8 4v14M16 4v14M6 17L18 5')],
   ['OUT', 'Coil', 'Output coil', COIL], ['S', 'Set', 'Set coil: stays on', COIL + MARK('S')], ['R', 'Reset', 'Reset coil: switches off again', COIL + MARK('R')],
   ['W', 'Wire', 'Wire through one cell', PATH('M1 11h22', 2.5)], ['BR', 'Branch', 'Line at the left edge of a cell, down to the next row', PATH('M12 2v15M7 13l5 5 5-5M2 3h10', 2.2)],
-  ['TON', 'TON', 'On-delay timer'], ['TOF', 'TOF', 'Off-delay timer'], ['CTU', 'CTU', 'Count up'], ['CTD', 'CTD', 'Count down'], ['CTUD', 'CTUD', 'Count up and down'],
+  ['TON', 'TON', 'On-delay timer'], ['CTU', 'CTU', 'Count up'],
   ['ER', 'Erase', 'Take something away. Right-click does it too', PATH('M5 4l14 14M19 4L5 18', 2.5)],
 ];
 const LONG: Partial<Record<Tile, string>> = Object.fromEntries(TOOLS.filter(([t]) => kindOf(t as Tile) || isContact(t as Tile)).map(([t, , long]) => [t, long.replace(/:.*/, '')]));
-const HELP: [string, string][] = [['LD I0.0', 'begins a branch with a contact'], ['A I0.1', 'and: one more in line'], ['O Q0.0', 'or: one more below'], ['LDN, AN, ON', 'the same with a closed contact'], ['= Q0.0', 'the coil'], ['S M0.0, 1', 'set, and R resets'], ['TON T37, +50', 'timer: 50 steps of 100 ms are 5 s'], ['CTU C0, +5', 'counter: first LD counts, second LD resets'], ['OLD', 'joins two branches side by side'], ['ALD', 'joins two branches in line'], ['empty line', 'begins the next network']];
+const HELP: Record<string, [string, string]> = {
+  LD: ['LD I0.0', 'begins a branch with an open contact'], LDN: ['LDN I0.0', 'begins a branch with a closed contact'], A: ['A I0.1', 'and: an open contact in line'], AN: ['AN I0.1', 'and: a closed contact in line'],
+  O: ['O I0.1', 'or: an open contact below'], ON: ['ON I0.1', 'or: a closed contact below'], '=': ['= Q0.0', 'the coil'], S: ['S M0.0, 1', 'set: stays on'], R: ['R M0.0, 1', 'reset: switches off again'],
+  TON: ['TON T37, +50', 'timer: 50 steps of 100 ms are 5 s'], CTU: ['CTU C0, +9', 'counter to 9: the first LD counts, the second resets'], OLD: ['OLD', 'puts the last two branches side by side'], ALD: ['ALD', 'puts the last two branches in line'],
+};
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const copy = (g: Grid[]): Grid[] => JSON.parse(JSON.stringify(g)) as Grid[];
 const empty = (g: Grid) => !Object.keys(g.cells).length;
@@ -26,6 +30,7 @@ export class Ladder {
   private loaded: Rung[] = [];
   private names: Record<string, string> = {};
   private tool: Tool = 'sel';
+  private needs: { tiles: Tile[]; ops: string[] } = { tiles: [], ops: [] };
   private edit: { n: number; r: number; c: number } | null = null;
   private past: string[] = [];
   private mistakes: Mistake[] = [];
@@ -45,7 +50,7 @@ export class Ladder {
         <section class="il" aria-label="Instruction list" hidden><h3>Instruction list</h3><p>Type here and the ladder redraws itself. Change the ladder and this list follows.</p>
           <div class="sheet"><pre aria-hidden="true"></pre><textarea spellcheck="false" autocapitalize="characters" autocomplete="off" wrap="off" aria-label="Instruction list" aria-describedby="il-says"></textarea></div>
           <p id="il-says" role="status"></p>
-          <details><summary>What can I write?</summary><dl>${HELP.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></details></section></div>
+          <details><summary>What can I write?</summary><dl></dl></details></section></div>
       <footer><p class="warn" hidden></p><p class="says" role="status"></p><div class="row"><button type="button" class="pb go" data-do="load">Load into the PLC</button><button type="button" class="pb" data-do="undo">Undo</button><button type="button" class="pb" data-do="drop">Drop my changes</button></div></footer>`;
     box.addEventListener('keydown', (e) => {
       e.stopPropagation();
@@ -57,14 +62,15 @@ export class Ladder {
     box.addEventListener('contextmenu', (e) => { const at = this.cellAt(e.target as Element); e.preventDefault(); if (at && !this.busy) this.change(() => erase(this.grids[at.n], at.r, at.c) ? '' : null); });
     box.addEventListener('input', (e) => { if (e.target === this.area) this.typed(); else this.filled(e.target as HTMLInputElement); });
     this.area.addEventListener('scroll', () => { this.q('.sheet pre').scrollTop = this.area.scrollTop; });
-    this.area.addEventListener('blur', () => { this.showMistakes(); });
+    this.area.addEventListener('blur', () => { if (this.dirty && !this.mistakes.length && !this.area.value.replace(/^\/\/ loose:.*$/gm, '').includes('//')) this.write(); this.showMistakes(); }); // tidied up, as the real software does
   }
   private q<T extends Element = HTMLElement>(s: string) { return this.box.querySelector<T & HTMLElement>(s)!; }
   private get area() { return this.q<HTMLTextAreaElement>('textarea'); }
 
-  open(program: Rung[], names: Record<string, string>) {
+  /** Shows only the tools and instructions that this job needs. */
+  open(program: Rung[], names: Record<string, string>, needs: { tiles: Tile[]; ops: string[] }) {
     const fresh = !this.isOpen && (programText(program) !== programText(this.loaded) || !this.grids.length);
-    this.loaded = program; this.names = names; this.edit = null; this.tool = 'sel'; this.message = ''; this.isOpen = true; this.box.hidden = false;
+    this.loaded = program; this.names = names; this.needs = needs; this.edit = null; this.tool = 'sel'; this.message = ''; this.isOpen = true; this.box.hidden = false;
     if (fresh) this.reset(program);
     this.draw();
   }
@@ -159,18 +165,17 @@ export class Ladder {
 
   /** Writes the list from the ladder. */
   private write() {
-    const text = toText(this.logic), stuck = this.grids.map((g, i) => ({ i, trouble: readGrid(g).trouble })).find((x) => x.trouble);
+    const done = this.grids.map(written), loose = done.map((w) => w.left), text = done.map((w, i) => toText([w.net]).replace('Network 1', `Network ${i + 1}${w.left.map((l) => `\n// loose: ${l}`).join('')}`)).join('\n\n'), n = loose.findIndex((l) => l.length);
     if (this.area.value !== text) this.area.value = text;
-    this.area.readOnly = this.busy || !!stuck; this.q('.il').classList.toggle('stuck', !!stuck);
-    this.sum(); this.margin();
-    const says = this.q('#il-says'); says.className = stuck ? 'bad' : ''; says.textContent = stuck ? `Network ${stuck.i + 1} cannot be written as a list yet. ${stuck.trouble!.text}` : '';
+    this.area.readOnly = this.busy; this.sum(); this.margin();
+    const says = this.q('#il-says'); says.className = n < 0 ? '' : 'bad'; says.textContent = n < 0 ? '' : `Network ${n + 1}: ${loose[n].join(', ')} hangs loose in the ladder, so the list leaves it out.`;
   }
   /** Reads the list into the ladder, as far as it makes sense. */
   private typed() {
     const { nets, mistakes } = readText(this.area.value), before = JSON.stringify(this.grids);
     this.mistakes = mistakes; clearTimeout(this.timer); this.message = '';
     if (!mistakes.length) {
-      const drawn = this.grids.map((g) => ({ g, text: toText([readGrid(g).net]) })); // a network that says the same keeps its own drawing
+      const drawn = this.grids.map((g) => ({ g, text: toText([written(g).net]) })); // a network that says the same keeps its own drawing, loose pieces included
       this.grids = (nets.length ? nets : [[] as Network]).map((n) => { const text = toText([n]), i = drawn.findIndex((d) => d.text === text); return i < 0 ? layOut(n) : drawn.splice(i, 1)[0].g; });
       if (JSON.stringify(this.grids) !== before && !this.typing) { this.past.push(before); this.typing = true; }
       this.edit = null; this.nets();
@@ -193,7 +198,7 @@ export class Ladder {
     this.box.classList.toggle('wide', this.listing); this.box.classList.toggle('busy', this.busy); this.q('.il').hidden = !this.listing; this.q('[data-do="list"]').setAttribute('aria-pressed', String(this.listing));
     this.write(); this.tools(); this.nets(); this.foot();
   }
-  private tools() { this.box.dataset.pick = this.tool; this.box.querySelectorAll<HTMLButtonElement>('.tl').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.pick === this.tool)); b.disabled = this.busy; }); }
+  private tools() { this.box.dataset.pick = this.tool; this.q('.il dl').innerHTML = [...this.needs.ops.map((o) => HELP[o]).filter(Boolean), ['empty line', 'begins the next network']].map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join(''); this.box.querySelectorAll<HTMLButtonElement>('.tl').forEach((b) => { b.setAttribute('aria-pressed', String(b.dataset.pick === this.tool)); b.disabled = this.busy; b.hidden = !!(kindOf(b.dataset.pick as Tile) || isContact(b.dataset.pick as Tile)) && !this.needs.tiles.includes(b.dataset.pick as Tile); }); }
   private svg(n: number) {
     const g = this.grids[n], { w, h } = gridSize(g), at = this.edit?.n === n ? this.edit : null, el = at && this.elementAt(at); let cells = '';
     for (let r = 0; r < g.rows; r++) for (let c = 0; c < g.cols; c++) cells += `<g class="l-spot"><rect class="l-cell" data-r="${r}" data-c="${c}" x="${X(c)}" y="${Y(r) - CELL_H / 2}" width="${CELL_W}" height="${CELL_H}"/>${c ? `<path class="l-ghost" d="M${X(c)} ${Y(r)}v${CELL_H}"/>` : ''}</g>`;
@@ -209,8 +214,8 @@ export class Ladder {
   private panel(n: number): string {
     const el = this.edit?.n === n ? this.elementAt(this.edit) : undefined; if (!el || el.t === 'W') return '';
     const kind = kindOf(el.t), timer = !!kind && isTimer(kind), box = isBox(el.t), known = (all: string[]) => { const some = all.filter((b) => this.names[b]); return some.length ? some : all; }, taken = new Set(this.logic.flat().flatMap((p) => (p.out && (p.out.bit[0] === 'T' || p.out.bit[0] === 'C') ? [p.out.bit] : []))), of = (names: string[], l: string) => [...new Set([...names, ...[...taken].filter((b) => b[0] === l)])];
-    const M = ['M0.0', 'M0.1', 'M0.2', 'M0.3'], T = ['T37', 'T38', 'T39', 'T40'], C = ['C0', 'C1', 'C2'];
-    const chips = timer ? T : box ? C : kind ? [...known(OUTPUTS), ...M, ...(kind === 'reset' ? of([], 'C').concat(of([], 'T')) : [])] : [...known(INPUTS), ...known(OUTPUTS), ...M, ...of(['T37', 'T38'], 'T'), ...of(['C0'], 'C')];
+    const has = (t: Tile) => this.needs.tiles.includes(t), M = Object.keys(this.names).some((b) => b[0] === 'M') ? ['M0.0', 'M0.1'] : [], T = ['T37', 'T38'], C = ['C0', 'C1'];
+    const chips = timer ? T : box ? C : kind ? [...known(OUTPUTS), ...M, ...(kind === 'reset' ? of([], 'C').concat(of([], 'T')) : [])] : [...known(INPUTS), ...known(OUTPUTS), ...M, ...of(has('TON') ? T : [], 'T'), ...of(has('CTU') ? ['C0'] : [], 'C')];
     return `<div class="ed"><p><b>${LONG[el.t]}</b></p><div class="edrow"><label>Address<input data-in="a" value="${esc(el.a ?? '')}" placeholder="${timer ? 'T37' : box ? 'C0' : kind ? 'Q0.0' : 'I0.0'}" autocapitalize="characters" autocomplete="off" spellcheck="false"></label>${box ? `<label>${timer ? 'PT, preset time' : 'PV, preset value'}<input data-in="n" type="number" min="1" max="32767" value="${el.n || ''}"></label>` : ''}</div><p class="why">${el.a ? esc(badAddress(el)) : ''}</p>${timer ? `<p class="time">${this.seconds(el)}</p>` : ''}
       <div class="chips">${chips.map((a) => `<button type="button" class="chip" data-bit="${a}" aria-pressed="${el.a === a}">${a}${this.names[a] ? `<small>${esc(this.names[a])}</small>` : ''}</button>`).join('')}</div><div class="row"><button type="button" class="pb go" data-do="done">Done</button><button type="button" class="pb" data-do="del">Delete</button></div></div>`;
   }

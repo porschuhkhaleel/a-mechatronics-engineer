@@ -1,11 +1,12 @@
-import { PINS, isCounter, isSeries, isTimer, toSeconds, toTicks, wrongAddress, type Branch, type Coil, type Contact, type Output } from './plc';
-import { shared, type Network } from './instructions';
+import { PINS, contactsOf, isCounter, isSeries, isTimer, toSeconds, toTicks, wrongAddress, type Branch, type Coil, type Contact, type Output, type Rung } from './plc';
+import { programText, shared, type Network } from './instructions';
 
 /** A network as it is drawn: elements in cells, and links that join a row to the one below at the left edge of a cell. */
 export type Tile = 'NO' | 'NC' | 'W' | 'OUT' | 'S' | 'R' | 'TON' | 'TOF' | 'CTU' | 'CTD' | 'CTUD';
 export interface El { t: Tile; /** Address. */ a?: string; /** Preset: ticks of a timer, pieces of a counter. */ n?: number }
 export interface Grid { rows: number; cols: number; /** By "row,column". */ cells: Record<string, El>; links: string[] }
-export const newGrid = (): Grid => ({ rows: 2, cols: 7, cells: {}, links: [] });
+const FEW_COLS = 5;
+export const newGrid = (): Grid => ({ rows: 2, cols: FEW_COLS, cells: {}, links: [] });
 export const MOST_ROWS = 16, MOST_COLS = 24;
 
 const COIL: Partial<Record<Tile, Coil>> = { OUT: 'coil', S: 'set', R: 'reset', TON: 'ton', TOF: 'tof', CTU: 'ctu', CTD: 'ctd', CTUD: 'ctud' };
@@ -18,6 +19,13 @@ export const pinsOf = (t: Tile) => PINS[COIL[t]!] ?? [];
 export const below = (t: Tile) => (isBox(t) ? Math.max(1, pinsOf(t).length) : 0);
 /** Cells that a box covers, and which one it stands in. */
 export function covered(g: Grid) { const m: Record<string, string> = {}; for (const k in g.cells) { const [r, c] = k.split(',').map(Number); for (let i = 1; i <= below(g.cells[k].t); i++) m[`${r + i},${c}`] = k; } return m; }
+/** What it takes to draw and to write these programs: tools for the ladder, instructions for the list. */
+export function toolsFor(programs: Rung[][]): { tiles: Tile[]; ops: string[] } {
+  const all = programs.flat(), kinds = new Set(all.flatMap((r) => contactsOf([...r.blocks, ...Object.values(r.out.pins ?? {}).flat()]).map((c) => c.kind)));
+  const tiles = (['NO', 'NC', ...Object.keys(COIL)] as Tile[]).filter((t) => (isContact(t) ? kinds.has(t === 'NO' ? 'no' : 'nc') : all.some((r) => r.out.kind === COIL[t])));
+  const used = new Set(programs.flatMap((p) => programText(p).split('\n')).map((l) => l.split(' ')[0]));
+  return { tiles, ops: ['LD', 'LDN', 'A', 'AN', 'O', 'ON', '=', 'S', 'R', 'TON', 'TOF', 'CTU', 'CTD', 'CTUD', 'OLD', 'ALD', 'LPS', 'LRD', 'LPP'].filter((o) => used.has(o)) };
+}
 export const badAddress = (el: El) => (el.t === 'W' ? '' : wrongAddress(kindOf(el.t) ?? 'contact', el.a ?? ''));
 
 // ---- from logic to a drawing ----
@@ -62,7 +70,7 @@ export function layOut(net: Network): Grid {
     if (p.out) { const el = tileOf(p.out); set(y, x + full, el); down = Math.max(down, 1 + below(el.t)); }
     cols = Math.max(cols, x + full + 1); y += down; rows = Math.max(rows, y);
   });
-  return { rows: Math.max(2, rows, common.h), cols: Math.max(7, cols), cells, links: [...links] };
+  return { rows: Math.max(2, rows, common.h), cols: Math.max(FEW_COLS, cols), cells, links: [...links] };
 }
 
 // ---- from a drawing to logic ----
@@ -72,7 +80,7 @@ export interface Trouble { cell: string; text: string }
 interface Edge { from: string; to: string; blocks: Branch[][]; row: number }
 const RAIL = 'rail';
 
-export function readGrid(g: Grid): { net: Network; trouble: Trouble | null } {
+export function readGrid(g: Grid): { net: Network; trouble: Trouble | null; /** An element of a second circuit that touches the first one nowhere but at the rail. */ apart: string | null } {
   const up: Record<string, string> = {};
   const find = (n: string): string => (up[n] && up[n] !== n ? find(up[n]) : n), node = (r: number, c: number) => (c === 0 ? RAIL : find(`${r},${c}`));
   for (const l of g.links) { const [r, c] = l.split(',').map(Number), a = find(`${r},${c}`), b = find(`${r + 1},${c}`); if (a !== b) up[b] = a; }
@@ -122,18 +130,37 @@ export function readGrid(g: Grid): { net: Network; trouble: Trouble | null } {
   // Contacts that lead nowhere yet are still logic, only without an output.
   const ends = new Set(edges.filter((e) => e.blocks.length && fed.has(e.from)).flatMap((e) => { const on = reach(e.to); return [...used].some((u) => on.has(u)) ? [] : [...on].filter((n) => !edges.some((q) => q.from === n)); }));
   for (const n of ends) put(upTo(n, edges.find((e) => e.to === n)!.cell), null);
-  return { net, trouble };
+  const side: Record<string, string> = {}, root = (n: string): string => (side[n] && side[n] !== n ? root(side[n]) : n), tie = (a: string, b: string) => { if (a !== RAIL && b !== RAIL && root(a) !== root(b)) side[root(b)] = root(a); };
+  for (const e of edges) tie(e.from, e.to);
+  for (const { el, r, c } of outs) pinsOf(el.t).forEach((_, i) => tie(node(r, c), node(r + 1 + i, c)));
+  const ones = [...outs.map(({ cell, r, c }) => ({ cell, at: node(r, c) })), ...edges.filter((e) => e.blocks.length).map((e) => ({ cell: e.cell, at: e.to }))].filter((q) => q.at !== RAIL);
+  return { net, trouble, apart: ones.find((q) => root(q.at) !== root(ones[0].at))?.cell ?? null };
+}
+
+const nameOf = (g: Grid, cell: string) => `${g.cells[cell].a || 'an element without an address'} in row ${Number(cell.split(',')[0]) + 1}`;
+/** As much of a network as can be written down, and what has to be left out because it hangs loose. */
+export function written(g: Grid): { net: Network; left: string[] } {
+  const rest: Grid = { ...g, cells: { ...g.cells } }, left: string[] = []; let now = readGrid(rest);
+  while (now.trouble && rest.cells[now.trouble.cell]) { left.push(nameOf(g, now.trouble.cell)); delete rest.cells[now.trouble.cell]; now = readGrid(rest); }
+  return { net: now.net, left };
 }
 
 /** What is still missing before the PLC can take it, or nothing. */
 export function unfinished(g: Grid): Trouble | null {
-  const { net, trouble } = readGrid(g);
+  const { net, trouble, apart } = readGrid(g);
   if (trouble) return trouble;
   for (const [cell, el] of Object.entries(g.cells)) {
     const bad = badAddress(el); if (bad) return { cell, text: bad };
     if (isBox(el.t) && !el.n) return { cell, text: el.t[0] === 'T' ? 'The timer has no preset time, PT.' : 'The counter has no preset value, PV.' };
   }
+  const at = (o: Output) => Object.keys(g.cells).find((k) => kindOf(g.cells[k].t) === o.kind && (g.cells[k].a ?? '') === o.bit)!;
+  for (const { out, blocks } of net) if (out) {
+    if (!blocks.length) return { cell: at(out), text: `${out.bit} hangs straight on the rail. Put a contact in front of it.` };
+    const bare = (PINS[out.kind] ?? []).find((p) => !out.pins?.[p]?.length); if (bare) return { cell: at(out), text: `Nothing leads to input ${bare.toUpperCase()} of ${out.bit}. Put a contact in front of it.` };
+    if (isCounter(out.kind) && net.length > 1) return { cell: at(out), text: `The counter ${out.bit} needs a network of its own.` };
+  }
   const cell = Object.keys(g.cells).find((k) => isContact(g.cells[k].t));
+  if (apart && net.every((p) => p.out)) return { cell: apart, text: `${nameOf(g, apart)} has nothing to do with the rest. It needs a network of its own.` };
   return cell && net.some((p) => !p.out) ? { cell, text: net.length > 1 ? 'A contact leads nowhere. Join it with a branch, or erase it.' : 'It has no output yet. Put a coil or a box at the end.' } : null;
 }
 

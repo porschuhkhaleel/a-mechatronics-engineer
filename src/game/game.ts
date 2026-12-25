@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ALL_JOBS, JOBS, RANKS, jobFor, rankOf, type JobData } from '../content/jobs';
+import { ALL_JOBS, JOBS, RANKS, jobFor, rankOf, type JobData, plcPrograms } from '../content/jobs';
 import { LESSONS, See, lessonFor, lessonPicture, type Lesson } from '../content/lessons';
 import { MACHINES } from '../content/machines';
 import { DESK_AT, FRAMES, LIGHTS_AT, MATS, ORNAMENTS, PICTURE_AT, PLACES as STANDS, earned, onDesk, place, putOut, takeAway, usable, type Decor } from '../content/decor';
@@ -48,6 +48,7 @@ import { isMain, mainOn } from '../sim/plant';
 import { TERMINALS, colourBands, isBattery, isSpare, partName, type Part as BenchPart, type PartSpec } from '../sim/parts';
 import type { Rung } from '../sim/plc';
 import { networksOf } from '../sim/instructions';
+import { toolsFor } from '../sim/ladderGrid';
 import { Rng } from '../sim/rng';
 import { Ladder } from '../ui/ladder';
 import { Sound } from '../ui/audio';
@@ -1153,7 +1154,7 @@ export class Game {
   // ---- input ----
 
   private listen(canvas: HTMLCanvasElement) {
-    addEventListener('resize', () => this.stage.resize());
+    addEventListener('resize', () => { this.shiftView(); this.stage.resize(); });
     addEventListener('pointermove', (e) => {
       this.px = { x: e.clientX, y: e.clientY };
       this.covered = this.ladder.isOpen && e.target instanceof Element && this.hud.ladderBox.contains(e.target);
@@ -2373,7 +2374,7 @@ export class Game {
     if (!plc || this.lesson || !this.started) return;
     if (!open) { this.ladder.close(); return; }
     if (this.ladder.isOpen) return;
-    this.ladder.open(plc.program ?? [], this.job.names ?? {});
+    this.ladder.open(plc.program ?? [], this.job.names ?? {}, toolsFor(plcPrograms(this.job)));
     this.sound.pick(); this.shiftView();
   }
   private loadProgram(program: Rung[]) {

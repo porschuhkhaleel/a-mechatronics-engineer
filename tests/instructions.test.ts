@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { networksOf, programOf, programText, readText, toText, type Network } from '../src/sim/instructions';
-import { branch, erase, layOut, newGrid, place, powerIn, readGrid, unfinished, type Tile } from '../src/sim/ladderGrid';
+import { branch, erase, layOut, newGrid, place, powerIn, readGrid, toolsFor, unfinished, written, type Tile } from '../src/sim/ladderGrid';
 import { freshMemory, scan, type Branch, type Coil, type Output, type Rung } from '../src/sim/plc';
 import { Rng } from '../src/sim/rng';
+import { ALL_JOBS, plcPrograms } from '../src/content/jobs';
 
 const no = (bit: string) => ({ kind: 'no' as const, bit }), nc = (bit: string) => ({ kind: 'nc' as const, bit });
 const rung = (kind: Coil, bit: string, blocks: Branch[][], more: Partial<Output> = {}): Rung => ({ blocks, out: { kind, bit, ...more } });
@@ -43,7 +44,7 @@ describe('the instruction list', () => {
     for (let seed = 1; seed <= 300; seed++) {
       const r = new Rng(seed), n = (k: number) => Math.floor(r.next() * k), contact = () => ({ kind: n(2) ? 'no' as const : 'nc' as const, bit: BITS[n(6)] });
       const series = (deep: number): Branch[][] => Array.from({ length: 1 + n(3) }, () => { const m = n(3) ? 1 : 2 + n(2); return Array.from({ length: m }, (): Branch => { if (m === 1 || !deep || n(2)) return contact(); const inner = series(deep - 1); return inner.length > 1 ? { blocks: inner } : contact(); }); });
-      const common = n(2) ? series(1) : [], net: Network = Array.from({ length: 1 + n(3) }, (_, i) => ({ blocks: [...common, ...(n(4) || !common.length ? series(2) : [])], out: { kind: 'coil' as const, bit: `Q0.${i}` }, ...(i ? { same: true as const } : {}) }));
+      const common = n(2) ? series(1) : [], net: Network = Array.from({ length: common.length ? 1 + n(3) : 1 }, (_, i) => ({ blocks: [...common, ...(n(4) || !common.length ? series(2) : [])], out: { kind: 'coil' as const, bit: `Q0.${i}` }, ...(i ? { same: true as const } : {}) }));
       if (!n(3)) { net.length = 1; net[0].out = { kind: 'ctud', bit: 'C0', preset: 3, pins: { cd: series(1), r: series(1) } }; }
       const text = toText([net]), again = read(text), drawn = readGrid(layOut(net));
       expect(toText(again), text).toBe(text); expect(drawn.trouble, text).toBeNull();
@@ -65,7 +66,7 @@ describe('drawing by hand', () => {
     expect(unfinished(g)!.text).toMatch(/leads nowhere/);
     expect(branch(g, 0, 1)).toBe(''); expect(unfinished(g)).toBeNull(); expect(toText([readGrid(g).net])).toBe(CASES[0][2]);
   });
-  test('a coil joins the contacts on its left, a contact too', () => { const g = newGrid(); put(g, 'NO', 0, 0, 'I0.0'); put(g, 'NO', 0, 3, 'I0.1'); put(g, 'OUT', 0, 6, 'Q0.0'); expect(readGrid(g).net[0].blocks).toEqual([[no('I0.0')], [no('I0.1')]]); });
+  test('a coil joins the contacts on its left, a contact too', () => { const g = newGrid(); put(g, 'NO', 0, 0, 'I0.0'); put(g, 'NO', 0, 3, 'I0.1'); put(g, 'OUT', 0, 4, 'Q0.0'); expect(readGrid(g).net[0].blocks).toEqual([[no('I0.0')], [no('I0.1')]]); });
   test('a box makes room for itself and will not sit on anything', () => { const g = newGrid(); put(g, 'NO', 0, 0, 'I0.0'); put(g, 'CTUD', 0, 1, 'C0', 3); expect(g.rows).toBe(3); expect(place(g, 'NO', 1, 1)).toMatch(/box/); put(g, 'NO', 1, 0, 'I0.1'); expect(place(g, 'TON', 0, 0)).toMatch(/empty/); });
   test('a contact put on a coil or a box moves it over instead of replacing it', () => {
     const g = layOut(read('LD I0.0\nO Q0.0\n= Q0.0')[0]); put(g, 'NC', 0, 1, 'I0.1'); expect(toText([readGrid(g).net])).toBe(CASES[0][2]);
@@ -86,4 +87,39 @@ describe('drawing by hand', () => {
   });
   test('a contact with nothing in front of it is pointed out', () => { const g = newGrid(); put(g, 'NO', 1, 3, 'I0.0'); expect(readGrid(g).trouble).toMatchObject({ cell: '1,3' }); });
   test('erasing takes the element, then the line', () => { const g = newGrid(); put(g, 'NO', 0, 1, 'I0.0'); branch(g, 0, 1); expect(erase(g, 0, 1)).toBe(true); expect(g.cells).toEqual({}); expect(erase(g, 0, 1)).toBe(true); expect(g.links).toEqual([]); expect(erase(g, 0, 1)).toBe(false); });
+});
+
+describe('what each job offers', () => {
+  const tools = (id: string) => toolsFor(plcPrograms(ALL_JOBS.find((j) => j.id === id)!));
+  test('only what its program is made of', () => {
+    expect(tools('junior-3').tiles).toEqual(['NO', 'NC', 'OUT']); expect(tools('junior-3').ops).toEqual(['LD', 'AN', 'O', '=']);
+    expect(tools('junior-4').tiles).toEqual(['NO', 'OUT']);
+    expect(tools('junior-5').tiles).toEqual(['NO', 'NC', 'OUT', 'TON']);
+    expect(tools('junior-6').tiles).toEqual(['NO', 'NC', 'OUT', 'CTU']);
+    expect(tools('engineer-7').tiles).toEqual(['NO', 'NC', 'OUT', 'S', 'R', 'TON']);
+  });
+});
+
+describe('as strict as the real software', () => {
+  const says = (text: string) => { const { mistakes } = readText(text); expect(mistakes.length, text).toBe(1); return `${mistakes[0].line} ${mistakes[0].text}`; };
+  const why = (g: ReturnType<typeof newGrid>) => unfinished(g)?.text ?? '';
+  const draw = (...els: [Tile, number, number, string, number?][]) => { const g = newGrid(); for (const [t, r, c, a, n] of els) { expect(place(g, t, r, c)).toBe(''); g.cells[`${r},${c}`].a = a; if (n) g.cells[`${r},${c}`].n = n; } return g; };
+  test('every input of a counter needs something on it', () => {
+    expect(says('LD I0.2\nCTU C0, +5')).toMatch(/^2 CTU takes 2 branches/);
+    const g = draw(['NO', 0, 0, 'I0.2'], ['CTU', 0, 1, 'C0', 5]); expect(why(g)).toMatch(/input R/);
+    expect(toText([readGrid(g).net])).toBe(list('Network 1', 'LD I0.2', 'LD ????', 'CTU C0, +5'));
+    place(g, 'NO', 1, 0); g.cells['1,0'].a = 'I0.1'; expect(why(g)).toBe('');
+  });
+  test('two circuits that have nothing to do with each other need two networks', () => {
+    expect(says('LD I0.0\n= Q0.0\nLD I0.1\n= Q0.1')).toMatch(/^3 .*network of its own/);
+    expect(readText('LD I0.0\n= Q0.0\nLD I0.1\nO I0.2\nALD\n= Q0.1').mistakes).toEqual([]);
+    expect(why(draw(['NO', 0, 0, 'I0.0'], ['OUT', 0, 1, 'Q0.0'], ['NO', 1, 0, 'I0.1'], ['OUT', 1, 1, 'Q0.1']))).toMatch(/network of its own/);
+    const g = draw(['NO', 0, 0, 'I0.0'], ['OUT', 0, 1, 'Q0.0'], ['OUT', 1, 1, 'Q0.1']); branch(g, 0, 1); expect(why(g)).toBe('');
+  });
+  test('a coil may not hang on the rail', () => { expect(why(draw(['OUT', 0, 0, 'Q0.0']))).toMatch(/contact in front/); expect(why(draw(['W', 0, 0, ''], ['OUT', 0, 1, 'Q0.0']))).toMatch(/contact in front/); });
+  test('a counter shares its network with nobody', () => { const g = draw(['NO', 0, 0, 'I0.2'], ['CTU', 0, 1, 'C0', 5], ['NO', 1, 0, 'I0.1'], ['OUT', 2, 1, 'Q0.0']); branch(g, 1, 1); g.links = ['1,1']; expect(why(g)).not.toBe(''); });
+  test('a loose piece is left out of the list, the rest is written', () => {
+    const g = draw(['NO', 0, 0, 'I0.0'], ['OUT', 0, 1, 'Q0.0'], ['NC', 1, 2, 'I0.2']), w = written(g);
+    expect(toText([w.net])).toBe(list('Network 1', 'LD I0.0', '= Q0.0')); expect(w.left).toEqual(['I0.2 in row 2']); expect(Object.keys(g.cells).length).toBe(3);
+  });
 });

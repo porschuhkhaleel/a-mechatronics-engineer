@@ -93,11 +93,12 @@ places where the simulation is simpler than real life. It grows with each milest
 ## PLC
 - One program, scanned from top to bottom: read inputs, run the networks, write outputs. A scan takes one step of the
   simulation (about 20 ms) instead of the usual few milliseconds.
-- The language is a small part of the one for the Siemens S7-200, with its addresses (`I0.0`, `Q0.0`, `M0.0`, `T37`, `C0`):
-  contacts, coils, set and reset of one bit, TON, TOF, CTU, CTD and CTUD, in ladder and as an instruction list with
-  LD, A, O, their N forms, ALD, OLD, LPS, LRD and LPP. Missing are, among others, TONR, edges, comparisons, NOT and jumps.
-- It is more forgiving than the real software: a counter box may have an input with nothing on it, several outputs that
-  have nothing to do with each other may share a network, and an empty line is enough to begin the next one.
+- The language is a small part of the one for the Siemens S7-200, with its addresses (`I0.0`, `Q0.0`, `M0.0`, `T37`, `C0`).
+  Each job shows only the tools and instructions that its own program needs: contacts and coils, and where they are used
+  set, reset, TON and CTU. Other correct ways still count when they are typed into the instruction list.
+- As in the real software, no coil hangs straight on the rail, every input of a counter needs something on it, and circuits
+  that have nothing to do with each other need networks of their own. A counter may not share its network at all, which
+  is stricter than the real thing. An empty line in the list is enough to begin the next network.
 - The PLC has six inputs and four outputs. Timers and counters keep the ranges and time steps of the real one.
 - Loading a program restarts the PLC and clears its memory. Real ones can often be changed while running.
 - An emergency stop must never run through an ordinary program. None of these machines pretends to have one.

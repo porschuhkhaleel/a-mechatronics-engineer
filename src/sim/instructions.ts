@@ -12,7 +12,7 @@ const NAME: Record<Coil, string> = { coil: '=', set: 'S', reset: 'R', ton: 'TON'
 /** An address that has not been filled in, as Micro/WIN writes it. */
 const BLANK = '????';
 const say = (op: string, rest = '') => (rest ? `${op.padEnd(5)} ${rest}` : op);
-const never: Branch[][] = [[{ kind: 'nc', bit: 'SM0.0' }]];
+const missing: Branch[][] = [[{ kind: 'no', bit: '' }]];
 
 export const sameLogic = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** How many blocks all of these begin with. */
@@ -30,13 +30,13 @@ function output(o: Output): string {
   return say(NAME[o.kind], o.kind === 'coil' ? bit : o.kind === 'set' || o.kind === 'reset' ? `${bit}, 1` : `${bit}, ${preset}`);
 }
 function networkText(net: Network): string[] {
-  const boxed = net.some((p) => p.out?.pins), out: string[] = [];
+  const boxed = net.some((p) => p.out && isCounter(p.out.kind)), out: string[] = [];
   if (boxed || net.length < 2) {
     for (const p of net) {
       out.push(...logic(p.blocks));
       if (!p.out) continue;
       const need = PINS[p.out.kind] ?? [];
-      if (p.out.pins && need.some((k) => p.out!.pins![k])) for (const k of need) out.push(...logic(p.out.pins[k] ?? never));
+      for (const k of need) out.push(...logic(p.out.pins?.[k] ?? missing));
       out.push(output(p.out));
     }
     return out;
@@ -53,8 +53,8 @@ export const programText = (program: Rung[]) => toText(networksOf(program));
 
 export interface Mistake { line: number; text: string }
 const KINDS: Record<string, Coil> = Object.fromEntries(Object.entries(NAME).map(([k, v]) => [v, k as Coil]));
-const HELP = 'It knows LD, A, O, =, S, R, TON, TOF, CTU, CTD, CTUD, ALD, OLD, LPS, LRD and LPP, and LDN, AN and ON for closed contacts.';
-interface Entry { blocks: Branch[][]; used?: boolean; line: number }
+const HELP = '"What can I write?" shows the ones for this job.';
+interface Entry { blocks: Branch[][]; used?: boolean; line: number; /** Where it began. */ from: number }
 const either = (blocks: Branch[][]): Branch[] => (blocks.length === 1 ? blocks[0] : [{ blocks }]);
 
 /** Reads an instruction list. Every line that makes no sense is reported, in words. */
@@ -70,6 +70,7 @@ export function readText(text: string): { nets: Network[]; mistakes: Mistake[] }
       const stray = stack.find((e, i) => !e.used && stack.slice(i + 1).some((q) => q.used));
       if (stray) wrong(stray.line, 'This LD leads to nothing. If it belongs to the branch after it, join the two: OLD puts them side by side, ALD puts them in a row.');
       else if (left.length > 1) wrong(left[1].line, 'This LD starts a second branch, and nothing joins the two. OLD puts them side by side, ALD puts them in a row.');
+      else if (!held && !left.length && stack.length > 1) wrong(stack[1].from, 'This LD begins a circuit that has nothing to do with the one above, so it needs a network of its own. Leave a line empty in front of it.');
       for (const e of left) net.push(net.length ? { blocks: e.blocks, out: null, same: true } : { blocks: e.blocks, out: null });
     }
     stack = []; held = 0; net = null;
@@ -90,7 +91,7 @@ export function readText(text: string): { nets: Network[]; mistakes: Mistake[] }
       if (words.length > 1) { wrong(line, 'One address to a line.'); return; }
       const c: Contact = { kind: single[2] ? 'nc' : 'no', bit: at };
       if (single[1] === 'LD' && after && !held && net!.some((p) => p.out) && !open().length) { finish(); begin(); }
-      if (single[1] === 'LD') { stack.push({ blocks: [[c]], line }); return; }
+      if (single[1] === 'LD') { stack.push({ blocks: [[c]], line, from: line }); return; }
       if (!top) { wrong(line, `A network begins with LD. ${op} only adds to what is already there.`); return; }
       top.used = false; top.blocks = single[1] === 'A' ? [...top.blocks, [c]] : [[...either(top.blocks), c]]; return;
     }
@@ -102,7 +103,7 @@ export function readText(text: string): { nets: Network[]; mistakes: Mistake[] }
         stack.pop(); a.used = false; a.line = b.line; a.blocks = op === 'ALD' ? [...a.blocks, ...b.blocks] : [[...either(a.blocks), ...either(b.blocks)]]; return;
       }
       if (!top) { wrong(line, `${op} needs something before it. Begin with LD.`); return; }
-      if (op === 'LPS') { top.used = true; stack.push({ blocks: top.blocks, line, used: true }); held++; return; }
+      if (op === 'LPS') { top.used = true; stack.push({ blocks: top.blocks, line, from: top.from, used: true }); held++; return; }
       if (!held) { wrong(line, `${op} goes back to a point that LPS has remembered, and there is none.`); return; }
       if (!top.used) (net as Network).push({ blocks: top.blocks, out: null, ...((net as Network).length ? { same: true as const } : {}) });
       if (op === 'LRD') { top.blocks = stack.at(-2)!.blocks; top.used = true; } else { stack.pop(); held--; }
@@ -122,10 +123,10 @@ export function readText(text: string): { nets: Network[]; mistakes: Mistake[] }
     }
     if (isCounter(kind)) {
       const need = PINS[kind]!, free = open();
-      if (free.length > 1) {
-        if (free.length !== need.length + 1) { wrong(line, `${op} takes ${need.length + 1} branches, each beginning with LD: ${kind === 'ctu' ? 'count up, then reset' : kind === 'ctd' ? 'count down, then load' : 'count up, count down, then reset'}. Here are ${free.length}.`); return; }
+      {
+        if (free.length !== need.length + 1) { wrong(line, `${op} takes ${need.length + 1} branches, each beginning with LD: ${kind === 'ctu' ? 'count up, then reset' : kind === 'ctd' ? 'count down, then load' : 'count up, count down, then reset'}. Here ${free.length === 1 ? 'is only one' : `are ${free.length}`}.`); stack = []; return; }
         o.pins = Object.fromEntries(need.map((k, j) => [k, free[j + 1].blocks]));
-        free.forEach((e) => { e.used = true; }); put(free[0].blocks, o); return;
+        free[0].used = true; stack = stack.filter((e) => e === free[0] || !free.includes(e)); put(free[0].blocks, o); return;
       }
     }
     if (words.length > (kind === 'coil' ? 1 : 2)) { wrong(line, 'There is too much on this line.'); return; }
