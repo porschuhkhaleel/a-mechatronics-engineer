@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Clay } from './clay';
-import { PAINT, solid, surfaceId } from './look';
+import { PAINT, solid } from './look';
 import { SHADOW_LAYER, ease, easeVec } from './sculpt';
 
 type Curl = [number, number];
@@ -24,11 +24,11 @@ const POSES: Record<PoseName, Pose> = {
 interface Chain { base: THREE.Vector3; yaw: number; pitch: number; lengths: number[]; radii: number[] }
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const CHAINS: Chain[] = [
-  { base: v(-0.66, 0.05, -1.08), yaw: 0.12, pitch: 0, lengths: [0.5, 0.34, 0.26], radii: [0.252, 0.232, 0.212, 0.174] },
-  { base: v(-0.215, 0.09, -1.17), yaw: 0.03, pitch: 0, lengths: [0.56, 0.38, 0.27], radii: [0.26, 0.238, 0.216, 0.176] },
-  { base: v(0.235, 0.065, -1.12), yaw: -0.06, pitch: 0, lengths: [0.52, 0.36, 0.26], radii: [0.248, 0.227, 0.208, 0.171] },
-  { base: v(0.645, -0.02, -0.97), yaw: -0.17, pitch: 0, lengths: [0.4, 0.28, 0.22], radii: [0.218, 0.2, 0.182, 0.152] },
-  { base: v(-0.48, -0.1, -0.26), yaw: 0.95, pitch: 0, lengths: [0.5, 0.42, 0.31], radii: [0.345, 0.285, 0.258, 0.2] },
+  { base: v(-0.66, 0.05, -1.08), yaw: 0.12, pitch: 0, lengths: [0.46, 0.31, 0.24], radii: [0.252, 0.232, 0.212, 0.174] },
+  { base: v(-0.215, 0.09, -1.17), yaw: 0.03, pitch: 0, lengths: [0.51, 0.35, 0.25], radii: [0.26, 0.238, 0.216, 0.176] },
+  { base: v(0.235, 0.065, -1.12), yaw: -0.06, pitch: 0, lengths: [0.47, 0.33, 0.24], radii: [0.248, 0.227, 0.208, 0.171] },
+  { base: v(0.645, -0.02, -0.97), yaw: -0.17, pitch: 0, lengths: [0.37, 0.26, 0.2], radii: [0.218, 0.2, 0.182, 0.152] },
+  { base: v(-0.48, -0.1, -0.26), yaw: 0.95, pitch: 0, lengths: [0.47, 0.39, 0.29], radii: [0.345, 0.285, 0.258, 0.2] },
 ];
 const THUMB = 4, scratch = new THREE.Vector3();
 /** Bones: forearm, hand, then three per chain. */
@@ -37,23 +37,49 @@ const heading = (c: Chain) => v(0, 0, -1).applyEuler(new THREE.Euler(c.pitch, c.
 
 let handGeometry: THREE.BufferGeometry | null = null;
 let sleeveGeometry: THREE.BufferGeometry | null = null;
-const SLEEVE_FROM = 2.75, SLEEVE_LENGTH = 7.4;
+const SLEEVE_FROM = 2.15, SLEEVE_LENGTH = 7.4;
 
 export type Glove = 'gloveLeather' | 'gloveBlue' | null;
-let bare: { colour: Float32Array; surface: Float32Array } | null = null;
+/** How thick the material is, in the hand's own units. */
+const PADDING: Record<NonNullable<Glove>, number> = { gloveLeather: 0.085, gloveBlue: 0.06 };
+const gloves = new Map<NonNullable<Glove>, THREE.BufferGeometry>(), skins = new Set<THREE.SkinnedMesh>();
+let padding = 0;
 /** Puts gloves on both hands, up to the wrist, or takes them off. */
 export function wearGloves(glove: Glove) {
-  const geo = (handGeometry ??= buildHand()), { color, surface, position } = geo.attributes;
-  bare ??= { colour: (color.array as Float32Array).slice(), surface: (surface.array as Float32Array).slice() };
-  const paint = glove && PAINT[glove], c = new THREE.Color(paint ? paint.colour : 0), skin = new THREE.Color(PAINT.skin.colour), was = new THREE.Color(), light = (x: THREE.Color) => x.r + x.g + x.b;
-  for (let i = 0; i < position.count; i++) {
-    was.fromArray(bare.colour, i * 3);
-    const on = paint && position.getZ(i) < 0.62;
-    if (on) was.copy(c).multiplyScalar(Math.min(1.12, (light(was) / light(skin)) ** 0.5) * (position.getZ(i) > 0.5 ? 0.7 : 1)); // a darker cuff
-    color.setXYZ(i, was.r, was.g, was.b);
-    surface.setX(i, on ? surfaceId(paint.surface) : bare.surface[i]);
-  }
-  color.needsUpdate = surface.needsUpdate = true;
+  padding = glove ? PADDING[glove] : 0;
+  let geo = glove ? gloves.get(glove) : (handGeometry ??= weigh(buildHand()));
+  if (!geo) gloves.set(glove!, (geo = buildGlove(glove!)));
+  for (const s of skins) s.geometry = geo;
+}
+
+/** A real glove: thick all round, padded over the knuckles, with seams, worn palms and a wide cuff. */
+function buildGlove(glove: NonNullable<Glove>): THREE.BufferGeometry {
+  const { [glove]: cloth, skin } = PAINT, rubber = glove === 'gloveBlue', dark = { ...cloth, colour: new THREE.Color(cloth.colour).multiplyScalar(0.62).getHex() }, clay = new Clay();
+  clay.limb([0, 0, 1.2], [0, 0, 0.12], 0.5, 0.42, cloth)
+    .ball([0, -0.02, -0.55], [0.76, 0.345, 0.66], cloth, { blend: 0.16 }).ball([0.5, -0.15, -0.42], [0.32, 0.29, 0.48], cloth, { blend: 0.14 }).ball([-0.49, -0.15, -0.42], [0.34, 0.3, 0.42], cloth, { rot: [0, 0.5, 0], blend: 0.12 });
+  CHAINS.forEach((c, i) => {
+    const dir = heading(c), at = c.base.clone();
+    if (i !== THUMB) clay.limb([c.base.x * 0.45, 0.02, -0.12], [at.x, at.y, at.z], 0.28, c.radii[0] * 1.02, cloth, { blend: 0.08 });
+    c.lengths.forEach((len, j) => { const end = at.clone().addScaledVector(dir, len); clay.limb([at.x, at.y, at.z], [end.x, end.y, end.z], c.radii[j], c.radii[j + 1] * (j === 2 ? 1.06 : 1), cloth, { blend: j ? 0.03 : 0.06 }); at.copy(end); });
+  });
+  // over the knuckles, then the wrist strap and a cuff that stands off the arm
+  clay.limb([-0.6, 0.27, -0.86], [-0.02, 0.33, -0.95], 0.13, 0.14, dark, { blend: 0.05 }).limb([-0.02, 0.33, -0.95], [0.6, 0.2, -0.8], 0.14, 0.12, dark, { blend: 0.05 })
+    .ball([0, 0, 0.2], [0.5, 0.47, 0.13], dark, { blend: 0.03 }).limb([0, 0, 0.44], [0, 0, 1.02], 0.54, 0.68, cloth, { blend: 0.05 })
+    .limb([0, 0, 1.0], [0, 0, 1.1], 0.72, 0.72, cloth, { blend: 0.12 }).ball([0, 0, 1.75], [0.72, 0.7, 0.42], dark, { cut: true, blend: 0.1 }).limb([0, 0, 3.3], [0, 0, 1.3], 0.5, 0.45, skin, { blend: 0.02 }).ball([0, 0, 0.72], [0.67, 0.65, 0.09], dark, { blend: 0.06 });
+  if (!rubber) for (const x of [-0.44, 0.01, 0.45]) clay.limb([x * 0.5, 0.36, -0.1], [x, 0.3, -0.72], 0.026, 0.026, dark, { blend: 0.02 }); // seams on the back
+  const palm = new THREE.Color(dark.colour), stitch = new THREE.Color(0xe0cfa2), geo = weigh(clay.geometry(0.074, (p, colour) => {
+    if (p.z > 1.3) return;
+    if (p.z < 0.1) colour.lerp(palm, 0.75 * THREE.MathUtils.smoothstep(-p.y, 0.02, 0.16)); // where everything has been held
+    for (const c of CHAINS) { // creases where the fingers bend
+      const d = p.clone().sub(c.base), along = d.dot(heading(c)); let joint = 0; if (d.addScaledVector(heading(c), -along).length() > 0.36) continue;
+      for (const len of c.lengths.slice(0, 2)) { joint += len; colour.multiplyScalar(1 - 0.3 * Math.max(0, 1 - Math.abs(along - joint) / 0.06)); }
+    }
+    if (!rubber && p.y > 0 && Math.abs(p.z - 0.95) < 0.04) colour.lerp(stitch, 0.7 * (Math.sin(Math.atan2(p.x, p.y) * 34) > 0 ? 1 : 0));
+  }));
+  // Thickness is added afterwards, along the skin, so that the fingers stay apart.
+  const { position, normal } = geo.attributes, pad = PADDING[glove];
+  for (let i = 0; i < position.count; i++) { const z = position.getZ(i), k = z > 0.45 ? 0 : pad; position.setXYZ(i, position.getX(i) + normal.getX(i) * k, position.getY(i) + normal.getY(i) * k, z + normal.getZ(i) * k); }
+  return geo;
 }
 
 function buildHand(): THREE.BufferGeometry {
@@ -81,9 +107,11 @@ function buildHand(): THREE.BufferGeometry {
     const tip = at.clone().addScaledVector(dir, -0.045), r = c.radii[3];
     clay.ball([tip.x, tip.y + r * 0.66, tip.z], [r * 0.66, r * 0.42, r * 0.95], nail, { rot: [0.12, c.yaw, 0], blend: 0.012 });
   });
-  const geo = clay.geometry(0.074);
+  return clay.geometry(0.074);
+}
 
-  // Bend smoothly at every joint.
+/** Ties the skin to the bones, so that it bends smoothly at every joint. */
+function weigh(geo: THREE.BufferGeometry): THREE.BufferGeometry {
   const pos = geo.attributes.position, index = new Uint16Array(pos.count * 4), weight = new Float32Array(pos.count * 4);
   const p = v(0, 0, 0), soft = THREE.MathUtils.smoothstep;
   for (let i = 0; i < pos.count; i++) {
@@ -189,7 +217,7 @@ export class Hand {
     this.palmTip.position.set(0, -0.38, -0.95);
     hand.add(this.palmTip);
 
-    const skin = new THREE.SkinnedMesh((handGeometry ??= buildHand()), solid);
+    const skin = new THREE.SkinnedMesh((handGeometry ??= weigh(buildHand())), solid); skins.add(skin);
     skin.add(arm);
     skin.updateMatrixWorld(true);
     skin.bind(new THREE.Skeleton(this.bones));
@@ -206,7 +234,7 @@ export class Hand {
   palm(out: THREE.Vector3) { return this.palmTip.getWorldPosition(out); }
   fingertip(out: THREE.Vector3) { return this.indexTip.getWorldPosition(out); }
   /** Distance from the hand's skin to a point. */
-  reach(p: THREE.Vector3) { return Math.min(...FLESH.map((f, i) => this.flesh(i, scratch).distanceTo(p) - f[4] * this.group.scale.y)); }
+  reach(p: THREE.Vector3) { return Math.min(...FLESH.map((f, i) => this.flesh(i, scratch).distanceTo(p) - (f[4] + padding) * this.group.scale.y)); }
   /** Smallest gap between hand and surface; negative when the hand is inside. */
   gap(s: Surface) { return this.closest(s).gap; }
 
@@ -214,7 +242,7 @@ export class Hand {
   private closest(s: Surface) {
     let gap = Infinity, index = 0;
     for (let i = 0; i < FLESH.length; i++) {
-      const d = s.distance(this.flesh(i, scratch)) - FLESH[i][4] * this.group.scale.y;
+      const d = s.distance(this.flesh(i, scratch)) - (FLESH[i][4] + padding) * this.group.scale.y;
       if (d < gap) { gap = d; index = i; }
     }
     return { gap, index };
@@ -249,7 +277,7 @@ export class Hand {
       }
     }
     for (let i = 0; i < 4; i++) {
-      const gap = this.touch?.rest ? this.touch.surface.distance(this.flesh(TIPS + i, scratch)) - CHAINS[i].radii[3] * this.group.scale.y : null;
+      const gap = this.touch?.rest ? this.touch.surface.distance(this.flesh(TIPS + i, scratch)) - (CHAINS[i].radii[3] + padding) * this.group.scale.y : null;
       this.wrap[i] = gap === null ? ease(this.wrap[i], 0, 10, dt) : THREE.MathUtils.clamp(this.wrap[i] + THREE.MathUtils.clamp(gap, -0.2, 0.2) * 14 * dt, -0.5, 0.7);
     }
   }
@@ -265,7 +293,7 @@ export class Hand {
     const goal = (this.override?.target ?? this.target).clone();
     // Each arm comes in from its own bottom corner of the view, behind the work.
     const eye = camera.position;
-    const shoulder = new THREE.Vector3((goal.x + eye.x) * 0.5 + this.side * eye.y * 0.95, Math.max(1.1, eye.y - 6.2), eye.z - 1.1);
+    const shoulder = new THREE.Vector3((goal.x + eye.x) * 0.5 + this.side * eye.y * 0.8, Math.max(1.1, eye.y - 6.2), eye.z - 1.1);
     this.group.up.set(0, 1, 0);
     if (frame) { // as if everything still lay on the desk
       const back = goal.clone().applyMatrix4(frame.clone().invert());

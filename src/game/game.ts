@@ -17,7 +17,8 @@ import { MODE_NAMES, MeterView, clampModel, gaugeModel } from '../render/meterVi
 import { BULK, FOOTPRINT, GRIP_HEIGHT, PartView, targetRing } from '../render/partViews';
 import { blocks } from '../render/ropes';
 import { Professor } from '../render/professor';
-import { MAT, Room } from '../render/room';
+import { MAT, Room, shortName } from '../render/room';
+import { pictureOf } from '../render/thumbs';
 import { DESK, ease } from '../render/sculpt';
 import { Stage } from '../render/stage';
 import { loadDecor, loadPicture, saveDecor, savePicture } from '../save/decor';
@@ -29,19 +30,22 @@ import { BOARD, holeAt, holeName, isHole, nearestHole, overBoard, seatFrom, seat
 import { applyFault, pickFaults, proofText, reportFor, type Applied, type Candidate, type Question } from '../sim/faults';
 import { helpFor } from '../sim/hints';
 import { heatSpots } from '../sim/heat';
-import { feel, theMachine, type Spot } from '../sim/machineJudge';
+import { engineOf, isEngine, lookAtPlug, mend, teethText, type EngineSpare } from '../sim/engine';
+import { cylinderAt } from '../render/carViews';
+import { cylinderOf, feel, theMachine, type MachineSpot, type Spot } from '../sim/machineJudge';
 import { fitFor, rpm } from '../sim/mechanics';
 import { acrossText, ampsText, clamped, explainFailure, forLab, forMachine, judge, measured, meterAcross, type MeasureTask, type Verdict } from '../sim/judge';
 import { TestRun, buttonNamed } from '../sim/labJudge';
+import { ENGINE } from '../content/engineData';
 import { AIR, COIL, PWM } from '../content/labData';
 import { layOut, terminalOf, type Tags } from '../sim/layout';
 import { burnSteps, stepsFor, type Act, type Step } from '../sim/moves';
 import { jobChecks, type Check } from '../sim/selfCheck';
 import { formatReading, type MeterMode } from '../sim/multimeter';
 import { MOTOR3, OVERLOAD } from '../content/plantData';
-import type { PlaceId } from '../content/viewpoints';
+import { placeAt, type PlaceId } from '../content/viewpoints';
 import { isMain, mainOn } from '../sim/plant';
-import { TERMINALS, colourBands, isBattery, isSpare, partName, type PartSpec } from '../sim/parts';
+import { TERMINALS, colourBands, isBattery, isSpare, partName, type Part as BenchPart, type PartSpec } from '../sim/parts';
 import type { Rung } from '../sim/plc';
 import { Rng } from '../sim/rng';
 import { Ladder } from '../ui/ladder';
@@ -69,12 +73,12 @@ const DRAG = 7;
 /** Seconds the electricity view stays on where it is rationed. */
 const GOGGLES = 9;
 const ORDER = ALL_JOBS.map((j) => j.id);
-const SPOT_NAMES: Record<Spot, string> = { motor: 'Motor', belt: 'Belt', bearing: 'Bearing', gears: 'Gears', load: 'Load', jam: 'A bolt that does not belong there', screw: 'Tension screw' };
+const SPOT_NAMES: Record<MachineSpot, string> = { motor: 'Motor', belt: 'Belt', bearing: 'Bearing', gears: 'Gears', load: 'Load', jam: 'A bolt that does not belong there', screw: 'Tension screw' };
 const minus = (text: string) => text.replace('-', '−');
 const BOARD_AREA = { minX: BOARD.x - BOARD.halfW, maxX: BOARD.x + BOARD.halfW, minZ: BOARD.z - BOARD.halfD, maxZ: BOARD.z + BOARD.halfD };
 const anySeed = () => (Math.random() * 2 ** 31) | 0;
 
-const least = (kind: PartSpec['kind']) => (kind === 'overload' ? OVERLOAD.min : 0);
+const least = (kind: PartSpec['kind']) => (kind === 'overload' ? OVERLOAD.min : kind === 'engine4' ? -ENGINE.teeth : 0);
 
 interface Carry { view: PartView; id: string | null; spec: PartSpec; rot: number; offset: THREE.Vector3; /** Was pulled out of the breadboard to be carried. */ unplugged?: boolean }
 
@@ -86,11 +90,12 @@ const PLACES: Record<string, { note: string; skip: string }> = {
   junior: { note: 'Tilo Takt\'s control lab: sensors, PLC programs and compressed air on 24 V. There are deadlines, and nobody dies of them.', skip: 'I know this already, skip to the control lab' },
 };
 /** Parts that belong to the lab: there is no second one, unless the shelf has it. */
-const FIXED: PartSpec['kind'][] = ['psu', 'plc', 'air', 'valve', 'island', 'cylinder', 'gantry', 'belt', 'mixer', 'pwm', 'sensor', 'lamp', 'horn', 'button', 'grid', 'isolator', 'fuses', 'contactor', 'overload', 'motor3', 'press'];
+const FIXED: PartSpec['kind'][] = ['psu', 'plc', 'air', 'valve', 'island', 'cylinder', 'gantry', 'belt', 'mixer', 'pwm', 'sensor', 'lamp', 'horn', 'button', 'grid', 'isolator', 'fuses', 'contactor', 'overload', 'motor3', 'press', 'accu', 'engine4', 'engine8', 'distributor'];
 const KNOBS: Partial<Record<PartSpec['kind'], { step: number; max: number; words: (set: number) => string }>> = {
   pwm: { step: PWM.step, max: 1, words: (s) => `Speed knob: on for ${Math.round(s * 100)} % of the time` },
   air: { step: AIR.step, max: AIR.maxSet, words: (s) => `Regulator: set to ${s.toFixed(1)} bar` },
   overload: { step: 0.1, max: OVERLOAD.max, words: (s) => `Dial: lets go above ${s.toFixed(1)} A` },
+  engine4: { step: 1, max: ENGINE.teeth, words: (s) => `Cam wheel: ${teethText(s)}` },
   cylinder: { step: 0.1, max: 1, words: (s) => `Flow screw: ${Math.round(s * 100)} % open` },
 };
 
@@ -229,7 +234,7 @@ export class Game {
     this.rings.count = 0; this.rings.renderOrder = 5; this.rings.frustumCulled = false; this.rings.raycast = () => {};
     this.meter = new MeterView(scene);
     this.fx = new Effects(scene);
-    this.floor = new Floor(this.stage, this.room, this.meter, this.mozi);
+    this.floor = new Floor(this.stage, this.room, this.meter, this.mozi, (i, out) => this.inBag(i, out));
     this.floor.rig.add(this.professor.group);
     scene.add(this.clamp, this.gauge.group);
     canvas.classList.add('titled');
@@ -262,7 +267,7 @@ export class Game {
       hangPicture: (file) => void this.hangPicture(file), takePictureDown: () => { this.picture = null; if (!this.trial) savePicture(null); this.sound.pick(); this.useDecor(); this.showDecor(); },
       put: (where, what) => { this.setDecor(place(this.decor, where, what)); this.sound.drop(); this.showDecor(); },
       dress: (change) => { this.setDecor({ ...this.decor, ...change }); this.sound.tick(); this.showDecor(); },
-      stepBack: () => this.stepBack(), visit: (id) => this.visit(id as PlaceId),
+      stepBack: () => this.stepBack(), visit: (id) => this.visit(id as PlaceId), aim: (id) => { this.aimed = id as PlaceId | null; }, take: (i, at) => this.takeFromBag(i, at),
       thermal: () => this.toggleThermal(),
       scope: () => this.toggleScope(),
       pickJob: (id) => { if (this.started) this.startJob(id); else this.begin(id); },
@@ -353,7 +358,7 @@ export class Game {
     this.setBoss(rank.id);
     this.arrange(rank.id, start);
     this.setUpBench();
-    this.room.setJob(shelf, title, 'OPEN', rank, { board: !!start.board, blankLabels: bandsOnly === 'all' });
+    this.room.setJob(shelf, title, 'OPEN', rank, { board: !!start.board, blankLabels: bandsOnly === 'all' }); this.pack();
     this.hud.setTicket(this.job, false);
     this.labButtons();
     this.clock = 0;
@@ -394,7 +399,7 @@ export class Game {
   private stepBack() { if (this.stage.zoom > 0.02) this.stage.zoom = 0; else this.visit('hall'); }
   /** Off, lock, test: whether a hand may go in there now. If not, it says so, and sometimes it hurts. */
   private mayTouch(ends: string[] = [], wiring = true): boolean {
-    if (!this.floor.open || this.demo) return true;
+    if (!this.floor.open || this.demo || this.floor.garage) return true;
     const danger = risk(this.bench, ends, this.tested, wiring), live = mainOn(this.bench);
     if (!danger) return true;
     const count = !this.celebrated && this.report === null;
@@ -420,7 +425,7 @@ export class Game {
   }
   /** Notices when the meter has shown that the locked cabinet is dead. */
   private watchLockout(dt: number) {
-    if (!this.floor.open) return;
+    if (!this.floor.open || this.floor.garage) return;
     if (mainOn(this.bench) || !this.bench.parts.some((p) => p.locked)) { this.tested = false; this.testingDead = 0; return; }
     if (this.tested) return;
     this.testingDead = this.tool !== 'red' && this.tool !== 'black' && provenDead(this.bench) ? this.testingDead + dt : 0;
@@ -441,7 +446,42 @@ export class Game {
     const { floor } = this;
     if (!floor.open) return;
     const on = this.started && !this.hud.modalOpen && !this.locked && !this.demo && this.stage.zoom < 0.05;
+    const aimed = !on || !floor.far ? null : this.aimed ?? (this.hover.kind === 'place' ? this.hover.place : null), zone = floor.views.find((v) => v.id === aimed)?.zone;
+    const corner = (x: number, z: number) => this.project(new THREE.Vector3(x, 0.35, z)); // where the cursor is measured too
+    this.hud.frame(zone ? [corner(zone.minX, zone.minZ), corner(zone.maxX, zone.maxZ)] : null);
+    this.stage.renderer.domElement.classList.toggle('pointing', this.started && floor.far); this.stage.renderer.domElement.classList.toggle('there', !!aimed);
+    this.hud.bagOpen(this.started && !floor.far && !this.hud.modalOpen, this.carry && !this.carry.id ? this.room.bins.findIndex((b) => b.spec === this.carry!.spec) : -1);
+    if (on && !floor.far && this.room.bins.length && !this.lesson && !this.hud.speaking && !this.progress.pages.includes('bag')) {
+      this.learn('bag'); this.tell('No bench out here, and no shelf. The spares for this job are in your bag, on the left: click one, then click the old one it replaces.');
+    }
     this.hud.spots(!on ? [] : floor.views.filter((v) => v.id !== floor.place && v.id !== 'hall').map((v) => ({ id: v.id, name: v.name, ...this.project(new THREE.Vector3(...v.sign)) })), !floor.far);
+  }
+
+  /** The sign the cursor is on. Signs are buttons, so the picture behind them does not know. */
+  private aimed: PlaceId | null = null;
+
+  /** Puts the spare parts of a job into the bag. At a desk they are in the drawers. */
+  private pack() {
+    const { open } = this.floor;
+    this.aimed = null; if (!open) { this.hud.frame(null); this.stage.renderer.domElement.classList.remove('pointing', 'there'); }
+    this.hud.bag(open ? this.room.bins.map(({ spec }) => ({ name: shortName(spec), full: partName(spec), picture: pictureOf(spec, this.stage.renderer) })) : null);
+  }
+  /** A click on something in the bag: it is in your hand. The same one again goes back. */
+  private takeFromBag(index: number, at: { x: number; y: number }) {
+    if (this.locked || this.demo) return;
+    const had = this.carry && !this.carry.id ? this.carry.spec : null;
+    if (this.carry || this.wiring || this.treat) this.dropEverything();
+    if (had && had === this.room.bins[index]?.spec) return;
+    if (this.tool !== 'hands') this.setTool('hands');
+    this.pointer.set((at.x / innerWidth) * 2 - 1, 1 - (at.y / innerHeight) * 2); this.px = at; this.stage.zoom = 0;
+    this.look(); this.press = { x: at.x, y: at.y, moved: false, part: null };
+    this.takeFromBin(index);
+  }
+  /** The point behind something in the bag, for the hand that reaches there. */
+  private inBag(index: number, out: THREE.Vector3) {
+    const at = this.hud.bagSpot(index); if (!at) return out.set(...this.floor.view.at);
+    this.ray.setFromCamera(new THREE.Vector2((at.x / innerWidth) * 2 - 1, 1 - (at.y / innerHeight) * 2), this.stage.camera);
+    const { origin, direction } = this.ray.ray; return out.copy(origin).addScaledVector(direction, (origin.y - 1.2) / -direction.y);
   }
 
   // ---- tutorials ----
@@ -462,7 +502,7 @@ export class Game {
     if (data.on) this.bench.setSwitch(tags.SW, true);
     this.lesson = { data, tags, step: 0, held: 0, said: '', intro };
     this.hud.tasks([]); this.hud.lab(false, false, false);
-    this.room.setJob([], data.title, 'PRACTICE', RANKS[0], { board: false, blankLabels: false });
+    this.room.setJob([], data.title, 'PRACTICE', RANKS[0], { board: false, blankLabels: false }); this.pack();
     this.job = { ...JOBS[0], title: data.title, start: data.start, tasks: undefined, faults: undefined, electricity: 'on', pages: {}, shelf: [] };
     this.flowLeft = null; this.setFlow(false); this.hud.scaleTop(9);
     this.stage.zoom = 0;
@@ -478,7 +518,7 @@ export class Game {
     return () => {
       this.clearDesk(); this.arrange(rank.id, job.start); this.floor.go(place);
       Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, startIds, professor, clock, tested });
-      this.room.setJob(job.shelf, job.title, 'OPEN', rank, { board: !!job.start.board, blankLabels: job.bandsOnly === 'all' });
+      this.room.setJob(job.shelf, job.title, 'OPEN', rank, { board: !!job.start.board, blankLabels: job.bandsOnly === 'all' }); this.pack();
       this.hud.setTicket(job, report !== null);
       this.setFlow(flowOn && flowLeft === null); this.hud.scaleTop(bench.supply);
       this.labButtons();
@@ -612,7 +652,7 @@ export class Game {
       for (const h of spots) this.warmth.set(h.id, ease(this.warmth.get(h.id) ?? 22, h.celsius, 0.45, dt));
       if (this.thermalOn) this.hud.tags(this.hud.modalOpen ? [] : spots.flatMap((h) => {
         const view = this.views.get(h.part), t = this.warmth.get(h.id)!;
-        return view ? [{ ...this.project(view.spotAt(h.spot === 'bearing' ? 'bearing' : 'motor')), text: `${h.spot === 'bearing' ? 'Bearing ' : ''}${Math.round(t)} °C`, colour: `#${voltColour(t - 22, 80).getHexString()}` }] : [];
+        return view ? [{ ...this.project(view.spotAt(h.spot === 'body' ? 'motor' : h.spot)), text: `${h.spot === 'bearing' ? 'Bearing ' : h.spot.startsWith('exhaust') ? `Exhaust ${cylinderOf(h.spot)}: ` : ''}${Math.round(t)} °C`, colour: `#${voltColour(t - 22, 80).getHexString()}` }] : [];
       }));
     }
     const fresh = kick && kick.count !== this.seenKick ? kick : null;
@@ -626,6 +666,7 @@ export class Game {
     for (const p of this.bench.parts) if (p.spec.kind === 'relay') { if (this.relays.has(p.id) && this.relays.get(p.id) !== p.closed) this.sound.relay(p.closed); this.relays.set(p.id, p.closed); }
     const m = theMachine(this.bench), w = m?.run, line = this.bench.parts.find((p) => p.spec.kind === 'motor3');
     if (line?.run && this.started) { const amps = this.bench.state(line.id).amps, spin = Math.abs(line.run.omega) / MOTOR3.syncRad; this.sound.machine(spin * 60 + (amps > 0.5 ? 14 : 0), amps / 8, line.run.slipping && spin > 0.1 ? 1 : 0, line.fit?.bearing === 'worn' ? spin : 0, 0); return; }
+    const engine = engineOf(this.bench)?.go; this.sound.engine(engine?.kind === 'engine' && this.started ? engine.rpm : 0, engine?.kind === 'engine' ? engine.fires : [], engine?.kind === 'engine' && engine.cranking);
     if (!m || !w || !this.started) { const go = this.started ? this.bench.parts.find((p) => p.go?.kind === 'mixer' || p.go?.kind === 'belt')?.go : undefined, turn = go && 'speed' in go ? go.speed : 0; this.sound.machine(turn * 55, turn * 0.3, 0, 0, 0); return; }
     const { bearing, ratio } = MACHINES[m.spec.machine], turning = Math.min(1, Math.abs(w.out) * ratio / 60);
     this.sound.machine(Math.abs(w.omega), Math.abs(this.bench.state(m.id).amps) / 2, w.slipping && Math.abs(w.omega) > 5 ? 1 : 0, m.fit?.bearing === 'worn' && bearing[1] ? turning : 0, MACHINES[m.spec.machine].fan ? turning : 0);
@@ -810,8 +851,8 @@ export class Game {
       const lead = this.leads.get(w.id);
       if (lead) lead.recolour(w.colour);
       else {
-        const a = this.terminalAt(w.a), b = this.terminalAt(w.b), ends: Lead['ends'] = [endFor(w.a, this.bench.isAir(w.a)), endFor(w.b, this.bench.isAir(w.b))];
-        this.leads.set(w.id, this.floor.open && inTrunking(a, b) ? new DuctView(scene, w.colour, a, b, (Number(w.id.replace(/\D/g, '')) || 0) % 5, ends) : new LeadView(scene, w.colour, a, b, this.bowFor(w.id), ends));
+        const thick = this.floor.garage && this.bench.thick(w) ? 2.3 : 1, a = this.terminalAt(w.a), b = this.terminalAt(w.b), ends: Lead['ends'] = [endFor(w.a, this.bench.isAir(w.a)), endFor(w.b, this.bench.isAir(w.b))];
+        this.leads.set(w.id, this.floor.open && inTrunking(a, b) ? new DuctView(scene, w.colour, a, b, (Number(w.id.replace(/\D/g, '')) || 0) % 5, ends, thick) : new LeadView(scene, w.colour, a, b, this.bowFor(w.id), ends, thick));
       }
     }
     const plc = this.plc; if (plc) this.ladder.follow(plc.program ?? []);
@@ -850,7 +891,7 @@ export class Game {
     if (this.solutionSeen) { this.showSolution(); return; }
     const { nudge, look } = helpFor(this.bench, this.job.goal, { plan: this.job.start, faults: this.faults, task: this.undone[0] });
     this.sound.tick();
-    if (this.job.hints === 'nudge') { this.tell(nudge, 'This is the exam, so that is all I may say. If nothing helps, W does it for you.'); return; }
+    if (this.job.hints === 'nudge') { this.tell(nudge, 'This is the exam, so that is all I may say. If nothing helps, Solve it for me does the rest.'); return; }
     // Same bench, same hint: a second click means they want more than a nudge.
     if (nudge === this.lastHint) {
       this.hud.warn(look, this.faults.length
@@ -1016,7 +1057,7 @@ export class Game {
     const go = (to: () => THREE.Vector3, hover: Hover = none, seconds = 0.75): Cue => {
       const { floor } = this; if (!floor.open) return { to, hover, seconds };
       // In the factory you have to walk there first.
-      const kit = hover.kind === 'bin' || hover.kind === 'meter', far = hover.kind === 'spot' && hover.spot !== 'motor', want = kit ? (floor.far ? 'panel' : floor.place) : far ? 'drive' : floor.placeOf(to().x, 'any');
+      const kit = hover.kind === 'bin' || hover.kind === 'meter', far = hover.kind === 'spot' && hover.spot !== 'motor' && !floor.garage, want = kit ? (floor.far ? 'panel' : floor.place) : far ? 'drive' : floor.placeOf(to().x, 'any');
       if (want === floor.place) return { to, hover, seconds };
       floor.go(want); return { to, hover, seconds: seconds + 0.9 };
     };
@@ -1035,7 +1076,7 @@ export class Game {
       yield go(partAt(id, 1.1), { kind: 'part', id }, 0.7);
       this.flip(id);
       yield { until: () => this.bench.part(id)!.closed === on && !this.locked, limit: 4 };
-      if (!on) yield { until: () => this.bench.parts.every((p) => Math.abs(p.run?.omega ?? 0) < 0.5), limit: 12 }; // never reach into something that still turns
+      if (!on) yield { until: () => this.bench.parts.every((p) => Math.abs(p.run?.omega ?? 0) < 0.5 && !(p.go?.kind === 'engine' && p.go.rpm > 5)), limit: 12 }; // never reach into something that still turns
     }.bind(this);
     const probes = function* (this: Game, mode: MeterMode, red: string, black: string): Generator<Cue> {
       if (this.bench.meter.mode !== mode) { yield go(() => this.meter.dialSpot(mode), { kind: 'meter' }); this.bench.meter.mode = mode; this.lcdClock = 0; this.sound.dial(); yield 0.4; }
@@ -1061,7 +1102,8 @@ export class Game {
       yield go(() => new V(x, 0.35, z), none, 0.95); yield 0.2;
       this.putDown(); tags[act.tag] = this.bench.parts.at(-1)!.id;
     } else if ('fit' in act) {
-      yield* reach(act.spare); yield go(partAt(tags[act.fit]), { kind: 'onto', id: tags[act.fit] }, 0.9); yield 0.15; this.putDown();
+      const id = tags[act.fit], view = this.views.get(id)!, engine = isEngine(view), spot = `${act.spare.kind}${act.cyl}` as Spot;
+      yield* reach(act.spare); yield go(engine ? () => view.spotAt(act.spare.kind === 'gasket' ? 'plug2' : spot) : partAt(id), { kind: 'onto', id, ...(engine && act.cyl ? { cyl: act.cyl } : {}) }, 0.9); yield 0.15; this.putDown();
     } else if ('gates' in act) {
       const id = tags[act.gates];
       for (const [i, on] of act.on.entries()) if (this.bench.part(id)!.gates![i] !== on) { yield go(() => this.views.get(id)!.gateAt(i), { kind: 'gate', id, gate: i }, 0.45); this.bench.setGate(id, i, on); this.sound.relay(on); yield 0.2; }
@@ -1098,6 +1140,7 @@ export class Game {
       yield go(() => this.views.get(id)!.spotAt('screw'), { kind: 'spot', id, spot: 'screw' });
       for (let n = 0; n < 6 && this.bench.part(id)!.fit!.tension !== act.to; n++) { this.tryByHand(id, 'screw', Math.sign(act.to - this.bench.part(id)!.fit!.tension!)); yield 0.6; }
     } else if ('jam' in act) { const id = tags[act.jam]; yield go(() => this.views.get(id)!.spotAt('jam'), { kind: 'spot', id, spot: 'jam' }); yield 0.3; this.tryByHand(id, 'jam', 1); }
+    else if ('look' in act && act.cyl && !!this.bench.part(tags[act.look]) && isEngine(this.bench.part(tags[act.look])!)) { const id = tags[act.look], spot = `plug${act.cyl}` as Spot; yield go(() => this.views.get(id)!.spotAt(spot), { kind: 'spot', id, spot }); yield 1; }
     else if ('look' in act) { const id = tags[act.look], machine = this.machineOf(id); yield go(this.leads.has(id) ? middle(id) : machine ? () => this.views.get(id)!.spotAt('bearing') : partAt(id, 0.9), machine && this.floor.open ? { kind: 'spot', id, spot: 'bearing' } : none); yield 1; }
     else if ('test' in act) { this.testRun(); yield { until: () => this.testing === null, limit: 90 }; yield { until: () => this.celebrated, limit: 6 }; }
     if (this.demo?.last) yield { until: () => this.celebrated || this.brokeSinceFlip, limit: 16 };
@@ -1220,7 +1263,7 @@ export class Game {
     const { hover } = this, over = hover.kind === 'part' ? this.bench.part(hover.id) : undefined;
     const main = over && isMain(over) ? over : this.bench.parts.find(isMain);
     if (this.locked || this.wiring || this.carry) return;
-    if (this.floor.open && this.floor.place !== 'panel') { this.visit('panel'); return; }
+    if (this.floor.open && main && this.floor.place !== this.floor.placeOf(main.x, main.spec.kind)) { this.visit(this.floor.placeOf(main.x, main.spec.kind)); return; }
     if (main) this.flip(main.id); else this.note('There is no switch on the bench.');
   }
   private turnDial(by: number) {
@@ -1386,13 +1429,14 @@ export class Game {
       return;
     }
     if (h.kind === 'wire') { const w = this.bench.wires.find((x) => x.id === h.id); if (!w || !this.mayTouch([w.a, w.b], !this.bench.isAir(w.a))) return; this.powerOff(); this.bench.removeWire(h.id); this.sound.unclip(); this.sync(); }
-    if (h.kind === 'spot' && h.spot === 'screw') { this.tryByHand(h.id, 'screw', -1); return; }
+    if (h.kind === 'spot' && (h.spot === 'screw' || h.spot === 'cam')) { this.tryByHand(h.id, h.spot, -1); return; }
+    if (h.kind === 'spot' && isEngine(this.bench.part(h.id)!)) { this.tryByHand(h.id, h.spot, 1); return; }
     if ((h.kind === 'part' || h.kind === 'spot') && this.machineOf(h.id)) { this.note(this.floor.open ? 'That one weighs more than you do. It stays.' : 'That belongs to the customer. It stays.'); this.sound.unclip(); return; }
     if (h.kind === 'knob') { this.turnKnob(h.id, -1); return; }
     if (h.kind === 'can' || h.kind === 'place') return;
     if (h.kind === 'lock') { this.toggleLock(h.id); return; }
     if (h.kind === 'part' && this.bolted(h.id)) { this.note(this.stays(this.bench.part(h.id)!.spec) ? 'That is screwed on for good.' : 'Its leads still hold it. Set a new one down on top, and it takes them over.'); this.sound.unclip(); return; }
-    if (h.kind === 'part' && this.stays(this.bench.part(h.id)!.spec)) { this.note('That stays here. There is no second one on the shelf.'); this.sound.unclip(); return; }
+    if (h.kind === 'part' && this.stays(this.bench.part(h.id)!.spec)) { this.note(this.floor.open ? 'That stays here. There is no spare for it in your bag.' : 'That stays here. There is no second one on the shelf.'); this.sound.unclip(); return; }
     if (h.kind === 'part') {
       this.fx.smoke(this.views.get(h.id)!.group.position.clone().setY(0.5), 4);
       if (this.wired(h.id)) this.powerOff();
@@ -1405,6 +1449,7 @@ export class Game {
   /** A hand on a piece of a machine: fine with the power off, a lesson with it on. */
   private tryByHand(id: string, spot: Spot, by: number) {
     const p = this.bench.part(id);
+    if (p && isEngine(p)) { this.onEngine(p, spot, by); return; }
     if (!p?.run || (p.spec.kind !== 'motor' && p.spec.kind !== 'motor3')) return;
     const data = MACHINES[p.spec.machine], view = this.views.get(id)!, at = view.spotAt(spot);
     if (p.failed && spot === 'motor') {
@@ -1435,8 +1480,31 @@ export class Game {
     this.sound.tick();
     this.tell(feel(p, spot) || (data.hoist ? `${p.fit?.kg} kg on the hook. Set another load on the hoist to change it.` : 'It turns freely by hand.'));
   }
+  /** A hand on an engine: coils come off and go on while it runs, everything else waits until it stands still. */
+  private onEngine(p: BenchPart, spot: Spot, by: number) {
+    const go = p.go!; if (go.kind !== 'engine') return;
+    const n = cylinderOf(spot), turning = go.rpm > 5, cap = p.spec.kind === 'engine8' ? 'cap' : 'coil';
+    if (spot === 'cam') {
+      if (turning || mainOn(this.bench)) { this.note('Not while the ignition is on. That belt takes fingers.'); this.sound.unclip(); return; }
+      this.turnKnob(p.id, by); this.sound.ratchet(); this.note(`The mark is ${teethText(this.bench.part(p.id)!.set ?? 0)} now.`); return;
+    }
+    if (spot.startsWith('coil')) {
+      const off = p.off ?? [], was = off.includes(n);
+      this.bench.tamperPart(p.id, { off: was ? off.filter((x) => x !== n) : [...off, n] }); if (was) this.sound.clipSnap(); else this.sound.unclip();
+      this.note(`${cap === 'cap' ? 'Cap' : 'Coil'} ${n} is ${was ? 'back on' : 'off'}.${turning && !was ? ' Now listen, and watch the speed.' : ''}`); return;
+    }
+    if (spot.startsWith('injector')) { this.sound.tick(); this.tell(!turning ? 'You cannot hear an injector when the engine stands still.' : p.bad?.includes(`injector${n}`) ? `You put a screwdriver on injector ${n} and your ear on the handle. Nothing. Not a tick.` : `You put a screwdriver on injector ${n} and your ear on the handle. Tick, tick, tick. That one works.`); return; }
+    if (turning) { this.note('It has to stand still for that. The plugs are hot, and they bite.'); this.sound.unclip(); return; }
+    this.sound.ratchet(); this.tell(lookAtPlug(p, n));
+  }
+  /** The cylinder below a point on an engine. */
+  private cylinderNear(id: string, at: THREE.Vector3): number {
+    const p = this.bench.part(id)!, count = p.go?.kind === 'engine' ? p.go.fires.length : 4;
+    const far = (n: number) => { const [x, z] = cylinderAt(p.spec.kind, n); return Math.hypot(at.x - p.x - x, count === 8 ? at.z - p.z - z : 0); };
+    return Array.from({ length: count }, (_, i) => i + 1).sort((a, b) => far(a) - far(b))[0];
+  }
   /** Whether a part may not be thrown away, because the job could not be finished without it. */
-  private stays(spec: PartSpec) { return FIXED.includes(spec.kind) && (spec.kind === 'island' || !this.job.shelf.some((s) => JSON.stringify(s) === JSON.stringify(spec))); }
+  private stays(spec: PartSpec) { return (FIXED.includes(spec.kind) || this.floor.garage) && (spec.kind === 'island' || !this.job.shelf.some((s) => JSON.stringify(s) === JSON.stringify(spec))); }
   /** Sets what is carried onto a part: a spare onto a machine, or a new part in the place of an old one. */
   private putOnto(id: string) {
     const { carry } = this, p = this.bench.part(id)!, { spec } = carry!;
@@ -1447,6 +1515,15 @@ export class Game {
       this.attempt.builtIn(spec);
       this.dropEverything(); this.sync(); this.views.get(id)!.bounce(0.4); this.sound.ratchet();
       this.note(p.spec.kind === 'press' ? 'New position sensor fitted at the lower end.' : 'New position sensor fitted at the home end.');
+      return;
+    }
+    if (isSpare(spec) && isEngine(p)) {
+      this.powerOff();
+      const cyl = (this.hover.kind === 'onto' && this.hover.cyl) || 0;
+      this.bench.tamperPart(id, { bad: mend(p.bad ?? [], spec.kind as EngineSpare, cyl), ...(spec.kind === 'gasket' || spec.kind === 'injector' ? {} : { off: (p.off ?? []).filter((n) => n !== cyl) }) });
+      this.attempt.builtIn(spec);
+      this.dropEverything(); this.sync(); this.sound.ratchet(); this.views.get(id)!.bounce(0.25);
+      this.note(spec.kind === 'gasket' ? 'New head gasket, and the head is back on. You make that look easy.' : `New ${partName(spec).toLowerCase()} in cylinder ${cyl}.`);
       return;
     }
     if (isSpare(spec)) {
@@ -1471,11 +1548,11 @@ export class Game {
   private note(text: string) { this.notice = { text, until: this.time + 3.5 }; }
   /** The switch goes off by itself when a wire or a connected part is taken out, so that never costs the safety star. */
   private powerOff() {
-    if (this.floor.open) return; // nobody does that for you in a factory
+    if (this.floor.open && !this.floor.garage) return; // nobody does that for you in a factory
     if (!this.bench.powerOff()) return;
     this.flipToken++; // a verdict still on its way would be about a circuit that is gone
     this.sound.clack();
-    this.note('Switched off for you, so you can work on it safely.');
+    this.note(this.floor.garage ? 'Ignition switched off for you, so you can work on it.' : 'Switched off for you, so you can work on it safely.');
   }
   /** Whether anything is connected to a part, so that moving it changes the circuit. */
   private wired(id: string) { return !!this.bench.part(id)?.holes || this.bench.wires.some((w) => partOf(w.a) === id || partOf(w.b) === id); }
@@ -1597,7 +1674,7 @@ export class Game {
     if (z < this.mat.minZ - 0.7) {
       // Dropped back on the shelf.
       if (carry.spec.kind === 'motor') { this.carry = null; this.note('That belongs to the customer. It stays.'); this.sound.unclip(); }
-      else if (carry.id && this.stays(carry.spec)) { this.carry = null; this.note('That stays here. There is no second one on the shelf.'); this.sound.unclip(); }
+      else if (carry.id && this.stays(carry.spec)) { this.carry = null; this.note(this.floor.open ? 'That stays here. There is no spare for it in your bag.' : 'That stays here. There is no second one on the shelf.'); this.sound.unclip(); }
       else if (carry.id) { this.carry = null; if (this.wired(carry.id)) this.powerOff(); this.bench.removePart(carry.id); this.sound.drop(); this.sync(); }
       else if (this.press?.moved || this.hover.kind === 'bin') this.dropEverything();
       return;
@@ -1714,7 +1791,7 @@ export class Game {
     this.right.react('thumbsUp', 2.4, this.thumbs(1)); this.left.react('thumbsUp', 2.4, this.thumbs(-1));
     this.sound.jingle();
     this.fx.confetti(this.floor.open ? new THREE.Vector3(...this.floor.view.at).setY(3) : this.onBench.clone().set(0, 0.6, 0.5));
-    this.summon(() => { this.professor.react('cheer', 2.6); this.say(this.job.lines.success[line]); });
+    this.summon(() => { this.professor.react('cheer', 3.4); this.say(this.job.lines.success[line]); });
   }
 
   /** Everything the ticket asks for is done: celebrate, then the paperwork. */
@@ -1775,7 +1852,7 @@ export class Game {
       why: watched ? ['This one was done for you, so it counts as done and no more.', 'Do it again with your own hands to earn it.', 'Do it again with your own hands to earn it.'] : [
         stars[0] ? 'Your report holds up.' : right ? 'You read the answer first, so this one was mine.' : 'The report did not hold up this time.',
         stars[1] ? 'Everything you touched still works.' : `${attempt.partsLost} lost along the way.`,
-        stars[2] ? (this.floor.open ? 'Off, locked and tested before you touched it.' : 'Power off before every change.') : this.floor.open ? 'Hands went in before it was off, locked and tested.' : 'Hands went in with the power on.',
+        stars[2] ? (this.floor.open && !this.floor.garage ? 'Off, locked and tested before you touched it.' : 'Power off before every change.') : this.floor.open && !this.floor.garage ? 'Hands went in before it was off, locked and tested.' : 'Hands went in with the power on.',
       ],
       learned: job.learned,
       pay: pay ? { ...pay, money: this.progress.money } : undefined, xp: { gained: xp - had, total: xp },
@@ -1847,10 +1924,9 @@ export class Game {
   private findHover(): Hover {
     if (!this.started || this.locked || this.hud.modalOpen || (this.covered && !this.press)) return { kind: 'none' };
     if (this.floor.far) { // too far away to touch anything: a click walks over
-      const { userData: u } = this.ray.intersectObjects([...this.views.values()].map((v) => v.body).concat(this.professor.group), true)[0]?.object ?? { userData: {} };
-      if (u.professor) return { kind: 'professor' };
-      const p = this.bench.part(u.partId), at = this.onBench.x;
-      return p ? { kind: 'place', place: this.floor.placeOf(p.x, p.spec.kind) } : at > -9.4 && at < 6.8 && Math.abs(this.onBench.z) < 5.7 ? { kind: 'place', place: 'panel' } : { kind: 'none' };
+      const place = placeAt(this.floor.views, this.onBench.x, this.onBench.z);
+      if (place) return { kind: 'place', place };
+      return this.professor.group.visible && this.ray.intersectObject(this.professor.group, true).length ? { kind: 'professor' } : { kind: 'none' };
     }
     const holding = this.wiring !== null || this.tool === 'red' || this.tool === 'black', clamping = this.tool === 'clamp', gauging = this.tool === 'gauge';
     const air = this.wiring && this.bench.isAir(this.wiring.from);
@@ -1878,9 +1954,9 @@ export class Game {
     }
 
     const wire = this.carry || (this.tool !== 'hands' && !clamping) ? null : this.nearestWire();
-    const roots: THREE.Object3D[] = [...this.room.clickable, this.professor.group, this.meter.group, this.meter.probes.red.model, this.meter.probes.black.model];
+    const roots: THREE.Object3D[] = [...(this.floor.open ? [] : this.room.clickable), ...(this.professor.group.visible && !this.carry ? [this.professor.group] : []), this.meter.group, this.meter.probes.red.model, this.meter.probes.black.model];
     if (!this.carry && this.tool === 'hands') roots.push(this.mozi.group, this.mozi.jar);
-    for (const b of this.room.bins) roots.push(b.group);
+    if (!this.floor.open) for (const b of this.room.bins) roots.push(b.group);
     for (const v of this.views.values()) if (v !== this.carry?.view) roots.push(v.body);
     // A ray also hits hidden things, and the bolt of a machine that is not jammed is hidden.
     const hits = this.ray.intersectObjects(roots, true), first = hits.find(({ object: { userData: u } }) => u.spot !== 'jam' || this.bench.part(u.partId)?.fit?.jam);
@@ -1893,7 +1969,7 @@ export class Game {
       this.onThing.copy(hit.point);
       const u = hit.object.userData;
       if (u.bin !== undefined) return { kind: 'bin', index: u.bin };
-      if (this.carry) return u.partId && this.goesOnto(u.partId) ? { kind: 'onto', id: u.partId } : { kind: 'none' };
+      if (this.carry) return u.partId && this.goesOnto(u.partId) ? { kind: 'onto', id: u.partId, ...(isEngine(this.bench.part(u.partId)!) ? { cyl: u.spot && cylinderOf(u.spot) || this.cylinderNear(u.partId, hit.point) } : {}) } : { kind: 'none' };
       if (u.lock) return { kind: 'lock', id: u.partId };
       if (u.knob) return { kind: 'knob', id: u.partId };
       if (u.can) return { kind: 'can', id: u.partId };
@@ -1915,7 +1991,7 @@ export class Game {
   /** Whether what is carried can be set down on this part: a spare on a machine, or a new one of the same kind. */
   private goesOnto(id: string) {
     const { carry } = this, p = this.bench.part(id);
-    return !!carry && !carry.id && !!p && !p.holes && (carry.spec.kind === 'reed' ? p.spec.kind === 'gantry' || p.spec.kind === 'press' : isSpare(carry.spec) ? p.spec.kind === 'motor' || p.spec.kind === 'motor3' : p.spec.kind === carry.spec.kind && this.wired(id));
+    return !!carry && !carry.id && !!p && !p.holes && (carry.spec.kind === 'reed' ? p.spec.kind === 'gantry' || p.spec.kind === 'press' : isSpare(carry.spec) ? (carry.spec.kind === 'bearing' || carry.spec.kind === 'gear' || carry.spec.kind === 'weight' ? p.spec.kind === 'motor' || p.spec.kind === 'motor3' : isEngine(p)) : p.spec.kind === carry.spec.kind && this.wired(id));
   }
 
   private nearestWire() {
@@ -1957,6 +2033,7 @@ export class Game {
     this.room.update(dt); this.room.decor.update(this.time, this.calm);
     this.dismissProfessor();
     this.professor.update(dt, this.time, this.floor.open ? this.floor.rig.worldToLocal(this.onThing.clone()) : this.onThing, this.calm);
+    if (this.professor.clapped) this.sound.clap();
     this.fx.update(dt);
     this.updateHud(dt);
     this.ladder.live(this.plc, this.testing !== null);
@@ -1971,8 +2048,8 @@ export class Game {
       const p = this.bench.part(id)!;
       const carried = this.carry?.id === id;
       if (!carried) this.settle(view, p.x, 0, p.z, p.rot, dt, 20);
-      view.setHot(id === hotPart || carried);
-      view.setSpot(h.kind === 'spot' && h.id === id && !carried ? h.spot : null);
+      view.setHot((id === hotPart && !(this.floor.open && (this.machineOf(id) || isEngine(p)))) || carried); // a whole conveyor lighting up is no help
+      view.setSpot(h.kind === 'spot' && h.id === id && !carried ? h.spot : h.kind === 'onto' && h.id === id && h.cyl && this.carry ? (`${this.carry.spec.kind}${h.cyl}` as Spot) : null);
       if (view.lab && (p.spec.kind === 'island' || p.spec.kind === 'valve')) view.lab.powered = (p.spec.kind === 'valve' ? ['+'] : ['Y0', 'Y1', 'Y2']).map((pin) => Math.abs(this.bench.between(`${id}.${pin}`, `${id}.${p.spec.kind === 'valve' ? '-' : '0V'}`)) > COIL.pullVolts);
       if (view.lab && p.spec.kind === 'psu') view.lab.powered = [this.bench.fed];
       view.update(dt, p, view.lab ? Math.abs(this.bench.state(id).amps) : this.bench.light(id), this.time, this.calm);
@@ -2146,7 +2223,7 @@ export class Game {
       if (this.floor.open) left.target.set(-6.6 + (this.onBench.x - here) * 0.1, 0.55, 6.6).applyMatrix4(this.stage.kit); else left.target.set(-4.4 + this.onBench.x * 0.12, 0.55, 4.9 + this.onBench.z * 0.06);
     }
     if (!this.started) { right.pose = 'rest'; right.target.set(4.2, 0.55, 4.9).applyMatrix4(this.stage.kit); }
-    const wall = this.floor.open, stroking = wall && !!right.touch ? this.stage.shelf : null;
+    const wall = this.floor.open, stroking = wall && !!right.touch ? this.floor.shelf.matrix : null;
     right.group.visible = left.group.visible = !this.floor.far;
     right.update(dt, this.stage.camera, this.calm, this.treat?.given || this.petting ? 14 : 45, wall, stroking, size);
     if (this.treat) { right.fingertip(this.treat.model.position); if (right.pose === 'feed') this.treat.model.position.y += 0.16; }
@@ -2169,11 +2246,12 @@ export class Game {
       const p = this.bench.part(h.id)!;
       label = this.describe(p.spec, !!this.job.bandsOnly) + (p.failed ? (p.spec.kind === 'fuse' ? ', blown' : ', burnt out') : p.stress > 0.2 ? ', getting hot!' : '') + this.stateOf(h.id);
       at = this.views.get(h.id)!.group.position.clone().setY(GRIP_HEIGHT[p.spec.kind] + 0.3);
-    } else if (h.kind === 'onto') { label = this.describe(this.bench.part(h.id)!.spec); at = this.views.get(h.id)!.group.position.clone().setY(GRIP_HEIGHT[this.bench.part(h.id)!.spec.kind] + 0.4); }
+    } else if (h.kind === 'onto' && h.cyl && this.carry && isSpare(this.carry.spec)) { const { kind } = this.carry.spec; label = kind === 'gasket' ? 'Under the head' : `Cylinder ${h.cyl}`; at = this.views.get(h.id)!.spotAt(kind === 'gasket' ? 'plug2' : (`${kind}${h.cyl}` as Spot)); at.y += 0.4; }
+    else if (h.kind === 'onto') { label = this.describe(this.bench.part(h.id)!.spec); at = this.views.get(h.id)!.group.position.clone().setY(GRIP_HEIGHT[this.bench.part(h.id)!.spec.kind] + 0.4); }
     else if (h.kind === 'knob') { const p = this.bench.part(h.id)!; label = KNOBS[p.spec.kind]!.words(p.set ?? 0); at = this.views.get(h.id)!.handleAt(); at.y += 0.5; }
     else if (h.kind === 'lock') { label = this.bench.part(h.id)!.locked ? 'Your padlock, on the isolator' : 'Your padlock'; at = this.views.get(h.id)!.lockAt(); at.y += 0.4; }
     else if (h.kind === 'can') { label = this.bench.part(h.id)!.near ? 'The can, in front of the sensor' : 'The can, out of reach of the sensor'; at.y += 0.4; }
-    else if (h.kind === 'spot') { label = this.spotName(h.id, h.spot) + (forLab(this.job.goal) ? `, ${Math.round(Math.abs(rpm(this.bench.part(h.id)!.run?.out ?? 0)))} rpm` : ''); at = this.views.get(h.id)!.spotAt(h.spot); at.y += 0.35; }
+    else if (h.kind === 'spot') { label = this.spotName(h.id, h.spot) + (forLab(this.job.goal) && this.bench.part(h.id)!.run ? `, ${Math.round(Math.abs(rpm(this.bench.part(h.id)!.run?.out ?? 0)))} rpm` : ''); at = this.views.get(h.id)!.spotAt(h.spot); at.y += 0.35; }
     else if (h.kind === 'gate') { const on = this.bench.part(h.id)!.gates![h.gate]; label = `Switch ${h.gate + 1}: ${['plus to M1', 'minus to M1', 'plus to M2', 'minus to M2'][h.gate]}, ${on ? 'closed' : 'open'}`; }
     else if (h.kind === 'bin' && !this.carry) { label = this.describe(this.room.bins[h.index].spec, this.job.bandsOnly === 'all'); at = this.floor.drawer(h.index, 1.4); }
     else if (h.kind === 'meter') { const mode = this.meter.modeAt(this.onThing); label = mode ? MODE_NAMES[mode] : 'Click for a closer look'; }
@@ -2194,10 +2272,16 @@ export class Game {
 
   private spotName(id: string, spot: Spot) {
     const p = this.bench.part(id)!;
-    if (p.spec.kind === 'motor3') { if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : `Motor, ${MOTOR3.kilowatts} kW, 3 x 400 V, ${MOTOR3.ratedAmps} A`; return spot !== 'load' ? SPOT_NAMES[spot] : p.spec.machine === 'crates' ? 'Crate conveyor' : 'Star wheel for the jars'; }
+    if (isEngine(p)) {
+      const n = cylinderOf(spot), speed = this.stateOf(id);
+      if (spot === 'cam') return `Cam wheel, mark ${teethText(p.set ?? 0)}`;
+      if (spot.startsWith('coil')) return `${p.spec.kind === 'engine8' ? 'Cap on plug' : 'Coil'} ${n}, ${p.off?.includes(n) ? 'off' : 'on'}${speed}`;
+      return `${spot.startsWith('plug') ? 'Spark plug' : 'Injector'} ${n}${speed}`;
+    }
+    if (p.spec.kind === 'motor3') { if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : `Motor, ${MOTOR3.kilowatts} kW, 3 x 400 V, ${MOTOR3.ratedAmps} A`; return spot !== 'load' ? SPOT_NAMES[spot as MachineSpot] : p.spec.machine === 'crates' ? 'Crate conveyor' : 'Star wheel for the jars'; }
     if (p.spec.kind !== 'motor') return '';
     if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : 'Motor, 12 V, 2 A at most';
-    if (spot !== 'load') return SPOT_NAMES[spot];
+    if (spot !== 'load') return SPOT_NAMES[spot as MachineSpot];
     return p.fit?.kg ? partName({ kind: 'weight', kg: p.fit.kg }) : p.spec.machine === 'conveyor' ? 'Conveyor belt' : 'Fan wheel';
   }
   /** What a part of the lab is doing, in words, for everybody who cannot go by colour or sound. */
@@ -2207,6 +2291,7 @@ export class Game {
     if (p.spec.kind === 'isolator') return p.closed ? ', on' : p.locked ? ', off and locked' : ', off';
     if (p.spec.kind === 'contactor') return p.closed ? ', pulled in' : ', let go';
     if (p.spec.kind === 'overload') return p.tripped ? ', tripped' : ', ready';
+    if (go?.kind === 'engine') return go.rpm < 5 ? ', standing still' : `, ${Math.round(go.rpm / 10) * 10} rpm`;
     if (go?.kind === 'press') return `, ${go.lidded} lids on tight, ${go.loose} loose`;
     if (p.spec.kind === 'lamp') return Math.abs(this.bench.state(id).volts) > 15 ? ', lit' : ', dark';
     if (p.spec.kind === 'horn') return Math.abs(this.bench.state(id).volts) > 12 ? ', sounding' : ', quiet';
@@ -2235,13 +2320,13 @@ export class Game {
     if (this.testing) return 'Watch closely. Stop the test whenever you like.';
     if (this.locked) return '';
     if (this.carry && h.kind === 'onto') return isSpare(this.carry.spec) ? 'Click to fit it.' : 'Click to swap the two. The new one takes over the leads.';
-    if (this.carry && isSpare(this.carry.spec)) return 'Set it down on the machine. Right-click lets go.';
+    if (this.carry && isSpare(this.carry.spec)) return this.floor.garage ? `Set it down on the ${this.carry.spec.kind === 'gasket' ? 'engine' : 'cylinder it is for'}. Right-click lets go.` : 'Set it down on the machine. Right-click lets go.';
     if (this.carry && this.floor.open) return 'Set it down on the one it replaces. Right-click lets go.';
     if (this.carry) return this.seat ? 'Click to plug it into the two ringed holes. Scroll to turn it.' : `Click the mat${this.bench.board ? ' or the breadboard' : ''} to put it down. Scroll to turn it, right-click lets go.`;
     if (this.treat) return this.treat.given ? '' : 'Click Mozi to give it to her. Right-click puts it back.';
     if (this.wiring && this.bench.isAir(this.wiring.from)) return h.kind === 'terminal' ? 'Click to push the hose in here.' : 'Now click the port this hose should go to. Right-click lets go.';
     if (this.wiring) return h.kind === 'terminal' ? (isHole(h.id) ? 'Click to plug in here.' : 'Click to clip on here.') : `Now click the ${this.bench.board ? 'hole or metal loop' : 'metal loop'} you want to join it to. Right-click lets go.`;
-    if (this.tool === 'gauge') return h.kind === 'terminal' ? '' : 'Hold it to the end of a hose to read the pressure there. Right-click puts it away.';
+    if (this.tool === 'gauge') return h.kind === 'terminal' ? '' : this.floor.garage ? 'Hold Start for a second, then hold this to the hole under a plug: it shows the best squeeze. Right-click puts it away.' : 'Hold it to the end of a hose to read the pressure there. Right-click puts it away.';
     if (this.tool === 'clamp') return 'Hold it over a lead to read the current in it. Right-click puts it away.';
     if (this.tool !== 'hands') return `Click a ${this.bench.board ? 'hole or metal loop' : 'metal loop'} to touch it with the ${this.tool} probe. Right-click puts it away.`;
     switch (h.kind) {
@@ -2253,7 +2338,7 @@ export class Game {
       case 'can': return 'Click to slide it in or out.';
       case 'part': { const s = this.bench.part(h.id)!.spec; if (s.kind === 'button') return s.stays ? 'Click to turn it on or off.' : 'Hold the mouse button to push it.'; if (s.kind === 'plc') return this.floor.open ? 'Click to open its program.' : 'Click to open its program. Drag to move it.'; if (s.kind === 'isolator') return `Click${this.hud.orKey('switch')} to turn it ${this.bench.part(h.id)!.closed ? 'off' : 'on'}.`; if (s.kind === 'contactor' && this.floor.open) return 'Hold the mouse button to push it in by hand.'; if (this.bolted(h.id)) return ''; if (this.stays(s)) return 'Drag to move it.'; }
       return this.bench.part(h.id)?.spec.kind === 'motor' ? 'Drag to move it.' : this.bench.part(h.id)?.spec.kind === 'switch' ? `Click${this.hud.orKey('switch')} to flip it. Drag to move it.` : 'Click to pick it up, right-click to bin it.';
-      case 'spot': return h.spot === 'screw' ? 'Click to tighten the belt, right-click to loosen it.' : h.spot === 'jam' ? 'Click to pull it out.' : h.spot === 'motor' && this.bench.part(h.id)?.failed ? 'Click to fit a new motor.' : 'Click to feel it. Switch off first.';
+      case 'spot': if (isEngine(this.bench.part(h.id)!)) return h.spot === 'cam' ? 'Click to turn it a tooth forward, right-click for a tooth back. Ignition off first.' : h.spot.startsWith('coil') ? `Click to ${this.bench.part(h.id)!.off?.includes(cylinderOf(h.spot)) ? 'push it back on' : 'pull it off'}. That is fine while it runs.` : h.spot.startsWith('plug') ? 'Click to take it out and look at it. The engine has to stand still.' : 'Click to listen to it while the engine runs.'; return h.spot === 'screw' ? 'Click to tighten the belt, right-click to loosen it.' : h.spot === 'jam' ? 'Click to pull it out.' : h.spot === 'motor' && this.bench.part(h.id)?.failed ? 'Click to fit a new motor.' : 'Click to feel it. Switch off first.';
       case 'gate': return 'Click to open or close this switch.';
       case 'wire': return this.hud.keys.colour ? `Right-click to unclip it. ${keyName(this.hud.keys.colour)} and the wheel change its colour.` : 'Right-click to unclip it.';
       case 'probe': return 'Click to pick up this probe.';
@@ -2269,7 +2354,7 @@ export class Game {
     if (this.works && this.undone.length) return `Still to ${this.undone[0].mode === 'watch' ? 'show' : 'measure'}: ${this.undone[0].text[0].toLowerCase()}${this.undone[0].text.slice(1)}.`;
     if (!forMachine(this.job.goal) && !forLab(this.job.goal) && !this.bench.parts.some((p) => p.spec.kind === 'led')) return 'Take an LED from the shelf at the back.';
     if (this.bench.wires.length === 0) return 'Click a metal loop, then another, to clip a lead between them.';
-    return this.celebrated ? '' : forLab(this.job.goal) ? this.floor.open && !mainOn(this.bench) ? (this.bench.parts.some((p) => p.locked) ? (this.tested ? 'Safe to touch. Take the padlock off when you are done.' : 'Locked. Now measure that it is dead: V~ between two phases.') : 'Off. Hang your padlock on it before you touch anything.') : 'Try it yourself, then press Test run.' : 'Think it is ready? Flip the switch.';
+    return this.celebrated ? '' : forLab(this.job.goal) ? this.floor.garage && !mainOn(this.bench) ? 'The ignition is off, so you can work on it. Turn it on to try it.' : this.floor.open && !mainOn(this.bench) ? (this.bench.parts.some((p) => p.locked) ? (this.tested ? 'Safe to touch. Take the padlock off when you are done.' : 'Locked. Now measure that it is dead: V~ between two phases.') : 'Off. Hang your padlock on it before you touch anything.') : 'Try it yourself, then press Test run.' : 'Think it is ready? Flip the switch.';
   }
 
   // ---- control lab ----
@@ -2306,7 +2391,7 @@ export class Game {
     if (this.ladder.changed && this.ladder.isOpen) { this.note('Your changes are not in the PLC yet. Load them first, or drop them.'); this.sound.unclip(); return; }
     if (this.floor.open) {
       const main = this.bench.parts.find(isMain)!;
-      if (!main.closed) { this.note(main.locked ? 'Your padlock is still on the isolator. Take it off, switch on, then test.' : 'The isolator is off. Switch it on, then test.'); this.sound.unclip(); return; }
+      if (!main.closed) { this.note(this.floor.garage ? 'Turn the ignition on, then test.' : main.locked ? 'Your padlock is still on the isolator. Take it off, switch on, then test.' : 'The isolator is off. Switch it on, then test.'); this.sound.unclip(); return; }
       this.ladder.close(); this.stage.zoom = 0; this.floor.go('hall');
     }
     this.setTool('hands'); this.hud.hush();
@@ -2342,7 +2427,7 @@ export class Game {
     if (!this.hud.modalOpen && !this.testing) this.clock += dt;
     if (this.floor.open) {
       const s = Math.floor(this.clock), cost = downtime(this.job, s);
-      this.hud.deadline(`Line standing for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}. ${Math.floor((s * DOWNTIME.jars) / 60)} jars missed${cost ? `, ${cost} € off your fee` : ''}.`, s > minutes * 60);
+      this.hud.deadline(`${this.floor.garage ? 'Delivery waiting' : 'Line standing'} for ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}. ${Math.floor((s * DOWNTIME.jars) / 60)} jars missed${cost ? `, ${cost} € off your fee` : ''}.`, s > minutes * 60);
       return;
     }
     const left = Math.ceil(minutes * 60 - this.clock);

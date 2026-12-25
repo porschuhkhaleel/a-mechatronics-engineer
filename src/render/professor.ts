@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { Arms, type ArmPlan } from './arms';
 import { Clay } from './clay';
 import { PAINT } from './look';
 import { Sculpt, ease } from './sculpt';
@@ -8,6 +9,9 @@ type V3 = [number, number, number];
 
 const HOME = { x: -5.9, turn: 0.28 };
 const EYES: V3[] = [[-0.27, 0.93, 0.6], [0.29, 0.99, 0.585]];
+
+/** What a face does when nothing happens. open: how awake, brows: height of each, slant: their angle, rise: how far they get up from behind the bench to clap, brow and eye: sizes. */
+export interface Looks { open: number; nod: number; tilt: number; brows: [number, number]; slant: [number, number]; brow: number; eye: number; pupil: number; neck: number; head: number; rise: number }
 
 /** Professor Wattnot: overworked, underpaid, still curious. Watches from behind the bench. */
 export class Professor {
@@ -32,18 +36,23 @@ export class Professor {
   /** How high this boss mumbles. */
   readonly voice: number = 1;
 
+  private both: Arms;
+  /** True in the frame in which clapping hands meet. */
+  get clapped() { return this.both.struck && this.presence > 0.5; }
+
   constructor() {
-    this.group.add(this.buildBody());
-    this.head.position.set(0.04, 0.5, 0.08);
-    this.head.scale.setScalar(1.06);
+    this.group.add(this.buildBody(), (this.both = new Arms(this.arms())).group);
+    this.head.position.set(0.04, this.looks().neck, 0.08);
+    this.head.scale.setScalar(this.looks().head);
     this.group.add(this.head);
     this.head.add(this.buildHead(), this.buildHair());
 
-    const quiet = { shadow: false, rim: false }, paints = this.paints();
+    const quiet = { shadow: false, rim: false }, paints = this.paints(), looks = this.looks();
     EYES.forEach(([x, y, z], i) => {
-      const r = i ? 0.135 : 0.125;
+      const r = (i ? 0.135 : 0.125) * looks.eye;
       this.head.add(new Sculpt().ball(r, { colour: 0xcfc6b2, surface: 'plastic' }, { p: [x, y, z] }).mesh(quiet));
       const pupil = new Sculpt().ball(0.062, { colour: 0x4b3a26, surface: 'plastic' }, { s: [1, 1, 0.4] }).ball(0.036, PAINT.black, { p: [0, 0, 0.016], s: [1, 1, 0.4] }).mesh(quiet);
+      pupil.scale.setScalar(looks.eye * looks.pupil);
       pupil.userData.home = new THREE.Vector3(x, y, z + r - 0.012);
       this.pupils.push(pupil);
       const lid = new Sculpt().add(new THREE.SphereGeometry(r + 0.02, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), paints.lid).mesh(quiet);
@@ -52,7 +61,7 @@ export class Professor {
       const side = i ? 1 : -1, brow = new Clay();
       for (let k = 0; k < 6; k++) { const bx = side * (-0.17 + k * 0.066); brow.limb([bx, -0.02 + Math.sin(k * 0.55) * 0.035, 0], [bx + side * 0.1, 0.045 + (k % 2) * 0.045, 0.05], 0.044, 0.014, k % 2 ? paints.browLight : paints.brow, { blend: 0.03 }); }
       const mesh = brow.mesh(0.034, quiet);
-      mesh.position.set(x + side * 0.02, 0, 0.72);
+      mesh.position.set(x + side * 0.02, 0, 0.72); mesh.scale.set(1, looks.brow, looks.brow);
       this.brows.push(mesh);
       this.head.add(pupil, lid, mesh);
     });
@@ -68,6 +77,8 @@ export class Professor {
 
   // ---- what makes this boss this boss; other bosses replace these ----
 
+  protected looks(): Looks { return { open: 0.52, nod: 0.16, tilt: 0.07, brows: [1.1, 1.27], slant: [-0.14, 0.2], brow: 1, eye: 1, pupil: 1, neck: 0.5, head: 1.06, rise: 0.75 }; }
+  protected arms(): ArmPlan { return { shoulders: [[-1.24, -0.86, -0.1], [1.26, -0.78, -0.1]], rest: [[-1.5, -2.95, 0.35], [1.5, -2.9, 0.35]], upper: 1.18, fore: 1.12, thick: [0.36, 0.32, 0.22], sleeve: PAINT.coat, skin: PAINT.profSkin, covered: 0.86, clap: -0.12 }; }
   protected paints() { return { lid: PAINT.profShade, brow: PAINT.hair, browLight: PAINT.hairLight }; }
   /** Glasses, and whatever moves when they talk, which is returned. */
   protected buildFace(quiet: { shadow: boolean; rim: boolean }): THREE.Object3D {
@@ -135,9 +146,7 @@ export class Professor {
   protected buildBody() {
     const { coat, coatShade } = PAINT, c = new Clay();
     c.ball([0, -1.75, -0.05], [1.12, 1.6, 0.66], coat)
-      .limb([-0.35, -0.42, -0.1], [-1.2, -0.86, -0.12], 0.32, 0.36, coat, { blend: 0.2 }).limb([0.35, -0.42, -0.1], [1.22, -0.78, -0.12], 0.32, 0.36, coat, { blend: 0.2 })
-      .limb([-1.24, -0.86, -0.1], [-1.42, -2.3, 0.1], 0.36, 0.3, coat, { blend: 0.08 }).limb([1.26, -0.78, -0.1], [1.42, -2.25, 0.1], 0.36, 0.3, coat, { blend: 0.08 });
-    for (const [x, y, s] of [[-1.3, -1.35, -1], [1.34, -1.3, 1], [-1.36, -1.72, -1], [1.38, -1.75, 1]]) c.ball([x, y, 0.02], [0.37, 0.08, 0.34], coatShade, { rot: [0.2, 0, s * 0.5], blend: 0.07 }); // creases
+      .limb([-0.35, -0.42, -0.1], [-1.2, -0.86, -0.12], 0.32, 0.36, coat, { blend: 0.2 }).limb([0.35, -0.42, -0.1], [1.22, -0.78, -0.12], 0.32, 0.36, coat, { blend: 0.2 });
     const body = new THREE.Group();
     body.add(c.mesh(0.14, { shadow: false }), new Sculpt()
       // shirt front, collar and a tie loosened some time last week
@@ -169,8 +178,9 @@ export class Professor {
     this.moodTime -= dt;
     if (this.moodTime <= 0) this.mood = 'idle';
     this.talk = Math.max(0, this.talk - dt);
-    const move = calm ? 0 : 1, { mood } = this;
-    const want = mood === 'duck' ? -2.6 : mood === 'cheer' ? Math.abs(Math.sin(time * 7)) * 0.32 * move : mood === 'tense' ? 0.12 : 0;
+    const move = calm ? 0 : 1, { mood } = this, looks = this.looks();
+    this.both.update(dt, mood === 'cheer', calm);
+    const want = mood === 'duck' ? -2.6 : mood === 'cheer' ? this.looks().rise + Math.abs(Math.sin(time * 5)) * 0.14 * move : mood === 'tense' ? 0.12 : 0;
     this.lift = ease(this.lift, want, mood === 'duck' ? 16 : 12, dt);
     this.group.position.y = 1.7 + this.lift + Math.sin(time * 1.3) * 0.025 * move;
     // He hurries in and strolls out.
@@ -186,8 +196,8 @@ export class Professor {
     const dx = look.x - this.group.position.x, dz = look.z - this.group.position.z;
     const yaw = Math.max(-0.5, Math.min(0.75, Math.atan2(dx, dz) - this.group.rotation.y));
     this.head.rotation.y = ease(this.head.rotation.y, yaw * 0.6, 5, dt);
-    this.head.rotation.x = ease(this.head.rotation.x, mood === 'cheer' ? -0.08 : mood === 'tense' ? 0.26 : 0.16, 6, dt);
-    this.head.rotation.z = ease(this.head.rotation.z, mood === 'tense' ? 0.02 : 0.07, 6, dt);
+    this.head.rotation.x = ease(this.head.rotation.x, mood === 'cheer' ? -0.08 : mood === 'tense' ? 0.26 : looks.nod, 6, dt);
+    this.head.rotation.z = ease(this.head.rotation.z, mood === 'tense' ? 0.02 : looks.tilt, 6, dt);
 
     const speaking = this.talk > 0 ? 0.5 + 0.5 * Math.sin(time * 21) * Math.sin(time * 13 + 1) : 0;
     this.mouthHole.scale.set(1, ease(this.mouthHole.scale.y, mood === 'cheer' ? 1.1 : Math.max(0.05, speaking), 26, dt), 1);
@@ -196,13 +206,13 @@ export class Professor {
     // One eyebrow permanently unconvinced.
     const raise = mood === 'idle' ? 0 : mood === 'tense' ? 0.09 : 0.13;
     this.brows.forEach((b, i) => {
-      b.position.y = ease(b.position.y, (i ? 1.27 : 1.1) + raise + (this.talk > 0 && i ? 0.04 : 0), 14, dt);
-      b.rotation.z = ease(b.rotation.z, (i ? 0.2 : -0.14) * (mood === 'cheer' ? 0.2 : 1), 14, dt);
+      b.position.y = ease(b.position.y, looks.brows[i] + raise + (this.talk > 0 && i ? 0.04 : 0), 14, dt);
+      b.rotation.z = ease(b.rotation.z, looks.slant[i] * (mood === 'cheer' ? 0.2 : 1), 14, dt);
     });
 
     this.blink -= dt;
     if (this.blink < 0) this.blink = 2.4 + Math.random() * 4;
-    const open = this.blink < 0.13 || mood === 'duck' ? 0 : mood === 'tense' ? 0.95 : mood === 'cheer' ? 0.7 : 0.52;
+    const open = this.blink < 0.13 || mood === 'duck' ? 0 : mood === 'tense' ? 0.95 : mood === 'cheer' ? Math.max(0.7, looks.open - 0.1) : looks.open;
     this.openness = ease(this.openness, open, 30, dt);
     // Tilting the half dome forward pulls the lid down over the eye.
     this.lids.forEach((l, i) => { l.rotation.x = 1.5 - this.openness * (i ? 1.75 : 1.55); });

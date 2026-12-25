@@ -1,3 +1,4 @@
+import { CAR } from '../content/engineData';
 import { PSU } from '../content/labData';
 import { MACHINES } from '../content/machines';
 import { CABLE_AMPS, FUSES3, MOTOR3 } from '../content/plantData';
@@ -5,6 +6,7 @@ import { CLIP_LEAD, LEAD_LIMIT, MOTOR, MULTIMETER, RELAY, TRANSISTOR } from '../
 import { holeAt, isHole, isRail, isRealHole, strip, stripHoles } from './board';
 import { newFit, newRun, stepMachine, type Fit } from './mechanics';
 import { formatReading, inSeries, measure, meterFuse, meterOhms, newMeter, type Meter, type Reading } from './multimeter';
+import { stepEngine } from './engine';
 import { newLab, stepLab } from './lab';
 import { PHASE_PINS, acElements, isMain, isPower, stepPlant } from './plant';
 import { motorTorque, solveAc, type AcSolution } from './threePhase';
@@ -29,7 +31,7 @@ export interface Wire {
 /** Something was destroyed. Carries the real numbers so the game can explain why. */
 export interface FailureEvent extends Load {
   partId: string;
-  what: PartSpec | { kind: 'meterFuse' } | { kind: 'wire' };
+  what: PartSpec | { kind: 'meterFuse' } | { kind: 'wire'; /** What it was made for, if that is not the usual. */ amps?: number };
 }
 
 interface Layout { parts: Pick<Part, 'id' | 'x' | 'z' | 'rot' | 'holes' | 'fit'>[]; wires: Wire[] }
@@ -315,9 +317,15 @@ export class Bench {
   /** A rms through a wire or one path inside a part. */
   acAmps(id: string): number { return this.ac()?.amps(id) ?? 0; }
 
+  /** Whether a lead is one of the fat ones: it goes from bolt to bolt. */
+  thick(w: Pick<Wire, 'a' | 'b'>) { return this.stud(w.a) && this.stud(w.b); }
+  private stud(terminal: string) { const p = isHole(terminal) ? undefined : this.part(partOf(terminal)); return !!p && !!TERMINALS[p.spec.kind].find((t) => `${p.id}.${t.pin}` === terminal)?.stud; }
+  private ohms(w: Wire) { return this.car && this.thick(w) ? CAR.thickOhms : CLIP_LEAD.ohms; }
+  private get car() { return this.parts.some((p) => p.spec.kind === 'accu'); }
+
   private whole() { return this.wires.filter((w) => !w.broken && !this.burnt(w.id) && !this.isAir(w.a)); }
   private leads(): Element[] {
-    return this.whole().map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: CLIP_LEAD.ohms }));
+    return this.whole().map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: this.ohms(w) }));
   }
 
   reading(): Reading {
@@ -445,15 +453,16 @@ export class Bench {
         events.push({ partId: p.id, what: p.spec, ...load });
       }
     }
-    const limit = this.ac() ? CABLE_AMPS : LEAD_LIMIT.maxAmps;
+    const { car } = this, usual = this.ac() ? CABLE_AMPS : car ? CAR.leadAmps : LEAD_LIMIT.maxAmps;
     for (const [id, amps] of leads) {
+      const limit = car && Math.abs(amps) > usual && this.thick(this.wires.find((w) => w.id === id)!) ? CAR.thickAmps : usual;
       const before = this.leadStress.get(id) ?? 0;
       if (before >= 1 || (before === 0 && Math.abs(amps) <= limit)) continue;
       const now = heat(before, (amps / limit) ** 2, LEAD_LIMIT.heatSeconds);
       // Whatever broke the circuit first in this step has already saved the lead.
       if (now >= 1 && events.length) { this.leadStress.set(id, 0.9); continue; }
       this.leadStress.set(id, Math.min(now, 1));
-      if (now >= 1) { this.revision++; events.push({ partId: id, what: { kind: 'wire' }, amps: Math.abs(amps), volts: Math.abs(amps) * CLIP_LEAD.ohms, watts: amps * amps * CLIP_LEAD.ohms }); }
+      if (now >= 1) { this.revision++; events.push({ partId: id, what: { kind: 'wire', ...(car ? { amps: limit } : {}) }, amps: Math.abs(amps), volts: Math.abs(amps) * CLIP_LEAD.ohms, watts: amps * amps * CLIP_LEAD.ohms }); }
     }
     const m = this.meter;
     if (!m.fuseBlown) {
@@ -468,6 +477,7 @@ export class Bench {
     const plant = stepPlant(this, dt);
     if (plant.changed) this.revision++;
     events.push(...plant.events);
+    if (stepEngine(this, dt)) this.revision++;
     const lab = stepLab(this, dt);
     if (lab.changed) this.revision++;
     events.push(...lab.events);
@@ -533,7 +543,7 @@ export class Bench {
     copy.present = new Set(this.present);
     copy.nextId = this.nextId;
     copy.board = this.board;
-    copy.leadStress = new Map(this.leadStress);
+    copy.leadStress = new Map(this.leadStress); copy.air = new Map(this.air);
     return copy;
   }
 }

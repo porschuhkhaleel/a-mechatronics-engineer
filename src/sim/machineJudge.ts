@@ -144,7 +144,11 @@ function protection(bench: Bench, motor: string): Verdict | null {
 
 // ---- hands on ----
 
-export type Spot = 'motor' | 'belt' | 'bearing' | 'gears' | 'load' | 'jam' | 'screw';
+export type MachineSpot = 'motor' | 'belt' | 'bearing' | 'gears' | 'load' | 'jam' | 'screw';
+/** On an engine, by cylinder. The coil of a V8 is the cap on its plug. */
+export type EngineSpot = `${'coil' | 'plug' | 'injector' | 'exhaust'}${number}` | 'cam';
+export type Spot = MachineSpot | EngineSpot;
+export const cylinderOf = (spot: string) => Number(/\d+$/.exec(spot)?.[0] ?? 0);
 /** What it feels like to try a part of a machine by hand, with the power off. */
 export function feel(p: Part, spot: Spot): string {
   if (p.spec.kind !== 'motor' && p.spec.kind !== 'motor3') return '';

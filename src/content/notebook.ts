@@ -1,4 +1,5 @@
 import { PICTURES } from './diagrams';
+import { ENGINE_PICTURES as ENGINE } from './engineDiagrams';
 import { PLANT_PICTURES as PLANT } from './plantDiagrams';
 
 /** A page that writes itself the first time its idea comes up. Two sentences at most. */
@@ -60,5 +61,11 @@ export const PAGES: Page[] = [
   { id: 'stopChain', title: 'The stop chain', picture: PLANT.stopChain, text: 'Emergency stops, doors and the overload relay stand in one line, all closed at rest, so any gap stops the machine. Walk along it with the meter against 0 V, and never bridge a link.' },
   { id: 'interlock', title: 'Never both at once', picture: PLANT.interlock, text: 'Two contactors that swap phases would short them if both were in. So each coil gets its current through a contact of the other one that opens as soon as that one pulls in.' },
   { id: 'twoHand', title: 'Two hands', picture: PLANT.twoHand, text: 'A press that needs both buttons cannot catch a hand. If one button alone is enough, that is a fault, however well it runs.' },
+  { id: 'bag', title: 'Your bag', picture: PLANT.bag, text: 'Away from the bench there is no shelf, so your spares travel in a bag that opens when you stand at a machine. Click or drag a spare out of it and set it on the one it replaces: it takes over the leads, and the bag never runs empty.' },
+  { id: 'starter', title: 'Starting an engine', picture: ENGINE.starter, text: 'A small circuit through ignition and Start pulls the relay, and a big one feeds the starter with nearly 200 A through leads as thick as a finger. A battery only shows what it is worth while the starter is working.' },
+  { id: 'fourStrokes', title: 'Four strokes', picture: ENGINE.fourStrokes, text: 'Suck in air and petrol, squeeze it, light it, push it out. If squeeze, petrol or spark is missing, that cylinder is only carried along.' },
+  { id: 'cylinders', title: 'Which cylinder is lazy', picture: ENGINE.cylinders, text: 'Let the engine idle and take off one coil or cap at a time: the speed drops if that cylinder was working. A wet black plug got petrol and no spark, a clean dry one got no petrol.' },
+  { id: 'compression', title: 'Compression', picture: ENGINE.compression, text: 'The gauge shows how far a cylinder squeezes its air while the starter turns: 11 to 14 bar here. Two weak neighbours share a blown gasket, and if all are weak the timing belt has slipped.' },
+  { id: 'firingOrder', title: 'Firing order', picture: ENGINE.firingOrder, text: 'The distributor hands out sparks tower by tower, and this V8 wants them in the order 1, 8, 4, 3, 6, 5, 7, 2. Swap two leads, and two cylinders get their spark when they have no use for it.' },
 ];
 export const page = (id: string) => PAGES.find((p) => p.id === id);

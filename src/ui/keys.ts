@@ -12,7 +12,7 @@ export const ACTION_GROUPS: { heading: string; actions: Action[] }[] = [
   ] },
   { heading: 'Pages and buttons', actions: [
     { id: 'hint', name: 'Hint', suggested: 'h' }, { id: 'solve', name: 'Solve it for me', suggested: 'w' }, { id: 'ticket', name: 'Job ticket or report', suggested: 'j' }, { id: 'notes', name: 'Notebook', suggested: 'n' }, { id: 'jobs', name: 'All jobs', suggested: 'l' }, { id: 'lessons', name: 'Tutorial', suggested: 'u' },
-    { id: 'shop', name: 'Tool shop', suggested: 'b' }, { id: 'decorate', name: 'Decorate', suggested: 'd' }, { id: 'mute', name: 'Mute', suggested: 'm' }, { id: 'settings', name: 'Settings', suggested: 's' }, { id: 'menu', name: 'Menu', suggested: 'a' },
+    { id: 'shop', name: 'Tool shop', suggested: 'b' }, { id: 'decorate', name: 'Decorate', suggested: 'd' }, { id: 'mute', name: 'Mute', suggested: 'm' }, { id: 'full', name: 'Full screen', suggested: 'k' }, { id: 'settings', name: 'Settings', suggested: 's' }, { id: 'menu', name: 'Menu', suggested: 'a' },
   ] },
 ];
 export const ACTIONS = ACTION_GROUPS.flatMap((g) => g.actions);

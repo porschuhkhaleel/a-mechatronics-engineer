@@ -25,7 +25,7 @@ export interface Lead {
 }
 
 /** Whether a cable goes from the cabinet to a machine, or between machines, and is laid in trunking on the way. */
-export const inTrunking = (a: THREE.Vector3, b: THREE.Vector3) => regionAt(a.x) !== regionAt(b.x);
+export const inTrunking = (a: THREE.Vector3, b: THREE.Vector3) => regionAt(a.x) !== regionAt(b.x) || (regionAt(a.x) === 'machine' && Math.abs(a.x - b.x) > 9);
 
 /** Where a cable leaves sight: the trunking at the edge of the plate, or the gland of the machine. */
 function gland(at: THREE.Vector3, other: THREE.Vector3, lane: number): THREE.Vector3[] {
@@ -47,7 +47,7 @@ export class DuctView implements Lead {
   private squash = [1, 1];
   private hot = false;
 
-  constructor(private scene: THREE.Object3D, public colour: WireColour, a: THREE.Vector3, b: THREE.Vector3, private lane: number, readonly ends: [End, End]) {
+  constructor(private scene: THREE.Object3D, public colour: WireColour, a: THREE.Vector3, b: THREE.Vector3, private lane: number, readonly ends: [End, End], private thick = 1) {
     this.models = [this.model(0), this.model(1)];
     const tube = () => { const m = new THREE.Mesh(new THREE.BufferGeometry(), solidMaterial({ vertexColors: false, color: WIRE_HEX[colour] })); m.frustumCulled = false; dress(m); return m; };
     this.tubes = [tube(), tube()];
@@ -78,7 +78,7 @@ export class DuctView implements Lead {
       const way = gland(at, i ? a : b, this.lane), pin = this.ends[i] !== 'clip';
       m.position.copy(at); m.rotation.set(pin ? 0.16 : -0.42, Math.atan2(way[0].x - at.x, way[0].z - at.z), 0, 'YXZ');
       const from = new THREE.Vector3(0, pin ? TAILS[this.ends[i]] : 0, pin ? 0 : CLIP_TAIL).applyEuler(m.rotation).add(at);
-      const curve = new THREE.CatmullRomCurve3([from, ...way], false, 'centripetal'), geo = new THREE.TubeGeometry(curve, STUB * 2, this.ends[i] === 'plug' ? 0.085 : 0.07, 6);
+      const curve = new THREE.CatmullRomCurve3([from, ...way], false, 'centripetal'), geo = new THREE.TubeGeometry(curve, STUB * 2, (this.ends[i] === 'plug' ? 0.085 : 0.07) * this.thick, 6);
       geo.setAttribute('smoothNormal', geo.attributes.normal); plainAttributes(geo, 'rubber');
       this.tubes[i].geometry.dispose(); this.tubes[i].geometry = geo; for (const c of this.tubes[i].children) (c as THREE.Mesh).geometry = geo; // its outline
       this.paths[i] = curve.getPoints(STUB - 1).filter((p) => p.y > 0);
@@ -96,11 +96,11 @@ export class LeadView implements Lead {
   private squash = [1, 1];
   private hot = false;
 
-  constructor(private scene: THREE.Object3D, public colour: WireColour, a: THREE.Vector3, b: THREE.Vector3, bow: number, readonly ends: [End, End] = ['clip', 'clip']) {
+  constructor(private scene: THREE.Object3D, public colour: WireColour, a: THREE.Vector3, b: THREE.Vector3, bow: number, readonly ends: [End, End] = ['clip', 'clip'], thick = 1) {
     this.models = [this.model(0), this.model(1)];
     // Jumper wires are thinner and stiffer than clip leads, and must not bury the board.
     const jumper = ends[0] === 'pin' && ends[1] === 'pin';
-    this.rope = new Rope(a, b, jumper ? 0.05 : ends[0] === 'plug' ? 0.085 : 0.07, WIRE_HEX[colour], jumper ? 0.12 : 0.45, jumper ? bow * 0.3 : bow);
+    this.rope = new Rope(a, b, jumper ? 0.05 : (ends[0] === 'plug' ? 0.085 : 0.07) * thick, WIRE_HEX[colour], jumper ? 0.12 : 0.45, jumper ? bow * 0.3 : bow);
     scene.add(...this.models, this.rope.mesh);
     this.aim(a, b, 0, 0);
   }

@@ -9,4 +9,4 @@ export type Hover =
   /** A knob, and the can on its rail. */
   | { kind: 'knob'; id: string } | { kind: 'lock'; id: string } | { kind: 'place'; place: PlaceId } | { kind: 'can'; id: string }
   /** A piece of a machine, a switch of an H-bridge, and the part that what is carried would go onto. */
-  | { kind: 'spot'; id: string; spot: Spot } | { kind: 'gate'; id: string; gate: number } | { kind: 'onto'; id: string };
+  | { kind: 'spot'; id: string; spot: Spot } | { kind: 'gate'; id: string; gate: number } | { kind: 'onto'; id: string; /** On an engine. */ cyl?: number };

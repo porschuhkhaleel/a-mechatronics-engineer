@@ -15,7 +15,7 @@ export type Move =
   | { wire: [string, string]; tag?: string }
   /** A new part set down on an old one, a spare put onto a machine, the four switches of an H-bridge. */
   | { swap: string; part: PartSpec }
-  | { fit: string; spare: PartSpec }
+  | { fit: string; spare: PartSpec; /** At which cylinder of an engine. */ cyl?: number }
   | { gates: string; on: boolean[] }
   | { remove: string }
   /** A knob turned, and a program loaded into the PLC. */

@@ -61,9 +61,9 @@ export const PAINT = {
   // Tilo: polo shirt, lanyard, sticky notes
   tiloSkin: f(0xd2a183, 'skin'), tiloShade: f(0x9c705a, 'skin'), tiloLip: f(0x94594d, 'skin'), tiloHair: f(0x4a3a2e, 'fur'), tiloHairLight: f(0x6b5540, 'fur'), polo: f(0x3f6f72, 'cloth'), poloDark: f(0x2f5558, 'cloth'),
   // Rosalinde: silk dress, hi-vis vest, pearls and a dented hard hat
-  roseSkin: f(0xd8ab92, 'skin'), roseShade: f(0xa27766, 'skin'), roseLip: f(0x9a3a3c, 'skin'), roseHair: f(0x8c8a88, 'fur'), roseHairLight: f(0xb9b6b2, 'fur'), helmet: f(0xe0ddd0, 'plastic'), pearl: f(0xe6e0d4, 'plastic'),
-  hivis: f(0xd88a26, 'cloth'), reflector: f(0xc9ccc4, 'metal'), dress: f(0x4a2f45, 'cloth'),
-  gloveLeather: f(0xa8763f, 'cloth'), gloveBlue: f(0x4478b8, 'rubber'), duck: f(0xe2b62a, 'plastic'), beak: f(0xc9642a, 'plastic'), tin: f(0x8d9a9c, 'metal'),
+  roseSkin: f(0xe0a887, 'skin'), roseShade: f(0xc08a6e, 'skin'), roseLip: f(0xa83f3c, 'skin'), roseHair: f(0x9d9b99, 'fur'), roseHairLight: f(0xd2cfc8, 'fur'), roseFrame: f(0xa8322a, 'plastic'),
+  hivis: f(0xd88a26, 'cloth'), reflector: f(0xc9ccc4, 'metal'), knit: f(0x4f7a4c, 'cloth'), trousers: f(0x36404a, 'cloth'),
+  gloveLeather: f(0xa8763f, 'cloth'), gloveBlue: f(0x4f8ac9, 'rubber'), duck: f(0xe2b62a, 'plastic'), beak: f(0xc9642a, 'plastic'), tin: f(0x8d9a9c, 'metal'),
   shirt: f(0x5f7080, 'cloth'), shirtDark: f(0x4c5b69, 'cloth'), coat: f(0xb9b5a6, 'cloth'), coatShade: f(0x98947f, 'cloth'), tie: f(0x5b2a2c, 'cloth'), collar: f(0x8b9aa6, 'cloth'),
   // Mozi: charcoal grey, not black, with soft tabby shading
   catCoat: f(0x5b5b62, 'fur'), catDark: f(0x3b3b42, 'fur'), catWhite: f(0xe4dfd4, 'fur'), catPink: f(0xd08a86, 'skin'), catEar: f(0x9a736e, 'skin'), catEye: f(0xbccb4a, 'plastic'), tongue: f(0xd4736f, 'skin'), catMouth: f(0x4a1f22, 'matte'),

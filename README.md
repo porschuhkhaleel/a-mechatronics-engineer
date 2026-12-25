@@ -5,8 +5,10 @@ full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs fro
 
 **Status:** milestone 5. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
 fuses, relays, flyback diodes, an H-bridge, belts and bearings), Junior engineer rank (eight jobs on 24 V: sensors,
-PWM, a PLC with a ladder editor, compressed air, a pick-and-place station) and Engineer rank (eight jobs in a pickle
-factory on 400 V: contactors, overload relays, three-phase motors, stop chains, lockout, a conveyor, a packaging machine and a press), with pay, experience and a tool shop.
+PWM, a PLC with a ladder editor, compressed air, a pick-and-place station) and Engineer rank (twelve jobs in a pickle
+factory: eight on the 400 V line with contactors, overload relays, three-phase motors, stop chains and lockout, and four
+on the delivery vans, with a four-cylinder engine and a V8), with pay, experience and a tool shop.
+In the factory there is no bench: spares come out of a bag, and the player walks from place to place (`src/content/viewpoints.ts`).
 Since then: the mouse does everything, and players can give a key to whatever they like (`src/ui/keys.ts`), "Solve it for me"
 (`src/sim/moves.ts` works out the steps, `src/game/demo.ts` performs them on the real bench), a picture for the wall and
 things for the desk (`src/content/decor.ts`), and a test page (in the menu) that tries out the main functions without saving anything.
@@ -29,7 +31,7 @@ A job solved for the player counts as done but gives no stars and no pay. "Check
 job with each of its faults out of sight (`src/sim/selfCheck.ts`); the same check runs in `tests/checks.test.ts`. The
 player's picture stays in this browser and is not part of the save file.
 
-A job is one entry in `src/content/jobs.ts`, `internJobs.ts`, `juniorJobs.ts` or `engineerJobs.ts`, a machine one in `machines.ts`, a
+A job is one entry in `src/content/jobs.ts`, `internJobs.ts`, `juniorJobs.ts`, `engineerJobs.ts` or `engineJobs.ts`, a machine one in `machines.ts`, a
 tutorial one in `lessons.ts`, a shop item one in `shop.ts`. Faults are data in `src/content/faults.ts`: each names the
 measurement that proves it, and the tests check that the claim is true on the simulated board.
 

@@ -125,6 +125,18 @@ places where the simulation is simpler than real life. It grows with each milest
 - The clamp meter and the thermal camera work here too. The housings only show the heat of the bearing and the motor.
 - Downtime is about 3 euros a minute, so that it stings without spoiling the job. Real lines cost far more.
 
+## The vans: engines
+- An engine is worked out as speed, compression and which cylinders fire, with typical values. There is no real
+  thermodynamics: no throttle, no load, no exhaust smell and no fumes, although a real one may never run indoors like this.
+- Every plug, coil, injector and compression port can be reached from the front, side by side. In a real van you take
+  half of it apart first, and the compression gauge goes into the hole where the plug was.
+- The gauge keeps its reading for a while after the starter stops, so that one mouse is enough. A real one has a valve for that.
+- Coils and plug caps are pulled off with bare hands while the engine runs. In real life use insulated pliers: the spark
+  has tens of thousands of volts. On many modern cars you unplug the injector instead.
+- A stuck injector is heard by pointing at it. A mechanic holds a long screwdriver to it and listens.
+- A head gasket or a jumped belt is one move here. In real life it is a day of work, and a belt that jumps can bend the valves.
+- The battery sits next to the fuses, and every lead has two ends you can reach. The generator is part of the engine.
+
 ## Tools from the shop
 - The clamp meter reads DC exactly. A real one needs zeroing and drifts by some hundredths of an amp.
 - The thermal camera shows one temperature per part, and parts warm up much faster than real ones.

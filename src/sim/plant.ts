@@ -8,6 +8,8 @@ import { feeds, type AcElement } from './threePhase';
 /** What carries the 400 V. Their numbers are AC, and their hidden damage works pole by pole. */
 export const POWER: Kind[] = ['grid', 'isolator', 'fuses', 'contactor', 'overload', 'motor3'];
 export const isPower = (p: { spec: PartSpec }) => POWER.includes(p.spec.kind);
+/** Jobs with a supply of their own and a test run: the control lab, the factory, and the engines. */
+export const isLab = (parts: readonly { spec: PartSpec }[]) => parts.some((p) => p.spec.kind === 'psu' || p.spec.kind === 'accu');
 /** The switch that makes the whole job dead: a toggle on the desk, the isolator in the factory. */
 export const isMain = (p: { spec: PartSpec }) => p.spec.kind === 'switch' || p.spec.kind === 'isolator';
 export const mainOn = (b: Bench) => b.parts.some((p) => isMain(p) && p.closed);

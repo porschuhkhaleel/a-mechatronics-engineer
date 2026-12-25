@@ -1,6 +1,7 @@
 import { AIR, BELT, COIL, CYLINDER, EGGS, GRIPPER, MIXER, PLC, PSU, SENSOR } from '../content/labData';
 import { AirNet, hangRod, moveRod, newRod, type RodPorts } from './air';
 import type { Bench, FailureEvent } from './bench';
+import { newEngine } from './engine';
 import { INPUTS, OUTPUTS, freshMemory, scan } from './plc';
 import { lidForce, newPress, pressLid } from './plant';
 import { SWITCHED, type Go, type Part, type PartSpec } from './parts';
@@ -13,11 +14,12 @@ export function newGo(kind: PartSpec['kind']): Go | undefined {
     case 'cylinder': return { kind, rod: newRod(), arrived: 0, broken: false };
     case 'gantry': return { kind, x: newRod(), z: newRod(), grip: 0, gripBar: 0, tray: true, next: 0, held: false, slipping: 0, placed: 0, dropped: 0, crashed: false };
     case 'press': return newPress();
+    case 'engine4': case 'engine8': return newEngine(kind);
     case 'air': return { kind, tank: AIR.stopBar, pumping: false, gauge: 0, flow: 0 };
   }
 }
 /** Knobs as they leave the shelf. */
-const KNOB: Partial<Record<PartSpec['kind'], number>> = { pwm: 0, air: 2, cylinder: 1, overload: 2.6 };
+const KNOB: Partial<Record<PartSpec['kind'], number>> = { pwm: 0, air: 2, cylinder: 1, overload: 2.6, engine4: 0 };
 export function newLab(spec: PartSpec): Partial<Part> {
   const lab: Partial<Part> = {}, go = newGo(spec.kind), set = KNOB[spec.kind];
   if (go) lab.go = go;

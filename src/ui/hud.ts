@@ -41,13 +41,29 @@ export interface DecorCard {
   places: { id: string; name: string; what: string; choices: Choice[] }[]; mat: string; mats: Choice[]; lights: boolean; lightsNeed?: string; said: string;
 }
 
+/** Fills the whole screen, or goes back to the window. */
+async function fullScreen() {
+  if (document.fullscreenElement) { await document.exitFullscreen(); return; }
+  try {
+    await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
+    // Esc goes back a step in the game, so where the browser allows it, it has to be held down to leave the full screen.
+    await (navigator as Navigator & { keyboard?: { lock?(keys: string[]): Promise<void> } }).keyboard?.lock?.(['Escape']);
+  } catch { /* the browser said no; F11 still works */ }
+}
+function showsFull() {
+  const on = !!document.fullscreenElement, name = on ? 'Leave full screen' : 'Full screen';
+  document.documentElement.classList.toggle('filled', on);
+  for (const id of ['btn-full', 'btn-full-title']) { $(id).setAttribute('aria-label', name); $(id).title = name; }
+  write('btn-full-title', name);
+}
+
 /** One thing to try from the test page. */
 export interface Trick { id: string; name: string }
 
 export interface HudEvents {
   check(): void; checkAll(): void; watchAll(): void; trick(id: string): void; testJob(id: string, solve: boolean): void; untest(): void;
   decorate(): void; hangPicture(file: Blob): void; takePictureDown(): void; put(place: string, what: string | null): void; dress(change: { mat?: string; frame?: string; lights?: boolean }): void;
-  test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void; stepBack(): void; visit(place: string): void;
+  test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void; stepBack(): void; visit(place: string): void; aim(place: string | null): void; take(index: number, at: { x: number; y: number }): void;
   pet(): void; flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
  
   pickColour(): void; tool(t: Tool): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; askSolve(): void; solve(): void; pause(): void; nextStep(): void; stopDemo(): void; keepDemo(): void; notes(text: string): void; settings(s: Settings): void;
@@ -99,6 +115,10 @@ export class Hud {
     $('btn-test').onclick = () => on.test();
     $('btn-plc').onclick = () => on.program();
     $('btn-back').onclick = () => on.stepBack(); $('spots').onclick = (e) => { const b = (e.target as Element).closest('button'); if (b) on.visit(b.dataset.place!); };
+    $('spots').onpointerover = $('spots').onpointerout = (e) => on.aim(e.type === 'pointerover' ? (e.target as Element).closest<HTMLElement>('button')?.dataset.place ?? null : null);
+    // A part can be dragged out of the bag, or clicked and then clicked where it goes.
+    const pick = (e: MouseEvent) => { const b = (e.target as Element).closest<HTMLElement>('[data-bag]'); if (!b) return; const r = b.getBoundingClientRect(); on.take(Number(b.dataset.bag), e.detail || e.type === 'pointerdown' ? { x: e.clientX, y: e.clientY } : { x: r.right, y: r.top + r.height / 2 }); };
+    $('bag').onpointerdown = (e) => { if (e.button === 0) pick(e); }; $('bag').onclick = (e) => { if (!e.detail) pick(e); }; // detail 0: from the keyboard
     $('btn-thermal').onclick = () => on.thermal();
     $('btn-scope').onclick = () => on.scope();
     $('new-page').onclick = () => { this.pageTime = 0; $('new-page').hidden = true; this.slipRun(); };
@@ -113,6 +133,9 @@ export class Hud {
       $('btn-replace').hidden = !found;
     };
     $('btn-replace').onclick = () => { $('btn-replace').hidden = true; on.replaceProgress(); };
+    for (const b of ['btn-full', 'btn-full-title']) $(b).onclick = () => fullScreen();
+    document.addEventListener('fullscreenchange', () => showsFull());
+    if (!document.fullscreenEnabled) for (const b of ['btn-full', 'btn-full-title']) $(b).hidden = true;
     $('btn-mute').onclick = () => { settings.muted = !settings.muted; this.applySettings(); };
     for (const d of document.querySelectorAll('dialog')) {
       // Close on a click that starts and ends outside the page, so selecting text or missing a button does not.
@@ -263,7 +286,7 @@ export class Hud {
       }));
       return set;
     });
-    $('report-box').replaceChildren(node('h2', 'Job report'), ...(facts.length ? [node('h3', 'What your circuit did'), table] : []), ...sets, row(file, button('Not yet, back to the bench')));
+    $('report-box').replaceChildren(node('h2', 'Job report'), ...(facts.length ? [node('h3', 'What your circuit did'), table] : []), ...sets, row(file, button('Not yet, back to work')));
     this.open('report-box'); $('report-box').scrollTop = 0;
   }
 
@@ -358,6 +381,26 @@ export class Hud {
       b.style.transform = `translate(-50%, -50%) translate(${Math.round(s.x)}px, ${Math.round(s.y)}px)`;
     });
   }
+  /** A frame around the place a click would take you to. */
+  frame(box: { x: number; y: number }[] | null) {
+    const f = $('zone'); if (f.hidden === !!box) f.hidden = !box; if (!box) return;
+    const [a, b] = box; f.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px)`; f.style.width = `${Math.round(b.x - a.x)}px`; f.style.height = `${Math.round(b.y - a.y)}px`;
+  }
+  /** Spare parts you carry along in the factory, or null where they are in drawers. */
+  bag(items: { name: string; full: string; picture: string }[] | null) {
+    this.packed = !!items; $('bag').hidden = true;
+    $('bag-parts').replaceChildren(...(items ?? []).map((it, i) => {
+      const b = document.createElement('button'), img = document.createElement('img'), name = document.createElement('span');
+      b.className = 'btn'; b.dataset.bag = String(i); b.title = it.full; img.src = it.picture; img.alt = ''; img.draggable = false; name.textContent = it.name; b.append(img, name); return b;
+    }));
+  }
+  private packed = false;
+  bagOpen(show: boolean, held: number) {
+    const bag = $('bag'), hide = !show || !this.packed; if (bag.hidden !== hide) bag.hidden = hide; if (hide) return;
+    write('bag-tip', held < 0 ? 'Spares for this job. Click one to take it.' : 'Now click the old one it replaces.');
+    for (const [i, b] of [...$('bag-parts').children].entries()) b.setAttribute('aria-pressed', String(i === held));
+  }
+  bagSpot(index: number) { const b = $('bag-parts').children[index]; if (!b || !this.packed) return null; const r = b.getBoundingClientRect(); return { x: r.right - 12, y: r.top + r.height / 2 }; }
   pointers(at: { x: number; y: number }[]) {
     const box = $('pointers');
     while (box.children.length < at.length) box.append(document.createElement('i'));

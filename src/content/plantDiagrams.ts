@@ -38,6 +38,8 @@ export const REVERSER = svg(500, 290, `Circuit diagram. ${words} A second contac
 export const LID_PRESS = (program: Rung[], names: Record<string, string>) => ladder(program, names);
 
 export const PLANT_PICTURES = {
+  bag: svg(260, 120, 'A bag with spare parts on the left. An arrow leads from a spare to the old part it replaces, whose two leads stay where they are.', '<path d="M12 40h84l6 66H6z"/>' + line('M34 40c0-26 40-26 40 0') + '<rect x="24" y="58" width="24" height="16" rx="2"/><rect x="58" y="58" width="24" height="16" rx="2"/><rect x="24" y="82" width="24" height="16" rx="2"/>'
+    + line('M88 66C120 40 140 40 164 54M154 44L165 55L150 58') + '<rect x="170" y="56" width="40" height="28" rx="3"/>' + line('M190 56V30M190 84V110') + text(190, 75, 'old', 'middle', 13) + text(54, 118, 'bag', 'middle', 12)),
   phases: svg(340, 130, 'Three phases around a neutral point: 400 volts between any two phases, 230 volts from each phase to the neutral',
     line('M90 66L90 14M90 66L46 94M90 66L134 94', 3) + dot(90, 66) + text(98, 18, 'L1') + text(28, 108, 'L3') + text(140, 108, 'L2') + text(100, 78, 'N') + dash('M96 16L136 88') + text(130, 48, '400 V', 'start', 14) + text(78, 48, '230 V', 'end', 14) + text(214, 48, 'phase to phase: 400 V', 'start', 12, 500) + text(214, 68, 'phase to N: 230 V', 'start', 12, 500)),
   lockout: svg(340, 120, 'Off, locked, tested: only then hands may touch', box(14, 20, 84, 50) + line('M36 45h40', 6) + text(56, 92, '1. off', 'middle') + line('M150 42v-10a14 14 0 0 1 28 0v10', 3) + box(142, 42, 44, 30) + text(164, 92, '2. lock', 'middle') + box(236, 14, 70, 56) + text(271, 48, '0 V~', 'middle', 16) + text(271, 92, '3. test', 'middle') + text(170, 114, 'the lock is yours, and so is the key', 'middle', 12, 500)),

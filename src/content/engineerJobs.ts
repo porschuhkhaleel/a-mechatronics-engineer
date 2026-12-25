@@ -2,6 +2,7 @@ import type { PartPlan, Plan, WirePlan } from '../sim/layout';
 import type { LampColour, PartSpec } from '../sim/parts';
 import type { Rung } from '../sim/plc';
 import type { JobData } from './jobs';
+import { ENGINES } from './engineJobs';
 import { nc, no, rung } from './juniorJobs';
 import { LID_PRESS, REVERSER, STARTER } from './plantDiagrams';
 import { MOTOR3 } from './plantData';
@@ -94,7 +95,7 @@ export const ENGINEER: JobData[] = [
     drawing: STARTER(['E-stop', 'Stop', '95, 96 of F2']),
     goal: { lab: true, script: [
       STILL('It runs before anybody has pressed Start. Nobody in this hall likes a surprise.'), START_IT,
-      { see: 'forward', is: true, within: 1.6, for: 1.5, else: 'I press Start, and the conveyor does not even clear its throat.', hint: 'The burnt contactor cannot pull in any more. Take a new one from the bin and set it down on the old one, so it takes over the leads.', look: 'Look at K1, top right on the plate. The black smudge is not decoration.' },
+      { see: 'forward', is: true, within: 1.6, for: 1.5, else: 'I press Start, and the conveyor does not even clear its throat.', hint: 'The burnt contactor cannot pull in any more. Take a new one from your bag and set it down on the old one, so it takes over the leads.', look: 'Look at K1, top right on the plate. The black smudge is not decoration.' },
       { tap: 'Stop', say: 'And Stop.' }, STILL('I press Stop, and it carries on. That is not what the word means.'),
     ] },
     tasks: [{ id: 'dead', text: 'Isolator off, locked, and measured dead', mode: 'acv', part: 'isolator', dead: true, done: '0 V, and nobody can change that while your lock hangs there. Now you may touch it.', page: 'lockout', hint: 'Turn the isolator off and click its padlock. Then set the meter to V~ and put the probes on two of the phases behind the isolator.', look: 'Look at the lower terminals of the isolator, or the upper ones of the fuses. The leads coming in at the top stay live, always.' }],
@@ -330,6 +331,7 @@ export const ENGINEER: JobData[] = [
     },
     learned: 'A press that needs both hands must do nothing with one. Test that first, before you test whether it presses.',
   },
+  ...ENGINES,
   {
     id: 'engineer-8', title: 'Line down', boss: BOSS, electricity: 0, hints: 'nudge', fee: 240, minutes: 25, works: 'The conveyor runs, the press presses, and the stop stops', names: PRESS_NAMES,
     brief: [

@@ -22,6 +22,7 @@
             <button id="btn-ticket" class="btn" data-act="ticket"><span>Job ticket</span></button>
             <button id="btn-notes" class="btn" data-act="notes"><span>Notebook</span></button>
             <button id="btn-flow" class="btn lamp" aria-pressed="false" data-act="flow"><span>Electricity</span></button>
+            <button id="btn-full" class="btn full" data-act="full" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="out" d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/><path class="in" d="M8 3v5H3M17 8h-5V3M12 17v-5h5M3 12h5v5"/></svg></button>
             <button id="btn-menu" class="btn" aria-expanded="false" aria-controls="menu" data-act="menu"><span>Menu</span></button>
           </div>
         </div>
@@ -50,6 +51,8 @@
       <div id="colours" role="status" aria-live="polite" hidden></div>
       <button id="pet" class="btn" hidden data-act="pet"><span>Pet Mozi</span></button>
       <button id="fuse" class="btn" hidden data-act="fuse"><span>Fuse blown. Put in a new one</span></button>
+      <i id="zone" aria-hidden="true" hidden></i>
+      <aside id="bag" aria-label="Your bag" hidden><h2>Your bag</h2><div id="bag-parts"></div><p id="bag-tip"></p></aside>
       <nav id="spots" aria-label="Places in the hall" hidden></nav>
       <div id="dock">
         <p id="tip"></p>
@@ -76,7 +79,7 @@
     <main id="title">
       <h1>A Mechatronics Engineer</h1>
       <p>Wire it, measure it, flip the switch. Sometimes it even works.</p>
-      <div class="row"><button id="btn-start" class="btn"><span>Sit down at the bench</span></button><button id="btn-choose" class="btn"><span>Choose a job</span></button><button id="btn-learn" class="btn"><span>Tutorial</span></button></div>
+      <div class="row"><button id="btn-start" class="btn"><span>Sit down at the bench</span></button><button id="btn-choose" class="btn"><span>Choose a job</span></button><button id="btn-learn" class="btn"><span>Tutorial</span></button><button id="btn-full-title" class="btn full" aria-label="Full screen" title="Full screen"><svg viewBox="0 0 20 20" aria-hidden="true"><path class="out" d="M3 8V3h5M12 3h5v5M17 12v5h-5M8 17H3v-5"/><path class="in" d="M8 3v5H3M17 8h-5V3M12 17v-5h5M3 12h5v5"/></svg><span>Full screen</span></button></div>
       <p id="next-up"></p>
       <p class="small">This is a game, not safety training. A 9 V battery is harmless, but a car battery, mains electricity and real machines are not. Learn those from a qualified person.</p>
     </main>

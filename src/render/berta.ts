@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ArmPlan } from './arms';
 import { Clay } from './clay';
 import { PAINT } from './look';
 import { Professor } from './professor';
@@ -69,21 +70,15 @@ export class Berta extends Professor {
     });
   }
 
+  /** Folded: she has all day, you do not. */
+  protected override arms(): ArmPlan { return { shoulders: [[-1.34, -1.0, -0.05], [1.36, -0.95, -0.05]], rest: [[0.42, -1.5, 1.12], [-0.4, -1.72, 1.22]], upper: 1.2, fore: 1.22, thick: [0.43, 0.38, 0.25], sleeve: PAINT.checked, skin: PAINT.bertaSkin, covered: 0.1, clap: -0.12, paint: checks }; }
+
   protected override buildBody() {
-    const { bertaSkin: skin, overall, overallDark, checked } = PAINT, c = new Clay();
+    const { overall, overallDark, checked } = PAINT, c = new Clay();
     c.ball([0, -1.75, -0.05], [1.32, 1.6, 0.82], checked)
-      .limb([-0.45, -0.5, -0.1], [-1.32, -0.95, -0.1], 0.4, 0.44, checked, { blend: 0.2 }).limb([0.45, -0.5, -0.1], [1.34, -0.9, -0.1], 0.4, 0.44, checked, { blend: 0.2 })
-      .limb([-1.36, -1.0, -0.05], [-1.46, -1.72, 0.32], 0.42, 0.36, checked, { blend: 0.08 }).limb([1.38, -0.95, -0.05], [1.48, -1.7, 0.32], 0.42, 0.36, checked, { blend: 0.08 })
-      // forearms, folded: she has all day, you do not
-      .limb([-1.46, -1.78, 0.4], [0.35, -1.42, 1.0], 0.34, 0.26, skin, { blend: 0.05 }).limb([1.48, -1.76, 0.42], [-0.3, -1.66, 1.12], 0.34, 0.26, skin, { blend: 0.05 })
-      .ball([0.62, -1.36, 0.92], [0.34, 0.22, 0.2], skin, { blend: 0.07 }).ball([-0.58, -1.62, 1.1], [0.34, 0.22, 0.2], skin, { blend: 0.07 });
-    for (let i = 0; i < 4; i++) c.limb([-0.62 - i * 0.02, -1.5 - i * 0.09, 1.18], [-0.92, -1.48 - i * 0.1, 1.0], 0.07, 0.06, skin, { blend: 0.02 });
-    const body = new THREE.Group(), line = new THREE.Color(0x5b2a2c), base = new THREE.Color(checked.colour);
-    body.add(c.mesh(0.12, { shadow: false }, (p, colour) => { // lumberjack checks
-      if (Math.abs(colour.g - base.g) > 0.03) return;
-      const on = (v: number) => Math.abs(((v % 0.42) + 0.42) % 0.42 - 0.21) < 0.075;
-      if (on(p.x + p.y * 0.1)) colour.lerp(line, 0.5); if (on(p.y)) colour.lerp(line, 0.5);
-    }), new Sculpt()
+      .limb([-0.45, -0.5, -0.1], [-1.32, -0.95, -0.1], 0.4, 0.44, checked, { blend: 0.2 }).limb([0.45, -0.5, -0.1], [1.34, -0.9, -0.1], 0.4, 0.44, checked, { blend: 0.2 });
+    const body = new THREE.Group();
+    body.add(c.mesh(0.12, { shadow: false }, checks), new Sculpt()
       .box(1.35, 1.25, 0.14, overall, { p: [0, -1.42, 0.72], r: [-0.14, 0, 0] }, 0.05).box(0.6, 0.42, 0.05, overallDark, { p: [0.02, -1.08, 0.83], r: [-0.14, 0, 0] }, 0.02)
       .rod([[-0.56, -0.88, 0.72], [-0.62, -0.42, 0.5], [-0.6, -0.12, -0.1]], 0.1, overall).rod([[0.56, -0.88, 0.72], [0.62, -0.42, 0.5], [0.6, -0.12, -0.1]], 0.1, overall)
       .cyl(0.1, 0.1, 0.05, PAINT.brass, { p: [-0.56, -0.88, 0.82], r: [1.45, 0, 0] }).cyl(0.1, 0.1, 0.05, PAINT.brass, { p: [0.56, -0.88, 0.82], r: [1.45, 0, 0] })
@@ -91,4 +86,11 @@ export class Berta extends Professor {
       .mesh({ shadow: false }));
     return body;
   }
+}
+/** Lumberjack checks, wherever there is shirt. */
+const line = new THREE.Color(0x5b2a2c), shirt = new THREE.Color(PAINT.checked.colour);
+function checks(p: THREE.Vector3, colour: THREE.Color) {
+  if (Math.abs(colour.g - shirt.g) > 0.03) return;
+  const on = (v: number) => Math.abs(((v % 0.42) + 0.42) % 0.42 - 0.21) < 0.075;
+  if (on(p.x + p.y * 0.1)) colour.lerp(line, 0.5); if (on(p.y)) colour.lerp(line, 0.5);
 }

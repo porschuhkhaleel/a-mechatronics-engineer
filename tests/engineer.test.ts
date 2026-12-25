@@ -12,15 +12,15 @@ import { layOut, terminalOf, type Tags } from '../src/sim/layout';
 import { mainPower } from '../src/sim/plant';
 import { TERMINALS } from '../src/sim/parts';
 
-const byId = (n: number) => ENGINEER[n - 1];
+const byId = (n: number) => ENGINEER.find((j) => j.id === `engineer-${n}`)!;
 const start = (job: JobData, seed = 3) => { const b = new Bench({ seed }), tags = layOut(b, job.start); return { b, tags }; };
 const wire = (b: Bench, t: Tags, ...list: [string, string][]) => { for (const [x, y] of list) expect(b.addWire(terminalOf(t, x), terminalOf(t, y), 'red'), `${x} to ${y}`).toBeTruthy(); };
 const healthy = (job: JobData) => { const s = start(job); if (job.solution) for (const m of job.solution.do) { if ('wire' in m) wire(s.b, s.tags, m.wire); else if ('remove' in m) s.b.removeWire(s.tags[m.remove]); else if ('swap' in m) s.tags[m.swap] = s.b.swapPart(s.tags[m.swap], m.part)!; } return s; };
 
 describe('the Engineer rank', () => {
-  test('eight jobs after the Junior rank, the last one with three faults', () => {
-    expect(ENGINEER.map((j) => j.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => `engineer-${n}`));
-    expect(ALL_JOBS.slice(24)).toEqual(ENGINEER); expect(RANKS[3].jobs).toBe(ENGINEER); expect(ENGINEER[7].faults?.count).toBe(3);
+  test('twelve jobs after the Junior rank, four of them on engines, the last one with three faults', () => {
+    expect(ENGINEER.map((j) => j.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 8].map((n) => `engineer-${n}`));
+    expect(ALL_JOBS.slice(24)).toEqual(ENGINEER); expect(RANKS[3].jobs).toBe(ENGINEER); expect(ENGINEER.at(-1)!.faults?.count).toBe(3);
   });
   test.each(ENGINEER)('$id lays out completely, fits the shelf, pays, and explains itself', (j) => {
     const { b, tags } = start(j);

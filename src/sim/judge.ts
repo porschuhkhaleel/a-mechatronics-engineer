@@ -263,6 +263,7 @@ export function explainFailure(e: FailureEvent): string {
     case 'battery12v':
       return `The battery was pushing out ${ampsText(e.amps)} and gave up. It is made for ${BATTERY_12V.maxAmps} A at the very most.`;
     case 'wire':
+      if (e.what.amps) return `${ampsText(e.amps)} went through a lead made for ${e.what.amps} A, and it burnt through. A car battery gives that to anybody who joins its two ends.`;
       if (e.amps > LEAD_LIMIT.maxAmps * 4) return `${ampsText(e.amps)} went through a lead made for ${CABLE_AMPS} A, and it burnt through. Two phases met there.`;
       return `${ampsText(e.amps)} went through a lead made for ${LEAD_LIMIT.maxAmps} A, and it burnt through. A fuse would have gone first, and a fuse is cheaper.`;
     case 'fuse':

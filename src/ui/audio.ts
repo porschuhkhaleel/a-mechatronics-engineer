@@ -119,6 +119,8 @@ export class Sound {
   relay(on: boolean) { this.hiss(0.02, { freq: 3600, gain: 0.4, q: 2 }); this.tone(on ? 760 : 560, 0.05, { to: 210, gain: 0.35, type: 'square' }); }
   ratchet() { for (let i = 0; i < 3; i++) this.hiss(0.02, { freq: 2600 + i * 300, gain: 0.3, q: 3, delay: i * 0.06 }); }
   coins() { [1568, 2093, 1760].forEach((f, i) => this.tone(f, 0.22, { delay: i * 0.07, gain: 0.12, type: 'triangle' })); }
+  /** One clap of two hands. */
+  clap() { this.hiss(0.045, { freq: 1300 + Math.random() * 500, gain: 0.2, q: 0.9 }); this.hiss(0.09, { freq: 620, gain: 0.07 }); }
   yelp() { this.tone(520, 0.22, { to: 900, gain: 0.18, type: 'sawtooth' }); this.hiss(0.1, { freq: 900, gain: 0.3 }); }
 
   private motorVoice: { hum: OscillatorNode; whine: OscillatorNode; level: GainNode; whineLevel: GainNode; squeal: GainNode; squealTone: OscillatorNode; grind: GainNode; air: GainNode } | null = null;
@@ -141,6 +143,24 @@ export class Sound {
     to(v.level.gain, on * (0.028 + 0.05 * Math.min(load, 2)) * (speed < 3 ? 1.3 : 1)); to(v.whineLevel.gain, Math.min(1, speed / 90) * 0.022);
     to(v.squealTone.frequency, 1050 + Math.random() * 260, 0.03); to(v.squeal.gain, squeal * 0.02);
     to(v.grind.gain, grind * (0.1 + 0.14 * Math.random()), 0.02); to(v.air.gain, air * 0.09, 0.15);
+  }
+
+  private engineVoice: { thump: OscillatorNode; body: OscillatorNode; level: GainNode; miss: GainNode; whirr: GainNode; whirrTone: OscillatorNode; beat: OscillatorNode; depth: GainNode } | null = null;
+  /** A car engine: one soft thump for every cylinder that burns something, a hole where one does not, and the starter's whine. */
+  engine(rpm: number, fires: boolean[], cranking: boolean) {
+    if (!this.ctx || !this.out) return;
+    const { ctx } = this, now = ctx.currentTime;
+    if (!this.engineVoice) {
+      if (rpm < 1) return;
+      const gain = (to: AudioNode, value = 0) => { const g = ctx.createGain(); g.gain.value = value; g.connect(to); return g; }, soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 340; soft.connect(this.out);
+      const osc = (type: OscillatorType, to: AudioNode | AudioParam) => { const o = ctx.createOscillator(); o.type = type; if (to instanceof AudioParam) o.connect(to); else o.connect(to); o.start(now); return o; };
+      const level = gain(soft), miss = gain(level, 1), whirr = gain(soft), depth = ctx.createGain(); depth.gain.value = 0; depth.connect(miss.gain);
+      this.engineVoice = { level, miss, whirr, depth, thump: osc('sawtooth', miss), body: osc('triangle', miss), whirrTone: osc('sawtooth', whirr), beat: osc('sine', depth) };
+    }
+    const v = this.engineVoice, to = (p: AudioParam, x: number, s = 0.06) => p.setTargetAtTime(x, now, s), n = fires.length || 4, burning = fires.filter(Boolean).length, hz = (rpm / 120) * n;
+    to(v.thump.frequency, Math.max(8, hz)); to(v.body.frequency, Math.max(8, hz * 2)); to(v.beat.frequency, Math.max(1, rpm / 120)); // every cylinder has its turn once in two turns
+    to(v.level.gain, burning && rpm > 60 ? 0.09 : rpm > 60 ? 0.02 : 0, 0.1); to(v.depth.gain, burning ? Math.min(0.75, (1 - burning / n) * 2.4) : 0);
+    to(v.whirrTone.frequency, 90 + rpm * 0.9); to(v.whirr.gain, cranking ? 0.05 : 0, 0.03);
   }
 
   /** Air let out of a cylinder by a valve. */

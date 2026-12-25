@@ -1,4 +1,5 @@
 import type { Bench } from './bench';
+import { engineOf } from './engine';
 import { newGo } from './lab';
 import { HORN, LAMP } from '../content/labData';
 import { explainFailure, type Verdict } from './judge';
@@ -9,7 +10,9 @@ import { isMain, mainPower } from './plant';
 /** What anybody can see or hear on the bench, as a number. Yes is 1. */
 export type What = 'lamp' | 'horn' | 'rpm' | 'mixer' | 'belt' | 'crate' | 'rod' | 'broken' | 'down' | 'up' | 'out' | 'home' | 'held' | 'placed' | 'dropped' | 'crashed'
   /** The line in the factory: which way it runs, whether it moves at all, the overload relay, and the lid press. */
-  | 'forward' | 'back' | 'moves' | 'tripped' | 'pressDown' | 'pressUp' | 'lidded' | 'loose';
+  | 'forward' | 'back' | 'moves' | 'tripped' | 'pressDown' | 'pressUp' | 'lidded' | 'loose'
+  /** A car engine: whether the starter turns it, whether it runs by itself, and how fast. */
+  | 'cranks' | 'runs' | 'idle';
 export interface Check {
   see: What; is: boolean | [number, number];
   /** Seconds it may take, and seconds it then has to last. */
@@ -39,6 +42,7 @@ export function seen(b: Bench, what: What): number {
     case 'rpm': return Math.round(Math.abs(rpm(b.parts.find((p) => p.run)?.run?.out ?? 0)));
     case 'mixer': { const g = go('mixer'); return yes(g?.kind === 'mixer' && g.speed > 0.3); }
   }
+  const engine = engineOf(b)?.go; if (engine?.kind === 'engine') return { cranks: yes(engine.rpm > 100), runs: yes(engine.rpm > 400), idle: Math.round(engine.rpm / 10) * 10 }[what as 'idle'] ?? 0;
   const line = b.parts.find((p) => p.spec.kind === 'motor3')?.run?.out ?? 0, press = go('press');
   switch (what) {
     case 'forward': return yes(line > LINE_SPEED);

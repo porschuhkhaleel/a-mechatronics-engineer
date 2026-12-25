@@ -13,10 +13,10 @@ const UP = new THREE.Vector3(0, 1, 0), UP_WALL = new THREE.Vector3(0, 0, -1), ON
 interface Gaze { eye: THREE.Vector3; look: THREE.Vector3 }
 const facing = (g: Gaze, up: THREE.Vector3, out = new THREE.Matrix4()) => out.compose(g.eye, new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(g.eye, g.look, up)), ONE);
 const AT_DESK = facing(OVERVIEW, UP).invert();
-/** Distance at which the desk's things have their own size, and how far up the picture the shelf hangs. */
-/** In front of a wall the shelf above and the buttons below both have to fit, however wide the window is. */
+/** In front of a wall the top of the cabinet and the buttons below both have to fit, however wide the window is. */
 const TALL_VIEW = 1.26;
-const FULL = 18.4, SHELF = { x: -0.6, up: 3.85, far: 6.2 };
+/** Distance at which the desk's things have their own size. */
+const FULL = 18.4;
 
 /**
  * Soft desk shadows without a shadow map: everything is squashed onto the desk as seen from the
@@ -83,11 +83,8 @@ export class Stage {
   private near: Gaze = { eye: new THREE.Vector3(), look: new THREE.Vector3() };
   /** Moves things laid out around a desk along with whoever stands in front of the wall. */
   readonly kit = new THREE.Matrix4();
-  /** The same for the drawers, which hang above the work instead of standing behind it. */
-  readonly shelf = new THREE.Matrix4();
   /** How large things in the hand are drawn: smaller close to the wall, so that they still look the same. */
   size = 1;
-  private rise = SHELF.up;
   /** Things that cast no shadow on the wall. */
   readonly shadeless: THREE.Object3D[] = [];
   private quality: Quality = 'medium';
@@ -122,7 +119,7 @@ export class Stage {
     this.camera.up.copy(view ? UP_WALL : UP);
     if (view) this.shadow.ground.set(PLATE.minX, PLATE.maxX, PLATE.minZ, PLATE.maxZ); else this.shadow.ground.set(DESK.minX, DESK.maxX, DESK.minZ, DESK.maxZ);
     this.fill.position.copy(view ? new THREE.Vector3(0, 0.5, -1) : UP);
-    if (!view) { this.kit.identity(); this.shelf.identity(); this.size = 1; this.shadow.lamp.copy(LIGHT.lamp); this.lamp.position.copy(LIGHT.lamp); this.lamp.target.position.copy(LIGHT.lampAim); }
+    if (!view) { this.kit.identity(); this.size = 1; this.shadow.lamp.copy(LIGHT.lamp); this.lamp.position.copy(LIGHT.lamp); this.lamp.target.position.copy(LIGHT.lampAim); }
     this.frame();
     if (jump) { this.zoomNow = 0; this.walk(Infinity); }
   }
@@ -135,8 +132,7 @@ export class Stage {
     }
     this.size = this.near.eye.distanceTo(this.near.look) / FULL;
     facing(this.near, UP_WALL, this.kit).multiply(new THREE.Matrix4().makeScale(this.size, this.size, this.size));
-    const up = own === v ? SHELF.up : SHELF.far; this.rise = this.calm || dt === Infinity ? up : ease(this.rise, up, 5, dt); // seen from far away it would hang in front of the cabinet
-    this.shelf.copy(this.kit).multiply(new THREE.Matrix4().makeTranslation(SHELF.x, this.rise, 0)).multiply(AT_DESK); this.kit.multiply(AT_DESK);
+    this.kit.multiply(AT_DESK);
     // the light comes along: a work lamp above you, a little to the right
     const { eye, look } = this.gaze, d = eye.y - look.y;
     this.lamp.position.set(look.x + d * 0.22, look.y + d * 0.85, look.z - d * 0.5); this.lamp.target.position.copy(look);
@@ -181,7 +177,7 @@ export class Stage {
     this.zoomNow = this.calm ? this.zoom : ease(this.zoomNow, this.zoom, 7, dt);
     if (this.calm) this.focusNow.copy(this.focus); else easeVec(this.focusNow, this.focus, 7, dt);
     if (Math.abs(this.asideNow - this.aside) > 0.5) { this.asideNow = this.calm ? this.aside : ease(this.asideNow, this.aside, 9, dt); if (Math.abs(this.asideNow - this.aside) <= 0.5) this.asideNow = this.aside; this.frame(); }
-    const reach = this.calm ? 0 : 1;
+    const reach = this.calm || this.standing?.id === 'hall' ? 0 : this.standing ? 0.5 : 1; // what you aim at from afar has to hold still
     this.lean.x = ease(this.lean.x, pointer.x * reach, 4, dt);
     this.lean.y = ease(this.lean.y, pointer.y * reach, 4, dt);
     const z = this.zoomNow;

@@ -1,10 +1,13 @@
 import type { MeterMode } from '../sim/multimeter';
+import { FIRING_ORDER } from './engineData';
 import type { Act } from '../sim/labJudge';
 import type { PartSpec } from '../sim/parts';
 import type { Rung } from '../sim/plc';
 
 /** What a fault does to the thing it sits on. Handled in src/sim/faults.ts. */
-export type Effect = 'broken' | 'moved' | 'open' | 'short' | 'flat' | 'swapped' | 'times100' | 'stuck' | 'slack' | 'tight' | 'worn' | 'jam' | 'leak' | 'blocked' | 'silent' | 'program' | 'pole' | 'low';
+export type Effect = 'broken' | 'moved' | 'open' | 'short' | 'flat' | 'swapped' | 'times100' | 'stuck' | 'slack' | 'tight' | 'worn' | 'jam' | 'leak' | 'blocked' | 'silent' | 'program' | 'pole' | 'low'
+  /** In an engine: something worn out at one cylinder, a timing belt that has jumped, two plug leads that have changed places. */
+  | 'cylinder' | 'timing' | 'crossed';
 
 export interface FaultData {
   id: string;
@@ -14,9 +17,11 @@ export interface FaultData {
   /** The answer in the job report. name is the part or wire as the job calls it. */
   /** Only in this area of a plan, and only in buttons that are closed at rest. */
   zone?: string; atRest?: true;
+  /** What is worn out at a cylinder, and at how many places that can happen. phase is then the number of the place. */
+  worn?: 'plug' | 'coil' | 'injector' | 'gasket'; places?: number;
   what: (name: string, phase?: string) => string;
   /** One measurement that proves it, taken across the two ends of the thing, plus how to put it into words. */
-  proof: { mode: MeterMode | 'bar' | 'program'; on: boolean; /** What has to happen before it is measured. */ after?: Act[]; /** Where it is read, when that is not the thing itself: a part of the plan by kind, and its pin. */ at?: [string, string]; /** Other pins than the first two. */ pins?: [string, string]; /** The motor's running current is the evidence, together with trying it by hand. */ motor?: boolean;
+  proof: { mode: MeterMode | 'bar' | 'program'; on: boolean; /** Pins that depend on the place. */ pinsAt?: (place: number) => [string, string]; /** What has to happen before it is measured. */ after?: Act[]; /** Where it is read, when that is not the thing itself: a part of the plan by kind, and its pin. */ at?: [string, string]; /** Other pins than the first two. */ pins?: [string, string]; /** The motor's running current is the evidence, together with trying it by hand. */ motor?: boolean;
     /** The far end of the thing against 0 V, and a contactor pushed in by hand. */ to0?: boolean; push?: boolean; text: (name: string, read: string, good: string, phase: string) => string };
   /** plugged: it sits in the breadboard, not between clip leads. */
   fix: (name: string, plugged: boolean) => string;
@@ -242,7 +247,7 @@ FAULTS.push(
   },
   twin('slackBelt', { fix: () => 'Isolate and lock, then click the tensioning screw until the belt is just right.', help: { nudge: 'You can hear the motor run, so its electrics are fine. Something between motor and conveyor is not holding on.', look: 'Go to the drive and push on the belt.' } }),
   twin('tightBelt', { fix: () => 'Isolate and lock, then right-click the tensioning screw until the belt is just right.', help: BY_CLAMP }),
-  twin('wornBearing', { fix: () => 'Isolate and lock, take the new bearing from the shelf and set it on the old one.', help: BY_CLAMP }),
+  twin('wornBearing', { fix: () => 'Isolate and lock, take the new bearing from your bag and set it on the old one.', help: BY_CLAMP }),
   twin('jam', { fix: () => 'Isolate and lock, find the bolt that is stuck in there and click it to pull it out.', help: { nudge: 'It tries, very hard, and does not move. Isolate, lock, and turn it by hand.', look: 'Go to the drive and look for something that does not belong there.' } }),
   {
     id: 'stuckSpool', on: 'valve', effect: 'stuck', page: 'valve52',
@@ -255,7 +260,7 @@ FAULTS.push(
     id: 'deadEye', on: 'press', effect: 'silent', dead: 'down', page: 'twoHand',
     what: () => 'The sensor for "press is down" is dead',
     proof: { mode: 'dcv', on: true, pins: ['down', '-'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 1.2 }], text: (_n, read, good) => `The press stands all the way down, and its terminal "press is down" gives ${read} instead of ${good}.` },
-    fix: () => 'Isolate and lock, take a new position sensor from the shelf and set it on the press.',
+    fix: () => 'Isolate and lock, take a new position sensor from your bag and set it on the press.',
     help: { nudge: 'It comes down and then waits for something. What does the program want to hear before it lets go?', look: 'Hold both buttons and look at the lamps of the inputs while the press is down. Which one should be on?' },
   },
   {
@@ -276,5 +281,93 @@ FAULTS.push(
     proof: { mode: 'program', on: true, text: () => 'With the left button alone, output Q0 is lit. In the first rung the contact I1 conducts while nobody presses the right button.' },
     fix: () => 'Open the PLC, make the contact I1 in the first rung normally open, and load the program.',
     help: { nudge: 'Two buttons, so that two hands are far away from it. Try what one hand can do.', look: 'Look at the first rung with nobody touching anything. Which contact conducts that should not?' },
+  },
+);
+
+// ---- under a bonnet ----
+const CRANKED: Act[] = [{ press: 'Start', say: '' }, { wait: 1 }];
+const LEFT_OUT = { nudge: 'Let it run, and pull the coils off one after the other. A good cylinder is missed at once. The one that nobody misses was not working.', look: 'Click the coils on top of the engine while it runs, and watch the speed. A thermal camera shows the same: a lazy cylinder has a cool exhaust.' };
+const after = (n: string) => FIRING_ORDER[Number(n)], due = (n: string) => FIRING_ORDER[Number(n) - 1];
+FAULTS.push(
+  {
+    id: 'flatAccu', on: 'accu', effect: 'flat', page: 'starter',
+    what: () => 'The battery is flat: it still shows some volts at rest, and gives up as soon as the starter wants anything',
+    proof: { mode: 'dcv', on: true, after: CRANKED, text: (_n, read, good) => `While Start is held, the battery falls to ${read}. A healthy one ${good.startsWith('13') || good.startsWith('14') ? 'has the engine running by then, at' : 'stays at'} ${good}.` },
+    fix: (n) => `Ignition off, then set a charged battery down on ${n}. It takes over the leads.`,
+    help: { nudge: 'Measure the battery twice: once in peace, and once while somebody holds Start. The second number is the honest one.', look: 'Look at the two bolts of the battery. Meter on V=, then hold Start.' },
+  },
+  {
+    id: 'carFuse', on: 'fuse', effect: 'open', page: 'starter',
+    what: (n) => `${cap(n)} has blown`,
+    proof: { mode: 'cont', on: false, text: (n, read, good) => `With the ignition off, ${n} measures ${read}. A good one beeps at ${good}.` },
+    fix: (n) => `Ignition off, then set a new fuse down on ${n}.`,
+    help: { nudge: 'Black probe on battery minus, red probe along the way from plus. Where do the 12 V stop?', look: 'Look at the fuses. A good one has 12 V on both sides while the ignition is on.' },
+  },
+  {
+    id: 'carRelay', on: 'relay', effect: 'open', page: 'starter',
+    what: () => 'The coil of the starter relay is broken, so it never pulls in',
+    proof: { mode: 'ohm', on: false, text: (_n, read, good) => `With the ignition off, the coil of the relay from A1 to A2 measures ${read} instead of ${good}.` },
+    fix: () => 'Ignition off, then set a new relay down on the old one. It takes over the leads.',
+    help: { nudge: 'Hold Start and listen: a relay that works clicks. This one says nothing.', look: 'Ignition off, meter on ohms, and measure the coil from A1 to A2.' },
+  },
+  {
+    id: 'carWire', on: 'wire', zone: 'starting', effect: 'broken', page: 'starter',
+    what: (n) => `${cap(n)} is broken inside its insulation`,
+    proof: { mode: 'cont', on: false, text: (n, read, good) => `With the ignition off, ${n} measures ${read} from end to end. A good one beeps at ${good}.` },
+    fix: (n) => `Ignition off, take out ${n} and put a new one in the same two places.`,
+    help: { nudge: 'Starting needs a complete loop, twice: a small one for the relay, and a big one through the starter and back to battery minus.', look: 'Ignition off, meter on the beeper, and go through the leads one by one. Do not forget the thick ones.' },
+  },
+  {
+    id: 'deadSparkCoil', on: 'engine4', effect: 'cylinder', worn: 'coil', places: 4, page: 'cylinders',
+    what: (_n, c) => `The ignition coil of cylinder ${c} is broken inside`,
+    proof: { mode: 'ohm', on: false, pinsAt: (i) => ['15', `k${i + 1}`], text: (_n, read, good, c) => `With the ignition off, coil ${c} measures ${read}. The others have ${good}.` },
+    fix: () => 'Ignition off, take a new coil from your bag and set it on that cylinder.', help: LEFT_OUT,
+  },
+  {
+    id: 'foulPlug', on: 'engine4', effect: 'cylinder', worn: 'plug', places: 4, page: 'cylinders',
+    what: (_n, c) => `The spark plug of cylinder ${c} is fouled and makes no spark`,
+    proof: { mode: 'program', on: true, text: (_n, _r, _g, c) => `Nobody misses cylinder ${c} when its coil is pulled off, its plug is black and wet, and the coil itself measures the same as the others.` },
+    fix: () => 'Ignition off, take a new spark plug from your bag and set it on that cylinder.', help: LEFT_OUT,
+  },
+  {
+    id: 'stuckInjector', on: 'engine4', effect: 'cylinder', worn: 'injector', places: 4, page: 'cylinders',
+    what: (_n, c) => `The injector of cylinder ${c} is stuck and lets no petrol in`,
+    proof: { mode: 'program', on: true, text: (_n, _r, _g, c) => `Nobody misses cylinder ${c} when its coil is pulled off, its injector does not tick, and its plug is clean and dry.` },
+    fix: () => 'Ignition off, take a new injector from your bag and set it on that cylinder.', help: LEFT_OUT,
+  },
+  {
+    id: 'blownGasket', on: 'engine4', effect: 'cylinder', worn: 'gasket', places: 3, page: 'compression',
+    what: (_n, c) => `The head gasket is blown between cylinders ${c} and ${Number(c) + 1}`,
+    proof: { mode: 'bar', on: true, after: CRANKED, pinsAt: (i) => [`z${i + 1}`, `z${i + 2}`], text: (_n, read, good, c) => `While the starter turns, cylinders ${c} and ${Number(c) + 1} squeeze only about ${read}. The others reach ${good}.` },
+    fix: () => 'Ignition off, take the new head gasket from your bag and set it on the engine.',
+    help: { nudge: 'Spark and petrol are there. What is left is squeeze: put the pressure gauge on each cylinder in turn while the starter runs.', look: 'The gauge goes on the round holes below the plugs. Hold Start, and compare all four.' },
+  },
+  {
+    id: 'slippedTiming', on: 'engine4', effect: 'timing', page: 'compression',
+    what: () => 'The timing belt has jumped two teeth, so the valves open at the wrong moment',
+    proof: { mode: 'bar', on: true, after: CRANKED, pinsAt: () => ['z4', 'z1'], text: (_n, read, good) => `While the starter turns, all four cylinders squeeze only about ${read} instead of ${good}, and the mark on the cam wheel is not in line.` },
+    fix: () => 'Ignition off, then turn the cam wheel until its mark is in line.',
+    help: { nudge: 'All four at once is rarely four faults. What do all the cylinders have in common?', look: 'Look at the cam wheel at the end of the engine: there is a mark on it, and one on the block.' },
+  },
+  {
+    id: 'crossedLeads', on: 'distributor', effect: 'crossed', places: 7, page: 'firingOrder',
+    what: (_n, c) => `The plug leads of cylinders ${due(c!)} and ${after(c!)} have changed places`,
+    proof: { mode: 'program', on: true, text: (_n, _r, _g, c) => `Tower ${c} fires cylinder ${after(c)}, and tower ${Number(c) + 1} fires cylinder ${due(c)}. The firing order wants it the other way round.` },
+    fix: () => 'Ignition off, take both leads off at the plugs and put them back the other way round.',
+    help: { nudge: 'Write down the firing order, start at tower 1, and follow each lead to its plug with your finger.', look: 'Look at the leads of the distributor. The towers fire 1, 2, 3 and so on, and the cylinders are due in the order 1, 8, 4, 3, 6, 5, 7, 2.' },
+  },
+  {
+    id: 'brokenLead', on: 'wire', zone: 'plug leads', effect: 'broken', page: 'firingOrder',
+    what: (n) => `${cap(n)} is broken inside`,
+    proof: { mode: 'cont', on: false, text: (n, read, good) => `With the ignition off, ${n} measures ${read} from end to end. A good one beeps at ${good}.` },
+    fix: (n) => `Ignition off, take off ${n} and put a new one in the same two places.`,
+    help: { nudge: 'Find out which cylinders do nothing: pull the caps off the plugs one by one while it runs. Then ask what brings them their spark.', look: 'Ignition off, meter on the beeper, and go through the plug leads from tower to plug.' },
+  },
+  {
+    id: 'foulPlug8', on: 'engine8', effect: 'cylinder', worn: 'plug', places: 8, page: 'cylinders',
+    what: (_n, c) => `The spark plug of cylinder ${c} is fouled and makes no spark`,
+    proof: { mode: 'program', on: true, text: (_n, _r, _g, c) => `Nobody misses cylinder ${c} when the cap is pulled off its plug, its lead is good, and the plug itself is black and wet.` },
+    fix: () => 'Ignition off, take a new spark plug from your bag and set it on that cylinder.',
+    help: { nudge: 'Let it run, and pull the caps off the plugs one after the other. Nobody misses the lazy ones.', look: 'Look at the plugs themselves: click one with the engine standing still.' },
   },
 );

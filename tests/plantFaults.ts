@@ -11,7 +11,7 @@ import { Rng } from '../src/sim/rng';
 const start = (job: JobData, seed = 3) => { const b = new Bench({ seed }), tags = layOut(b, job.start); return { b, tags }; };
 
 /** Every fault of these jobs, at every place it can be. Several test files share it, so that they run side by side; part [0, 2] is the first of two halves. */
-export const checkFaults = (jobs: number[], [part, parts] = [0, 1]) => describe.each(ENGINEER.filter((_, i) => jobs.includes(i + 1)))('faults in $id $title', (job) => {
+export const checkFaults = (jobs: number[], [part, parts] = [0, 1]) => describe.each(ENGINEER.filter((j) => jobs.includes(Number(j.id.split('-')[1]))))('faults in $id $title', (job) => {
   const pool = job.faults!.pool, all = candidates(job.start, pool);
   test('healthy it passes, and every kind of fault has somewhere to be', () => {
     expect(judge(start(job).b, job.goal)).toMatchObject({ passed: true, text: '' });

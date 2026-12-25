@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ArmPlan } from './arms';
 import { Clay } from './clay';
 import { FONT, HAND_FONT, PAINT, PRINT } from './look';
 import { Professor } from './professor';
@@ -54,19 +55,18 @@ export class Tilo extends Professor {
     return c.mesh(0.075, { shadow: false });
   }
 
+  protected override arms(): ArmPlan {
+    const mug = new Sculpt().cyl(0.24, 0.22, 0.46, PAINT.mug, { p: [-0.5, -1.52, 1.24] }, 20).cyl(0.21, 0.21, 0.02, { colour: 0x33201a, surface: 'plastic' }, { p: [-0.5, -1.295, 1.24] }, 20).ring(0.13, 0.035, PAINT.mug, { p: [-0.24, -1.52, 1.26], r: [0, 0.3, 0] }, 16).mesh({ shadow: false });
+    return { shoulders: [[-1.0, -1.0, -0.06], [1.02, -0.96, -0.06]], rest: [[-0.66, -1.62, 1.1], [1.36, -0.5, 0.95]], upper: 1.02, fore: 1.02, thick: [0.31, 0.24, 0.15], sleeve: PAINT.polo, skin: PAINT.tiloSkin, covered: 0, clap: -0.1, props: [mug] };
+  }
+
   protected override buildBody() {
-    const { tiloSkin: skin, polo, poloDark } = PAINT, c = new Clay();
+    const { polo, poloDark } = PAINT, c = new Clay();
     c.ball([0, -1.95, -0.06], [0.95, 1.65, 0.6], polo)
       .limb([-0.3, -0.72, -0.1], [-0.98, -0.98, -0.1], 0.3, 0.32, polo, { blend: 0.18 }).limb([0.3, -0.72, -0.1], [1.0, -0.94, -0.1], 0.3, 0.32, polo, { blend: 0.18 })
-      .limb([-1.0, -1.02, -0.06], [-1.14, -1.5, 0.06], 0.31, 0.33, polo, { blend: 0.06 }).limb([1.02, -0.98, -0.06], [1.16, -1.46, 0.1], 0.31, 0.33, polo, { blend: 0.06 })
-      .limb([-0.32, -0.66, 0.3], [0.02, -0.98, 0.5], 0.09, 0.07, poloDark, { blend: 0.03 }).limb([0.34, -0.64, 0.3], [0.04, -0.98, 0.5], 0.09, 0.07, poloDark, { blend: 0.03 })
-      // one arm holds a mug, the other a finger in the air: "just quickly"
-      .limb([-1.14, -1.55, 0.1], [-0.72, -1.7, 0.86], 0.19, 0.15, skin, { blend: 0.05 }).ball([-0.66, -1.66, 0.96], [0.2, 0.2, 0.18], skin, { blend: 0.06 })
-      .limb([1.18, -1.5, 0.14], [1.36, -0.86, 0.72], 0.19, 0.14, skin, { blend: 0.05 }).ball([1.36, -0.7, 0.78], [0.18, 0.2, 0.15], skin, { blend: 0.06 })
-      .limb([1.31, -0.58, 0.8], [1.28, -0.16, 0.86], 0.07, 0.055, skin, { blend: 0.03 }).limb([1.44, -0.6, 0.86], [1.42, -0.72, 0.98], 0.07, 0.06, skin, { blend: 0.02 }).limb([1.34, -0.68, 0.92], [1.34, -0.8, 0.98], 0.07, 0.06, skin, { blend: 0.02 });
+      .limb([-0.32, -0.66, 0.3], [0.02, -0.98, 0.5], 0.09, 0.07, poloDark, { blend: 0.03 }).limb([0.34, -0.64, 0.3], [0.04, -0.98, 0.5], 0.09, 0.07, poloDark, { blend: 0.03 });
     const body = new THREE.Group();
     body.add(c.mesh(0.1, { shadow: false }), new Sculpt()
-      .cyl(0.24, 0.22, 0.46, PAINT.mug, { p: [-0.52, -1.5, 1.14] }, 20).cyl(0.21, 0.21, 0.02, { colour: 0x33201a, surface: 'plastic' }, { p: [-0.52, -1.275, 1.14] }, 20).ring(0.13, 0.035, PAINT.mug, { p: [-0.26, -1.5, 1.16] }, 14)
       .rod([[-0.3, -0.62, 0.28], [-0.16, -1.1, 0.58], [0.02, -1.62, 0.72]], 0.035, PAINT.oxblood).rod([[0.32, -0.6, 0.28], [0.2, -1.1, 0.58], [0.04, -1.62, 0.72]], 0.035, PAINT.oxblood)
       .mesh({ shadow: false }));
     const stick = (w: number, h: number, at: [number, number, number], turn: [number, number, number], bg: string, words: string[], hand = true) => {

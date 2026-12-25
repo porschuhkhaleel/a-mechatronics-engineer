@@ -13,7 +13,7 @@ export const MAT = { minX: -4.9, maxX: 4.7, minZ: -2.1, maxZ: 4.0 };
 
 const SLOTS = 6, SLOT = 1.66;
 /** What fits on a drawer label. */
-const shortName = (s: PartSpec) => (s.kind === 'switch' ? (s.amps ? 'Switch, 0.5 A' : 'Switch') : s.kind === 'fuse' ? `Fuse ${s.amps} A` : s.kind === 'gear' ? `${s.teeth} teeth` : s.kind === 'transistor' ? 'Transistor' : s.kind === 'bearing' ? 'Bearing' : s.kind === 'hbridge' ? 'H-bridge' : s.kind === 'relay' ? 'Relay' : partName(s));
+export const shortName = (s: PartSpec) => (s.kind === 'switch' ? (s.amps ? 'Switch, 0.5 A' : 'Switch') : s.kind === 'fuse' ? `Fuse ${s.amps} A` : s.kind === 'gear' ? `${s.teeth} teeth` : s.kind === 'transistor' ? 'Transistor' : s.kind === 'bearing' ? 'Bearing' : s.kind === 'hbridge' ? 'H-bridge' : s.kind === 'relay' ? 'Relay' : partName(s));
 export interface Bin { spec: PartSpec; group: THREE.Group; lift: number; hot: boolean }
 
 /** Dark smudges baked under things that never move: x, z, half width, half depth. */

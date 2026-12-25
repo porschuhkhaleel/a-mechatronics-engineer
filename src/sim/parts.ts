@@ -5,6 +5,7 @@ import { BELT, BUTTON_OHMS, COIL, HORN, LAMP, MIXER, PLC, PSU, PWM, SENSOR } fro
 import { FUSES3, ISOLATOR, CONTACTOR, MOTOR3, OVERLOAD } from '../content/plantData';
 import { MACHINES } from '../content/machines';
 import { atEnd, type Fit, type Run } from './mechanics';
+import { ACCU, CAR, FLAT_ACCU, FIRING_ORDER } from '../content/engineData';
 import type { Rod } from './air';
 import { INPUTS, OUTPUTS, type Live, type Memory, type Rung } from './plc';
 import { contacts, isPower, loads } from './plant';
@@ -14,7 +15,7 @@ import type { Element } from './solver';
 export type PartSpec =
   | { kind: 'battery9v' }
   /** amps: only for a dainty one that burns above that. */
-  | { kind: 'switch'; amps?: number }
+  | { kind: 'switch'; amps?: number; /** What it says on it, when it is not just a switch. */ label?: string }
   | { kind: 'resistor'; ohms: number }
   | { kind: 'led'; colour: LedColour }
   | { kind: 'battery12v' } | { kind: 'fuse'; amps: number } | { kind: 'relay' } | { kind: 'transistor' } | { kind: 'diode' } | { kind: 'hbridge' }
@@ -28,6 +29,9 @@ export type PartSpec =
   | { kind: 'air' } | { kind: 'valve' } | { kind: 'cylinder' } | { kind: 'island' } | { kind: 'gantry' }
   // The factory: 400 V three-phase, and a press for lids.
   | { kind: 'grid' } | { kind: 'isolator' } | { kind: 'fuses'; amps: number } | { kind: 'contactor' } | { kind: 'overload' } | { kind: 'motor3'; machine: string } | { kind: 'press' }
+  // Under a bonnet, on 12 V.
+  | { kind: 'accu' } | { kind: 'engine4' } | { kind: 'engine8' } | { kind: 'distributor' }
+  | { kind: 'plug' } | { kind: 'coil' } | { kind: 'injector' } | { kind: 'gasket' }
   // Spares that go onto a machine, not into the circuit.
   | { kind: 'reed' } | { kind: 'gear'; teeth: number } | { kind: 'weight'; kg: number } | { kind: 'bearing' };
 export type Kind = PartSpec['kind'];
@@ -42,6 +46,8 @@ export type Go =
   | { kind: 'gantry'; x: Rod; z: Rod; grip: number; gripBar: number; tray: boolean; next: number; held: boolean; slipping: number; placed: number; dropped: number; crashed: boolean }
   /** held: seconds the lid has been pressed down. */
   | { kind: 'press'; rod: Rod; held: number; lidded: number; loose: number }
+  /** fires: which cylinders burn anything. heat: °C at each exhaust port. bar: the best squeeze of each cylinder. */
+  | { kind: 'engine'; rpm: number; angle: number; cranking: boolean; fires: boolean[]; heat: number[]; bar: number[]; /** Seconds since it last turned: that long the gauge has kept its reading. */ rest: number }
   | { kind: 'air'; tank: number; pumping: boolean; gauge: number; flow: number };
 
 export interface Part {
@@ -78,6 +84,8 @@ export interface Part {
   on?: boolean[];
   /** The one pin that hidden damage has silenced, where a part has several. */
   dead?: string;
+  /** An engine: what is worn out where, such as coil3, and the cylinders whose coil or lead is pulled off by hand. */
+  bad?: string[]; off?: number[];
   /** Three-pole parts: which poles are burnt through. */
   blown?: boolean[];
   /** A padlock through the handle of the isolator. */
@@ -89,15 +97,20 @@ export interface Part {
   program?: Rung[]; memory?: Memory; live?: Live[];
   go?: Go;
 }
-export const isBattery = (p: { spec: PartSpec }) => p.spec.kind === 'battery9v' || p.spec.kind === 'battery12v' || p.spec.kind === 'psu';
+export const isBattery = (p: { spec: PartSpec }) => p.spec.kind === 'battery9v' || p.spec.kind === 'battery12v' || p.spec.kind === 'psu' || p.spec.kind === 'accu';
 /** Whether it is a spare for a machine. */
-export const isSpare = (s: PartSpec) => s.kind === 'gear' || s.kind === 'weight' || s.kind === 'bearing' || s.kind === 'reed';
+export const isSpare = (s: PartSpec) => s.kind === 'gear' || s.kind === 'weight' || s.kind === 'bearing' || s.kind === 'reed' || s.kind === 'plug' || s.kind === 'coil' || s.kind === 'injector' || s.kind === 'gasket';
 
-export interface TerminalInfo { pin: string; label: string; /** A push-in port for a hose, not a metal loop. */ air?: true }
+export interface TerminalInfo { pin: string; label: string; /** A bolt for a fat lead: two of them joined carry the starter. */ stud?: true; /** A push-in port for a hose, not a metal loop. */ air?: true }
 const port = (pin: string, label: string): TerminalInfo => ({ pin, label, air: true });
 const PLUS_MINUS = (plus: string, minus: string): TerminalInfo[] => [{ pin: '+', label: plus }, { pin: '-', label: minus }];
 
 const three = (label: string, pins: string[]): TerminalInfo[] => pins.map((pin) => ({ pin, label: `${label} ${pin}` }));
+
+const engineBlock: TerminalInfo[] = [
+  { pin: '15', label: 'Engine, 12 V with the ignition on' }, { pin: '31', label: 'Engine block, battery minus', stud: true }, { pin: '30', label: 'Starter, thick lead from battery plus', stud: true },
+  { pin: '50', label: 'Starter, start signal' }, { pin: 'P', label: 'Petrol pump, 12 V' },
+];
 
 /** The first two are the ends that state() reports on. */
 export const TERMINALS: Record<Kind, TerminalInfo[]> = {
@@ -112,7 +125,11 @@ export const TERMINALS: Record<Kind, TerminalInfo[]> = {
   diode: [{ pin: 'a', label: 'Diode, plain end' }, { pin: 'k', label: 'Diode, end with the ring' }],
   hbridge: [{ pin: '+', label: 'Bridge supply plus (+)' }, { pin: '-', label: 'Bridge supply minus (−)' }, { pin: 'm1', label: 'Motor output M1' }, { pin: 'm2', label: 'Motor output M2' }],
   motor: [{ pin: '+', label: 'Motor, red terminal' }, { pin: '-', label: 'Motor, black terminal' }],
-  gear: [], weight: [], bearing: [], reed: [],
+  gear: [], weight: [], bearing: [], reed: [], plug: [], coil: [], injector: [], gasket: [],
+  accu: [{ pin: '+', label: 'Battery plus (+)', stud: true }, { pin: '-', label: 'Battery minus (−)', stud: true }],
+  engine4: [...engineBlock, ...[1, 2, 3, 4].map((n) => ({ pin: `k${n}`, label: `Coil of cylinder ${n}, switched side` })), ...[1, 2, 3, 4].map((n) => port(`z${n}`, `Compression of cylinder ${n}`))],
+  engine8: [...engineBlock, ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ pin: `p${n}`, label: `Spark plug of cylinder ${n}` }))],
+  distributor: [{ pin: '15', label: 'Distributor, 12 V' }, ...FIRING_ORDER.map((_, i) => ({ pin: `h${i + 1}`, label: `Distributor tower ${i + 1}: fires ${['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'last'][i]}` }))],
   grid: [{ pin: 'L1', label: 'Incoming, phase L1' }, { pin: 'L2', label: 'Incoming, phase L2' }, { pin: 'L3', label: 'Incoming, phase L3' }, { pin: 'N', label: 'Incoming, neutral N' }, { pin: 'PE', label: 'Protective earth PE' }],
   isolator: [...three('Isolator, incoming', ['L1', 'L2', 'L3']), ...three('Isolator, outgoing', ['T1', 'T2', 'T3'])],
   fuses: [...three('Fuse, incoming', ['1', '3', '5']), ...three('Fuse, outgoing', ['2', '4', '6'])],
@@ -153,6 +170,7 @@ export function nominalValue(spec: PartSpec): number {
     case 'relay': return RELAY.coilOhms;
     case 'motor': return MOTOR.ohms;
     case 'psu': return PSU.volts;
+    case 'accu': return ACCU.volts;
     case 'button': return BUTTON_OHMS;
     default: return 0;
   }
@@ -183,6 +201,16 @@ export function toElements(p: Part, node = (terminal: string) => terminal, on?: 
     case 'diode': return [{ kind: 'diode', id, anode: at('a'), cathode: at('k'), is: DIODE.testAmps / Math.expm1((DIODE.forwardVolts - 0.05) / 0.05), nVt: 0.05, rs: 0.05 }];
     case 'switch': return p.closed ? [link(id, 'a', 'b', p.actual)] : [];
     case 'psu': return p.tripped ? [] : cell(p.actual, PSU.ohms);
+    case 'accu': return p.fault === 'flat' ? cell(FLAT_ACCU.volts, FLAT_ACCU.ohms) : cell(p.actual, ACCU.ohms);
+    case 'engine4': case 'engine8': {
+      const go = p.go?.kind === 'engine' ? p.go : null, { generator: g } = CAR;
+      return [
+        link(id, '15', '31', CAR.brainOhms), link(`${id}:pump`, 'P', '31', CAR.pumpOhms), link(`${id}:solenoid`, '50', '31', CAR.solenoidOhms),
+        ...(go?.cranking ? [link(`${id}:starter`, '30', '31', CAR.starterOhms)] : []),
+        ...(go && go.rpm > g.fromRpm ? [{ kind: 'source', id: `${id}:generator`, plus: at('30'), minus: at('31'), volts: g.volts, ohms: g.ohms } as Element] : []),
+        ...(p.spec.kind === 'engine4' ? [1, 2, 3, 4].filter((n) => !p.bad?.includes(`coil${n}`)).map((n) => link(`${id}:coil${n}`, '15', `k${n}`, CAR.coilOhms)) : []),
+      ];
+    }
     case 'lamp': return [link(id, '1', '2', LAMP.ohms)];
     case 'horn': return [link(id, '+', '-', HORN.ohms)];
     case 'button': return !!p.pressed !== !!p.spec.nc ? [link(id, '1', '2', p.actual)] : [];
@@ -229,8 +257,9 @@ export function pathsOf(p: Part): { id: string; from: string; to: string }[] {
   const { id } = p, [t1, t2] = TERMINALS[p.spec.kind].map((t) => t.pin), through = [{ id, from: t1, to: t2 }];
   const live = (from: string) => (SWITCHED[p.spec.kind] ?? []).flatMap((to, i) => (p.on?.[i] ? [{ id: `${id}:${to}`, from, to }] : []));
   switch (p.spec.kind) {
-    case 'battery9v': case 'battery12v': case 'psu': case 'gear': case 'weight': case 'bearing': case 'reed': case 'cylinder': return [];
+    case 'battery9v': case 'battery12v': case 'psu': case 'accu': case 'distributor': case 'plug': case 'coil': case 'injector': case 'gasket': case 'gear': case 'weight': case 'bearing': case 'reed': case 'cylinder': return [];
     case 'grid': case 'isolator': case 'fuses': case 'motor3': return [];
+    case 'engine4': case 'engine8': return [...through, { id: `${id}:pump`, from: 'P', to: '31' }, { id: `${id}:solenoid`, from: '50', to: '31' }, { id: `${id}:starter`, from: '30', to: '31' }];
     case 'contactor': case 'overload': return [...(p.spec.kind === 'contactor' ? through : []), ...contacts(p).filter((l) => /:n[oc]$/.test(l.id)).map((l) => ({ id: l.id, from: l.a, to: l.b }))];
     case 'plc': return [...INPUTS.map((i) => ({ id: `${id}:${i}`, from: i, to: '0V' })), ...live('24V')];
     case 'sensor': case 'gantry': case 'press': return [...through, ...live('+')];
@@ -286,7 +315,7 @@ export function ohmsText(ohms: number): string {
 export function partName(spec: PartSpec): string {
   switch (spec.kind) {
     case 'battery9v': return BATTERY_9V.name;
-    case 'switch': return spec.amps ? `${SMALL_SWITCH.name}, ${spec.amps} A` : TOGGLE_SWITCH.name;
+    case 'switch': return spec.label ? spec.label : spec.amps ? `${SMALL_SWITCH.name}, ${spec.amps} A` : TOGGLE_SWITCH.name;
     case 'resistor': return `${ohmsText(spec.ohms)} resistor`;
     case 'led': return LEDS[spec.colour].name;
     case 'battery12v': return BATTERY_12V.name;
@@ -321,5 +350,13 @@ export function partName(spec: PartSpec): string {
     case 'overload': return OVERLOAD.name;
     case 'motor3': return MACHINES[spec.machine].name;
     case 'press': return 'Lid press';
+    case 'accu': return ACCU.name;
+    case 'engine4': return 'Four-cylinder engine';
+    case 'engine8': return 'V8 engine';
+    case 'distributor': return 'Distributor';
+    case 'plug': return 'Spark plug';
+    case 'coil': return 'Ignition coil';
+    case 'injector': return 'Injector';
+    case 'gasket': return 'Head gasket';
   }
 }

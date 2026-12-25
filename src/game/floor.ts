@@ -11,21 +11,26 @@ import type { PartPlan } from '../sim/layout';
 
 const HALF: [number, number, number] = [-Math.PI / 2, 0, 0], TALL = 1.35;
 /** Where the boss stands, by place: to the right, out of the wall, and how far down. */
-const BOSS: Partial<Record<PlaceId, [number, number, number]>> = { motor: [20.57, 12.45, 8.4], drive: [20.97, 12.45, 6.4], air: [57.77, 12.45, 1.9] }, AT_CABINET: [number, number, number] = [18.57, 12.45, 1.9];
-/** The drawers move over to the left, and Mozi has the right end of the shelf with her jar. */
-const RACK = -3.35, CAT = -3.7, JAR = -4.6;
+/** Beside an engine you stand further back, so whoever is boss does too. */
+const AT_ENGINE: [number, number, number] = [37.6, 12.45, 2.7];
+const BOSS: Partial<Record<PlaceId, [number, number, number]>> = { panel: [21.6, 12.45, 1.9], motor: [20.57, 12.45, 8.4], drive: [20.97, 12.45, 6.4], air: [57.77, 12.45, 1.9] }, AT_CABINET: [number, number, number] = [18.57, 12.45, 1.9];
+/** Mozi has the warm top of the cabinet to herself, with her jar: how far to move them from where they are at a desk. */
+const CAT = -2.9, JAR = -3.2;
+const ON_TOP = new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0)).setPosition(0, 3.7, PLATE.minZ - 0.32);
 /** Degrees the desk is stood up by. */
 const STOOD = 1.05;
 
 /**
  * The factory around the cabinet, and where you stand in it. At a desk all of this is still there but does nothing:
- * the drawers, the meter and Mozi hang on groups that then stay where they are.
+ * the meter and Mozi hang on groups that then stay where they are.
  */
 export class Floor {
   open = false;
   place: PlaceId = 'hall';
   views: Viewpoint[] = [];
-  /** Carries the drawers and Mozi, the meter, and whoever is boss. */
+  /** A van stands here instead of a machine. */
+  garage = false;
+  /** Carries Mozi, the meter, and whoever is boss. */
   readonly shelf = new THREE.Group();
   readonly cart = new THREE.Group();
   readonly rig = new THREE.Group();
@@ -33,7 +38,7 @@ export class Floor {
   private jar = new THREE.Group();
   private hall: Hall | null = null;
 
-  constructor(private stage: Stage, private room: Room, private meter: MeterView, private mozi: Mozi) {
+  constructor(private stage: Stage, private room: Room, private meter: MeterView, private mozi: Mozi, private inBag: (index: number, out: THREE.Vector3) => THREE.Vector3) {
     this.shelf.matrixAutoUpdate = this.cart.matrixAutoUpdate = false;
     this.seat.add(mozi.group); this.jar.add(mozi.jar);
     this.shelf.add(room.rack, this.seat, this.jar); this.cart.add(meter.group);
@@ -46,12 +51,14 @@ export class Floor {
 
   enter(parts: PartPlan[]) {
     const placed = parts.map((p) => ({ spec: p.spec, x: p.x ?? NaN, z: p.z ?? NaN }));
-    if (!this.hall) { this.hall = new Hall(this.stage.shadow.target.texture); this.stage.scene.add(this.hall.group); this.shelf.add(this.hall.shelf); this.cart.add(this.hall.cart); }
+    if (!this.hall) { this.hall = new Hall(this.stage.shadow.target.texture); this.stage.scene.add(this.hall.group); this.cart.add(this.hall.cart); }
     site.wall = this.open = true;
     this.views = viewpoints(placed);
-    this.hall.furnish(placed.some((p) => p.spec.kind === 'press' || p.spec.kind === 'air'), placed.some((p) => p.spec.kind === 'motor3'));
+    const engine = placed.find((p) => p.spec.kind === 'engine4' || p.spec.kind === 'engine8');
+    this.hall.furnish(placed.some((p) => p.spec.kind === 'press' || p.spec.kind === 'air'), placed.some((p) => p.spec.kind === 'motor3'), engine ? { lorry: engine.spec.kind === 'engine8', beside: regionAt(placed.find((p) => p.spec.kind === 'switch')?.x ?? 0) === 'machine' } : null);
+    this.garage = !!engine;
     this.stage.shadeless.splice(0, 99, this.shelf, this.cart, this.rig);
-    this.seat.position.x = CAT; this.jar.position.x = JAR; this.room.rack.position.x = RACK;
+    this.seat.position.x = CAT; this.jar.position.x = JAR; this.room.rack.visible = false; // the parts are in your bag
     this.rig.rotation.set(...HALF); this.rig.scale.setScalar(TALL);
     this.go('hall'); this.rig.position.set(...(BOSS[this.place] ?? AT_CABINET));
     this.show();
@@ -60,13 +67,13 @@ export class Floor {
     if (!this.open) return;
     site.wall = this.open = false; this.views = []; this.place = 'hall';
     this.stage.stand(null); this.stage.shadeless.length = 0;
-    this.seat.position.x = this.jar.position.x = this.room.rack.position.x = 0;
+    this.seat.position.x = this.jar.position.x = 0; this.room.rack.visible = true;
     this.rig.position.set(0, 0, 0); this.rig.rotation.set(0, 0, 0); this.rig.scale.setScalar(1);
     this.show(); this.follow(0);
   }
   private show() {
     const { hall } = this;
-    if (hall) hall.group.visible = hall.shelf.visible = hall.cart.visible = this.open;
+    if (hall) hall.group.visible = hall.cart.visible = this.open;
     this.meter.shown3d = !this.far;
     this.cart.visible = !this.far;
   }
@@ -90,16 +97,19 @@ export class Floor {
   /** Brings everything along that travels with you. After the camera has moved. */
   follow(dt: number) {
     const { stage, shelf, cart, rig } = this;
-    shelf.matrix.copy(stage.shelf); cart.matrix.copy(stage.kit); this.meter.frame.copy(stage.kit);
+    if (this.open) shelf.matrix.copy(ON_TOP); else shelf.matrix.identity(); cart.matrix.copy(stage.kit); this.meter.frame.copy(stage.kit);
     this.meter.stood = this.open ? STOOD : 0; this.meter.size = stage.size;
     for (const g of [shelf, cart]) { g.matrixWorldNeedsUpdate = true; if (!dt) g.updateMatrixWorld(true); }
     if (!this.open) return;
-    const at = BOSS[this.place] ?? AT_CABINET;
+    const at = this.garage && this.place === 'motor' ? AT_ENGINE : BOSS[this.place] ?? AT_CABINET;
     rig.position.set(ease(rig.position.x, at[0], 6, dt), ease(rig.position.y, at[1], 6, dt), ease(rig.position.z, at[2], 6, dt));
     rig.updateMatrixWorld();
   }
   /** Moves a point beside Mozi, given as if she sat at the desk, to where it is. */
   besideMozi(p: THREE.Vector3) { return this.seat.localToWorld(p.add(this.mozi.group.position)); }
-  /** The same for a point above a drawer. */
-  drawer(index: number, y: number, out = new THREE.Vector3()) { const { position: p } = this.room.bins[index].group; return this.room.rack.localToWorld(out.set(p.x, y, p.z)); }
+  /** Above a drawer; in the factory the parts are in your bag, so there it is wherever the bag shows it. */
+  drawer(index: number, y: number, out = new THREE.Vector3()) {
+    if (this.open) return this.inBag(index, out);
+    const { position: p } = this.room.bins[index].group; return this.room.rack.localToWorld(out.set(p.x, y, p.z));
+  }
 }
