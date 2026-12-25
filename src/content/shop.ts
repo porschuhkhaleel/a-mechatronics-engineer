@@ -25,6 +25,5 @@ export const GOODS: Goods[] = [
   { id: 'gloveLeather', kind: 'gloves', name: 'Leather gloves', price: 25, text: 'Thick, stitched, and worn in by somebody else. Only for looks.' },
   { id: 'gloveBlue', kind: 'gloves', name: 'Blue rubber gloves', price: 15, text: 'Very clean, very serious. Only for looks.' },
   { id: 'duck', kind: 'desk', name: 'Rubber duck', price: 20, text: 'Explain your circuit to it. It never interrupts.' },
-  { id: 'robot', kind: 'desk', name: 'Tin robot', price: 35, text: 'Does nothing. Does it with dignity.' },
 ];
 export const goods = (id: string) => GOODS.find((g) => g.id === id);

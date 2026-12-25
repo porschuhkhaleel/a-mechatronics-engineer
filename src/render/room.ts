@@ -273,15 +273,12 @@ export class Room {
     if (mat.id === this.matId) return;
     this.matId = mat.id; this.desk.map?.dispose(); this.desk.map = deskTexture(mat);
   }
-  /** Only for looks: a duck and a tin robot. */
+  /** Only for looks: a duck. */
   private buildTrinkets() {
     const duck = new Clay().ball([0, 0.3, 0], [0.42, 0.28, 0.34], PAINT.duck).ball([-0.34, 0.44, 0], [0.16, 0.13, 0.12], PAINT.duck, { blend: 0.1 }).ball([0.22, 0.68, 0], 0.23, PAINT.duck, { blend: 0.06 }).limb([0.4, 0.66, 0], [0.55, 0.64, 0], 0.075, 0.05, PAINT.beak, { blend: 0.02 }).ball([0.0, 0.36, 0.3], [0.22, 0.13, 0.07], PAINT.duck, { blend: 0.03 }).mesh(0.045);
     const eyes = new Sculpt().ball(0.035, PAINT.black, { p: [0.33, 0.76, 0.17] }).ball(0.035, PAINT.black, { p: [0.33, 0.76, -0.17] }).mesh({ rim: false });
     duck.add(eyes); duck.scale.setScalar(0.95);
-    const s = new Sculpt().box(0.56, 0.62, 0.36, PAINT.tin, { p: [0, 0.72, 0] }, 0.05).box(0.44, 0.34, 0.32, PAINT.tin, { p: [0.02, 1.24, 0], r: [0, 0, 0.05] }, 0.04).box(0.3, 0.2, 0.02, PAINT.oxblood, { p: [0, 0.76, 0.185] }, 0.01).cyl(0.02, 0.02, 0.22, PAINT.steel, { p: [0.06, 1.5, 0], r: [0, 0, -0.2] }, 6).ball(0.05, PAINT.duck, { p: [0.09, 1.62, 0] });
-    for (const x of [-1, 1]) s.box(0.17, 0.4, 0.2, PAINT.darkSteel, { p: [x * 0.15, 0.24, 0] }, 0.03).box(0.21, 0.1, 0.32, PAINT.oxblood, { p: [x * 0.15, 0.06, 0.04] }, 0.03).rod([[x * 0.3, 0.92, 0], [x * 0.44, 0.76, 0.06], [x * 0.42, 0.56, 0.16]], 0.05, PAINT.steel).cyl(0.055, 0.055, 0.04, PAINT.duck, { p: [x * 0.1 + 0.02, 1.28, 0.17], r: [1.57, 0, 0] }, 12).cyl(0.022, 0.022, 0.05, PAINT.black, { p: [x * 0.1 + 0.02, 1.28, 0.18], r: [1.57, 0, 0] }, 8);
-    const robot = s.mesh();
-    this.decor = new DecorView({ duck, robot }); this.group.add(this.decor.group);
+    this.decor = new DecorView({ duck }); this.group.add(this.decor.group);
   }
 
   private label(w: number, h: number, pos: [number, number, number], rot: [number, number, number], pw: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, opts = {}) {

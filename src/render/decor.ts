@@ -5,7 +5,7 @@ import { Sculpt, card, paint } from './sculpt';
 
 /** Where a thing stands, and which way it looks. */
 const STANDS: Record<string, { at: [number, number, number]; turn: number }> = {
-  supply: { at: [-7.45, 1.87, -3.95], turn: 0.24 }, rack: { at: [3.45, 1.89, -5.0], turn: -0.12 }, lamp: { at: [9.5, 0, -3.9], turn: -0.35 },
+  supply: { at: [-8.3, 1.87, -3.75], turn: 0.24 }, rack: { at: [3.45, 1.89, -5.0], turn: -0.12 }, lamp: { at: [9.5, 0, -3.9], turn: -0.35 },
 };
 /** Free wall in every room: the middle of it and the largest picture that fits. */
 const WALLS: Record<string, { at: [number, number]; w: number; h: number }> = { student: { at: [-6.45, 2.95], w: 3.7, h: 2.7 }, intern: { at: [-6.45, 2.95], w: 3.7, h: 2.7 }, junior: { at: [-7.75, 3.3], w: 3.3, h: 2.8 } };
@@ -107,7 +107,7 @@ export class DecorView {
       if (!stand || !(what in this.things || what in MAKERS)) continue;
       if (!this.things[what]) { const made = (this.things[what] = MAKERS[what]()); made.traverse((o) => { o.raycast = () => {}; }); this.group.add(made); }
       const o = this.things[what];
-      o.visible = true; o.position.set(...stand.at); o.rotation.y = stand.turn + (what === 'duck' ? -0.75 : what === 'robot' ? 0.3 : 0);
+      o.visible = true; o.position.set(...stand.at); o.rotation.y = stand.turn + (what === 'duck' ? -0.75 : 0);
     }
     this.ledge.visible = !!places.rack;
     if (lights && !this.lights) this.lights = this.hang();

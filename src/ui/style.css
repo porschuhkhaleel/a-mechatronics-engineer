@@ -34,6 +34,11 @@ body { font-family: "Barlow Semi Condensed", sans-serif; font-weight: 500; color
 kbd { display: inline-block; min-width: 1.35em; margin-right: 0.4em; padding: 0 0.3em; font: inherit; font-size: 0.84em; font-weight: 600; line-height: 1.3; text-align: center; color: #cfc8b6; background: #1f2023; border: 1px solid #55565b; border-bottom-width: 2px; border-radius: 3px; }
 .btn.go kbd, .btn.danger kbd { background: rgba(0, 0, 0, 0.35); border-color: rgba(255, 255, 255, 0.35); color: #fff; }
 
+/* Antar's name. It floats over him, under every panel, and lets every click through. */
+#antar { position: fixed; left: 0; top: 0; padding: 0.05em 0.55em 0.1em; pointer-events: none; font-size: 0.9rem; font-weight: 600; line-height: 1.25; white-space: nowrap; color: #f2ead6; background: rgba(29, 42, 92, 0.92); border: 1px solid rgba(242, 234, 214, 0.45); border-radius: 3px; will-change: transform; }
+#antar::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -4px; border: 4px solid transparent; border-top-color: rgba(242, 234, 214, 0.6); border-bottom: 0; }
+#antar[hidden] { display: none; }
+
 #hud { position: fixed; inset: 0; pointer-events: none; }
 #hud button { pointer-events: auto; }
 .bar, #tools { background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; padding: 5px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.45); }

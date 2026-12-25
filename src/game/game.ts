@@ -5,6 +5,7 @@ import { MACHINES } from '../content/machines';
 import { DESK_AT, FRAMES, LIGHTS_AT, MATS, ORNAMENTS, PICTURE_AT, PLACES as STANDS, earned, onDesk, place, putOut, takeAway, usable, type Decor } from '../content/decor';
 import { GOODS, goods } from '../content/shop';
 import { PAGES, page } from '../content/notebook';
+import { Antar } from '../render/antar';
 import { Mozi, treatModel } from '../render/cat';
 import { Effects } from '../render/fx';
 import { Flow, type Path } from '../render/flow';
@@ -57,6 +58,7 @@ import { actionFor, keyName, keyOf } from '../ui/keys';
 import { Scope } from '../ui/scope';
 import { Attempt } from './attempt';
 import { wayBack } from '../ui/back';
+import { AntarMood } from './antarMood';
 import { CatMood } from './catMood';
 import { ColourPick } from './colourPick';
 import { Demo, type Cue } from './demo';
@@ -171,6 +173,8 @@ export class Game {
   private left = new Hand(-1);
   private mozi = new Mozi();
   private mood = new CatMood();
+  private antar = new Antar();
+  private antarMood = new AntarMood();
   /** A treat between the fingers, and whether it is being held out to her. */
   private treat: { model: THREE.Mesh; given: boolean } | null = null;
   /** The hand is busy petting her: seconds of rubbing so far, where it is on her head, and whether it has arrived there. */
@@ -236,7 +240,7 @@ export class Game {
     this.rings.count = 0; this.rings.renderOrder = 5; this.rings.frustumCulled = false; this.rings.raycast = () => {};
     this.meter = new MeterView(scene);
     this.fx = new Effects(scene);
-    this.floor = new Floor(this.stage, this.room, this.meter, this.mozi, (i, out) => this.inBag(i, out));
+    this.floor = new Floor(this.stage, this.room, this.meter, this.mozi, this.antar, (i, out) => this.inBag(i, out));
     this.floor.rig.add(this.professor.group);
     scene.add(this.clamp, this.gauge.group);
     canvas.classList.add('titled');
@@ -1647,6 +1651,12 @@ export class Game {
     this.mozi.hoverJar(this.hover.kind === 'treats');
   }
 
+  /** He does what he likes. His name goes wherever he goes. */
+  private updateAntar(dt: number) {
+    this.antarMood.update(dt, this.calm); this.antar.update(dt, this.time, this.antarMood, this.calm);
+    this.hud.nameTag(this.started ? this.project(this.antar.above(new THREE.Vector3())) : null); // the title card covers him
+  }
+
   // ---- parts ----
 
   private takeFromBin(index: number) {
@@ -2030,7 +2040,7 @@ export class Game {
     if (this.started) { this.updateTasks(dt); this.updateLesson(dt); }
     this.updateTools(dt);
     this.updateFlow(dt);
-    this.updateMozi(dt);
+    this.updateMozi(dt); this.updateAntar(dt);
     this.updateHands(dt);
     this.room.update(dt); this.room.decor.update(this.time, this.calm);
     this.dismissProfessor();

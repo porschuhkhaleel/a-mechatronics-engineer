@@ -15,7 +15,7 @@ export interface Ornament { id: string; name: string; at: number; /** Bought in 
 export const ORNAMENTS: Ornament[] = [
   { id: 'cactus', name: 'Cactus', at: 8 }, { id: 'books', name: 'Stack of old books', at: 8 }, { id: 'globe', name: 'Snow globe', at: 11 },
   { id: 'trophy', name: 'Golden gear', at: 14 }, { id: 'lava', name: 'Lava lamp', at: 18 }, { id: 'tower', name: 'Signal tower', at: 22 },
-  { id: 'duck', name: 'Rubber duck', at: 0, shop: true, home: 'rack' }, { id: 'robot', name: 'Tin robot', at: 0, shop: true, home: 'supply' },
+  { id: 'duck', name: 'Rubber duck', at: 0, shop: true, home: 'rack' },
 ];
 /** base: the mat itself, worn: where everybody's elbows have been. */
 export const MATS = [

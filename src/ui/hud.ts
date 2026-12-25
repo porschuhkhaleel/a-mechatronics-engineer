@@ -366,6 +366,13 @@ export class Hud {
     this.open('lessons-box');
     $('lessons-box').dataset.must = ''; // one of the buttons says where to go next
   }
+  /** at: the point just above Antar's head. Out of the picture he has no name tag, and it never leaves the picture while he is in it. */
+  nameTag(at: { x: number; y: number } | null) {
+    const tag = $('antar'), out = !at || at.x < -20 || at.x > innerWidth + 20 || at.y < -60 || at.y > innerHeight; if (tag.hidden !== out) tag.hidden = out; if (!at || out) return;
+    // In a small window the list of what to do reaches over his head: then his name hangs right under the list.
+    const list = $('tasks').getBoundingClientRect(), under = list.height && at.x - tag.offsetWidth / 2 < list.right + 4 ? list.bottom + tag.offsetHeight + 4 : 0;
+    tag.style.transform = `translate(-50%, -100%) translate(${at.x.toFixed(1)}px, ${Math.max(28, under, at.y - 5).toFixed(1)}px)`;
+  }
   /** Bouncing arrows at the things a tutorial talks about. */
   /** Factory or desk: what the buttons are for. */
   atFactory(on: boolean) { $('hud').classList.toggle('factory', on); $('btn-decorate').hidden = on; if (!on) this.spots([], false); }

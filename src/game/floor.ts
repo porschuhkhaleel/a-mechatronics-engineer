@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AIR_PLATE, FLOOR, PLATE, placeFor, regionAt, viewpoints, type Bounds, type PlaceId, type Viewpoint } from '../content/viewpoints';
+import type { Antar } from '../render/antar';
 import type { Mozi } from '../render/cat';
 import { Hall } from '../render/hall';
 import type { MeterView } from '../render/meterView';
@@ -38,10 +39,10 @@ export class Floor {
   private jar = new THREE.Group();
   private hall: Hall | null = null;
 
-  constructor(private stage: Stage, private room: Room, private meter: MeterView, private mozi: Mozi, private inBag: (index: number, out: THREE.Vector3) => THREE.Vector3) {
+  constructor(private stage: Stage, private room: Room, private meter: MeterView, private mozi: Mozi, private antar: Antar, private inBag: (index: number, out: THREE.Vector3) => THREE.Vector3) {
     this.shelf.matrixAutoUpdate = this.cart.matrixAutoUpdate = false;
     this.seat.add(mozi.group); this.jar.add(mozi.jar);
-    this.shelf.add(room.rack, this.seat, this.jar); this.cart.add(meter.group);
+    this.shelf.add(room.rack, this.seat, this.jar, antar.group); this.cart.add(meter.group);
     stage.scene.add(this.shelf, this.cart, this.rig);
   }
 
@@ -58,7 +59,7 @@ export class Floor {
     this.hall.furnish(placed.some((p) => p.spec.kind === 'press' || p.spec.kind === 'air'), placed.some((p) => p.spec.kind === 'motor3'), engine ? { lorry: engine.spec.kind === 'engine8', beside: regionAt(placed.find((p) => p.spec.kind === 'switch')?.x ?? 0) === 'machine' } : null);
     this.garage = !!engine;
     this.stage.shadeless.splice(0, 99, this.shelf, this.cart, this.rig);
-    this.seat.position.x = CAT; this.jar.position.x = JAR; this.room.rack.visible = false; // the parts are in your bag
+    this.seat.position.x = CAT; this.jar.position.x = JAR; this.antar.stand('cabinet'); this.room.rack.visible = false; // the parts are in your bag
     this.rig.rotation.set(...HALF); this.rig.scale.setScalar(TALL);
     this.go('hall'); this.rig.position.set(...(BOSS[this.place] ?? AT_CABINET));
     this.show();
@@ -67,7 +68,7 @@ export class Floor {
     if (!this.open) return;
     site.wall = this.open = false; this.views = []; this.place = 'hall';
     this.stage.stand(null); this.stage.shadeless.length = 0;
-    this.seat.position.x = this.jar.position.x = 0; this.room.rack.visible = true;
+    this.seat.position.x = this.jar.position.x = 0; this.antar.stand('desk'); this.room.rack.visible = true;
     this.rig.position.set(0, 0, 0); this.rig.rotation.set(0, 0, 0); this.rig.scale.setScalar(1);
     this.show(); this.follow(0);
   }

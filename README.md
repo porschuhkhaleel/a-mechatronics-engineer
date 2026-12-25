@@ -13,7 +13,9 @@ Since then: the mouse does everything, and players can give a key to whatever th
 (`src/sim/moves.ts` works out the steps, `src/game/demo.ts` performs them on the real bench), a picture for the wall and
 things for the desk (`src/content/decor.ts`), and a test page (in the menu) that tries out the main functions without saving anything.
 A first launch starts with two short multimeter tutorials; the Tutorial button brings them back at any time. Mozi the cat is
-pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`).
+pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`). So is Antar, the robot
+on the bench supply (on top of the cabinet in the factory): he jumps, twists and dances when he feels like it, and nothing can be
+done with him. Each move is one line in `src/game/antarMood.ts`; the model is `src/render/antar.ts`.
 
 Hints read the bench as it stands (`src/sim/hints.ts`); a second click offers the job's `solution`
 from `src/content/jobs.ts`. Notes and progress are kept in this

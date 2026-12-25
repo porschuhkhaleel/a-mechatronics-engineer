@@ -29,6 +29,8 @@ function clean(raw: unknown): Progress {
   for (const k of ['pages', 'owned', 'using', 'opened', 'lessons'] as const) p[k] = [...new Set(words(raw[k]))];
   p.using = p.using.filter((id) => p.owned.includes(id));
   if (typeof raw.money === 'number' && raw.money > 0 && Number.isFinite(raw.money)) p.money = Math.floor(raw.money);
+  // The tin robot is not for sale any more: Antar moved in, and he costs nothing. Here is what it cost.
+  if (p.owned.includes('robot')) { p.owned = p.owned.filter((id) => id !== 'robot'); p.using = p.using.filter((id) => id !== 'robot'); p.money += 35; }
   if (isObject(raw.jobs)) for (const [id, r] of Object.entries(raw.jobs)) {
     if (!isObject(r) || !Array.isArray(r.stars)) continue;
     p.jobs[id] = { stars: [0, 1, 2].map((i) => (r.stars as unknown[])[i] === true) as Stars, plays: typeof r.plays === 'number' && r.plays > 0 ? Math.floor(r.plays) : 1 };
