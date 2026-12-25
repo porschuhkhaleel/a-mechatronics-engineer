@@ -58,7 +58,7 @@ export const FAULTS: FaultData[] = [
     id: 'reversedLed', on: 'led', effect: 'swapped', page: 'polarity',
     what: (n) => `${cap(n)} is in backwards`,
     proof: { mode: 'dcv', on: true, text: (n, read) => `With the switch on, the long leg of ${n} sits at ${read} against its short leg. The minus sign means it is being pushed backwards.` },
-    fix: (n, plugged) => (plugged ? `Turn ${n} around, so its long leg faces battery plus: point at it and press R.` : `Swap the two leads on ${n}, so its long leg faces battery plus.`),
+    fix: (n, plugged) => (plugged ? `Turn ${n} around, so its long leg faces battery plus: pick it up, scroll until it points the other way, and plug it back in.` : `Swap the two leads on ${n}, so its long leg faces battery plus.`),
   },
   {
     id: 'deadLed', on: 'led', effect: 'open', page: 'gap',

@@ -1,6 +1,7 @@
 // Browser play-through helper for development: drives the real game with real pointer events.
 // Load it from the dev server with: await import('/tests/play/drive.js')
 const g = window.game, canvas = document.getElementById('view');
+g.hud.settings.keys = { ...(await import('/src/ui/keys.ts')).SUGGESTED_KEYS }; g.hud.applySettings(); // the helper likes keys, players choose their own
 const fire = (type, p, button = 0) => (type === 'pointerdown' ? canvas : window).dispatchEvent(
   new PointerEvent(type, { clientX: p.x, clientY: p.y, button, bubbles: true }));
 export const step = (seconds) => { for (let t = 0; t < seconds; t += 1 / 60) { g.update(1 / 60); g.stage.scene.updateMatrixWorld(); } };
@@ -206,9 +207,9 @@ export const stroke = (seconds, release = true) => {
   for (let t = 0; t < seconds; t += 1 / 60) { fire('pointermove', { x: c.x + Math.sin(t * 5) * 20, y: c.y + Math.cos(t * 5) * 12 }); step(1 / 60); }
   if (release) fire('pointerup', c);
 };
-/** Pets Mozi the way a player does: pointer on her, then F. Returns how close the hand kept to the fur. */
+/** Pets Mozi the way a player does: with a click. Returns how close the hand kept to the fur. */
 export const petKey = (seconds = 5) => {
-  move(cat()); const offer = document.getElementById('pet').textContent; key('f'); const gaps = [];
+  move(cat()); const offer = document.getElementById('pet').textContent; click(cat()); const gaps = [];
   for (let t = 0; t < seconds && g.petting; t += 1 / 60) { step(1 / 60); if (g.petting?.on) gaps.push(g.right.gap(g.mozi.feel())); }
   return { offer, min: Math.min(...gaps).toFixed(3), max: Math.max(...gaps).toFixed(3) };
 };
@@ -250,3 +251,16 @@ export const mend = () => g.faults.map((f) => {
 });
 /** Restarts the job until it has this fault. */
 export const withFault = (n, id) => { delete g.progress.jobs[`student-${n}`]; for (let i = 0; i < 80; i++) { g.layJob(`student-${n}`); if (g.faults.some((f) => f.fault.id === id)) break; } step(1); return g.faults.map((f) => f.what); };
+/** Mozi from close by, at several moments of a stretch, side by side on top of the page. */
+export const catSheet = async (moments = [0, 0.08, 0.15, 0.22, 0.3, 0.5, 0.76, 0.86, 0.95], from = [3.4, 5.2, 4.2]) => {
+  const r = g.stage.renderer, main = g.stage.camera, cam = main.clone();
+  document.getElementById('sheet')?.remove();
+  const box = document.createElement('div'); box.id = 'sheet'; box.style.cssText = 'position:fixed;inset:0;z-index:99;background:#000;display:grid;grid-template-columns:repeat(3,1fr);gap:4px'; box.onclick = () => box.remove();
+  for (const m of moments) {
+    g.mood.stretching = { time: m * 7.5, rate: 0 }; step(0.6);
+    cam.position.set(...from); cam.fov = 26; cam.lookAt(7.2, 1.1, -3.3); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    r.render(g.stage.scene, cam);
+    const c = document.createElement('canvas'); c.width = 480; c.height = 270; c.getContext('2d').drawImage(r.domElement, 0, 0, 480, 270); c.style.cssText = 'width:100%;height:100%;object-fit:contain'; box.append(c);
+  }
+  g.mood.stretching = null; document.body.append(box);
+};

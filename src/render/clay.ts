@@ -2,8 +2,11 @@ import * as THREE from 'three';
 import { solid, surfaceId, type Finish } from './look';
 import { boxUv, dress, type Dress } from './sculpt';
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 interface Lump { dist: (x: number, y: number, z: number) => number; colour: THREE.Color; surface: number; blend: number; cut: boolean; min: V3; max: V3 }
+
+/** A lump written down, for anything that has to be built in more than one pose. */
+export type Part = { finish: Finish; blend: number } & ({ kind: 'ball'; p: V3; r: V3; rot: V3 } | { kind: 'limb'; a: V3; b: V3; ra: number; rb: number });
 
 /** Optional repaint of a surface point: return a finish to replace the modelled one, or null to keep it. */
 export type Repaint = (p: THREE.Vector3, colour: THREE.Color) => void;
@@ -14,6 +17,11 @@ export type Repaint = (p: THREE.Vector3, colour: THREE.Color) => void;
  */
 export class Clay {
   private lumps: Lump[] = [];
+  static of(parts: Part[]): Clay {
+    const c = new Clay();
+    for (const p of parts) if (p.kind === 'ball') c.ball(p.p, p.r, p.finish, { rot: p.rot, blend: p.blend }); else c.limb(p.a, p.b, p.ra, p.rb, p.finish, { blend: p.blend });
+    return c;
+  }
 
   private push(dist: Lump['dist'], finish: Finish, blend: number, cut: boolean, min: V3, max: V3) {
     this.lumps.push({ dist, colour: new THREE.Color(finish.colour), surface: surfaceId(finish.surface), blend, cut, min, max });
@@ -54,7 +62,8 @@ export class Clay {
     return d;
   }
 
-  private tint(p: THREE.Vector3, out: THREE.Color): number {
+  /** Mixes the colours of the lumps around this point into out, and returns the surface. */
+  tint(p: THREE.Vector3, out: THREE.Color): number {
     let d = 1e3, surface = 0;
     for (const l of this.lumps) {
       const e = l.dist(p.x, p.y, p.z), k = l.blend;

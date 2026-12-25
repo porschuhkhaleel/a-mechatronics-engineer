@@ -6,9 +6,9 @@ full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs fro
 **Status:** milestone 4. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
 fuses, relays, flyback diodes, an H-bridge, belts and bearings) and Junior engineer rank (eight jobs on 24 V: sensors,
 PWM, a PLC with a ladder editor, compressed air, a pick-and-place station), with pay, experience and a tool shop.
-Since then: hotkeys for everything on screen (`src/ui/keys.ts`; every button shows its key), "Solve it for me"
+Since then: the mouse does everything, and players can give a key to whatever they like (`src/ui/keys.ts`), "Solve it for me"
 (`src/sim/moves.ts` works out the steps, `src/game/demo.ts` performs them on the real bench), a picture for the wall and
-things for the desk (`src/content/decor.ts`), and a test page (K) that tries out the main functions without saving anything.
+things for the desk (`src/content/decor.ts`), and a test page (in the menu) that tries out the main functions without saving anything.
 A first launch starts with two short multimeter tutorials; the Tutorial button brings them back at any time. Mozi the cat is
 pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`).
 

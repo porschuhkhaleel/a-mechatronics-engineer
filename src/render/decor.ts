@@ -5,7 +5,7 @@ import { Sculpt, card, paint } from './sculpt';
 
 /** Where a thing stands, and which way it looks. */
 const STANDS: Record<string, { at: [number, number, number]; turn: number }> = {
-  supply: { at: [-7.45, 1.87, -3.95], turn: 0.24 }, rack: { at: [3.45, 1.89, -5.0], turn: -0.12 }, lamp: { at: [9.2, 0, -2.8], turn: -0.35 },
+  supply: { at: [-7.45, 1.87, -3.95], turn: 0.24 }, rack: { at: [3.45, 1.89, -5.0], turn: -0.12 }, lamp: { at: [9.5, 0, -3.9], turn: -0.35 },
 };
 /** Free wall in every room: the middle of it and the largest picture that fits. */
 const WALLS: Record<string, { at: [number, number]; w: number; h: number }> = { student: { at: [-6.45, 2.95], w: 3.7, h: 2.7 }, intern: { at: [-6.45, 2.95], w: 3.7, h: 2.7 }, junior: { at: [-7.75, 3.3], w: 3.3, h: 2.8 } };

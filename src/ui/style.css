@@ -37,9 +37,12 @@ kbd { display: inline-block; min-width: 1.35em; margin-right: 0.4em; padding: 0 
 #hud { position: fixed; inset: 0; pointer-events: none; }
 #hud button { pointer-events: auto; }
 .bar, #tools { background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; padding: 5px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.45); }
-/* Two rows: what belongs to the job, and what belongs to the room. */
+/* What belongs to the job stays in sight; everything else is folded into the menu. */
 #corner { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; max-width: calc(100vw - 24px); gap: 5px; font-size: 0.86rem; }
 #corner .line { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+#menu { position: absolute; right: 0; top: calc(100% + 5px); z-index: 5; display: grid; gap: 4px; min-width: 11rem; padding: 5px; background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.6); }
+#menu .btn { text-align: left; }
+#btn-menu[aria-expanded="true"] { box-shadow: inset 0 -3px 0 var(--amber); color: #fff; }
 .bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 #dock { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 7px; width: max-content; max-width: 96vw; }
 #tools { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px; font-size: 0.9rem; }
@@ -142,7 +145,7 @@ dialog .row.tight { margin: 0.4em 0 0.8em; }
 dialog, #notes-pages { scrollbar-color: #8b8068 transparent; scrollbar-width: thin; }
 #report-box { width: min(40rem, 94vw); }
 #report-box fieldset { border: 0; margin: 1.1em 0 0; padding: 0; } #report-box legend { font-weight: 700; padding: 0; margin-bottom: 0.25em; }
-#report-box fieldset label { display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0.55em; margin: 0; padding: 0.3em 0.5em; border-radius: 2px; cursor: pointer; }
+#report-box fieldset label { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 0.55em; margin: 0; padding: 0.3em 0.5em; border-radius: 2px; cursor: pointer; }
 #report-box fieldset label:hover { background: rgba(36, 33, 31, 0.07); }
 #report-box input[type="radio"] { accent-color: var(--red); }
 #report-box .answer { padding: 0.3em 0 0.3em 1.5em; position: relative; margin: 0; }
@@ -169,6 +172,19 @@ dialog, #notes-pages { scrollbar-color: #8b8068 transparent; scrollbar-width: th
 #decor-box label { display: grid; grid-template-columns: 12rem 1fr; align-items: center; gap: 0.7em; margin: 0.5em 0; } #decor-box label:has([type="checkbox"]) { grid-template-columns: auto 1fr; justify-content: start; }
 #decor-box img { display: block; max-width: 100%; max-height: 11rem; margin: 0.5em 0; border: 6px solid #3a2418; border-radius: 2px; } #decor-box .drop { padding: 1.3em 1em; border: 2px dashed var(--faded); border-radius: 3px; text-align: center; color: var(--faded); } #decor-box.over .drop, #decor-box.over img { outline: 3px solid var(--amber); }
 #shop-box, #lessons-box { width: min(36rem, 94vw); }
+/* Mouse and keys: every action with the key on its button. */
+#keys-box { width: min(46rem, 94vw); }
+#keys-box ul { list-style: none; margin: 0; padding: 0; }
+#keys-box .mouse li { display: grid; grid-template-columns: 6.5rem 1fr; padding: 0.15em 0; }
+#keys-box .keys { columns: 2; column-gap: 2rem; }
+#keys-box .keys li { display: flex; align-items: center; gap: 0.4em; padding: 0.22em 0; border-bottom: 1px solid var(--rule); break-inside: avoid; }
+#keys-box .keys span { flex: 1; }
+#keys-box .keys .btn { min-width: 3.4em; padding: 0.15em 0.6em; }
+#keys-box .keys .btn.none { background: none; color: var(--faded); border-color: var(--rule); box-shadow: none; } #keys-box .keys .btn.none:hover { background: rgba(36, 33, 31, 0.08); color: var(--ink); }
+#keys-box .keys .btn.waiting { background: var(--amber); color: var(--ink); }
+#keys-box .keys .btn.clear { min-width: 0; padding: 0 0.35em; background: none; border: 0; box-shadow: none; color: var(--faded); } #keys-box .keys .btn.clear:hover { color: var(--red); }
+#keys-box footer { position: sticky; bottom: -1.4rem; margin: 0.8rem -1.8rem -1.4rem; padding: 0.6rem 1.8rem 1rem; background: var(--paper); border-top: 1px solid var(--rule); } #keys-box footer .row { margin: 0; }
+#keys-state { margin: 0 0 0.4em; font-weight: 600; } #keys-state:empty { display: none; }
 .pay { max-width: 20rem; } .pay tr:last-child td { border-bottom: 0; border-top: 2px solid var(--ink); font-weight: 700; } p.sums { font-weight: 600; }
 #jobs-box { width: min(38rem, 94vw); }
 #jobs-box ol { list-style: none; margin: 0; padding: 0; }

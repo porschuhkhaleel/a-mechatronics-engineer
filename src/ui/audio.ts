@@ -1,3 +1,8 @@
+import { purrWave } from './purr';
+
+/** How loud Mozi purrs with the slider all the way up. In the middle, where it starts, she stays below the tick of a button. */
+const PURR = 0.022;
+
 /** Every sound is synthesised here with WebAudio; there are no audio files. */
 export class Sound {
   private ctx: AudioContext | null = null;
@@ -5,8 +10,8 @@ export class Sound {
   private noise: AudioBuffer | null = null;
   private beeper: { osc: OscillatorNode; gain: GainNode } | null = null;
   private purrer: GainNode | null = null;
-  /** The "Mozi purring" setting. */
-  purring = true;
+  /** The "Mozi purring" setting, 0 to 1. */
+  purring = 0.5;
   private volume = 0.7;
   private muted = false;
 
@@ -97,28 +102,17 @@ export class Sound {
   crunch() { this.hiss(0.05, { freq: 1700 + Math.random() * 900, gain: 0.09, q: 1.5 }); }
   sniff() { this.hiss(0.09, { freq: 2600, to: 3600, gain: 0.03, q: 0.8 }); }
 
-  /** Mozi's purr: soft noise chopped about 25 times a second, swelling and falling with each breath. Level 0 to 1. */
+  /** Mozi's purr, meant to be noticed only when nothing else is going on: well below a button click. Level 0 to 1. */
   purr(level: number) {
-    if (!this.ctx || !this.out || !this.noise) return;
+    if (!this.ctx || !this.out) return;
     if (!this.purrer) {
       if (level <= 0 || !this.purring) return;
-      const { ctx } = this, now = ctx.currentTime;
-      const src = ctx.createBufferSource(), low = ctx.createBiquadFilter(), throb = ctx.createGain(), breath = ctx.createGain(), level0 = ctx.createGain();
-      src.buffer = this.noise; src.loop = true;
-      low.type = 'lowpass'; low.frequency.value = 420; low.Q.value = 0.8;
-      const wave = (type: OscillatorType, freq: number, depth: number, to: AudioParam) => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.value = freq; g.gain.value = depth; o.connect(g).connect(to); o.start(now); return o; };
-      throb.gain.value = 0.5; breath.gain.value = 0.72; level0.gain.value = 0;
-      const pulse = wave('triangle', 25, 0.5, throb.gain);
-      wave('sine', 0.42, 0.28, breath.gain); // in and out
-      wave('sine', 0.42, 1.8, pulse.frequency); // a little faster breathing in
-      const body = ctx.createOscillator(), bodyGain = ctx.createGain();
-      body.type = 'triangle'; body.frequency.value = 75; bodyGain.gain.value = 0.35;
-      body.connect(bodyGain).connect(throb); body.start(now);
-      src.connect(low).connect(throb).connect(breath).connect(level0).connect(this.out);
-      src.start(now);
-      this.purrer = level0;
+      const wave = purrWave(this.ctx.sampleRate), buffer = this.ctx.createBuffer(1, wave.length, this.ctx.sampleRate), src = this.ctx.createBufferSource();
+      buffer.copyToChannel(wave, 0); src.buffer = buffer; src.loop = true;
+      this.purrer = this.ctx.createGain(); this.purrer.gain.value = 0;
+      src.connect(this.purrer).connect(this.out); src.start();
     }
-    this.purrer.gain.setTargetAtTime(this.purring ? level * 0.09 : 0, this.ctx.currentTime, 0.12);
+    this.purrer.gain.setTargetAtTime(level * PURR * this.purring, this.ctx.currentTime, 0.25);
   }
 
   /** A relay pulling in or letting go. */

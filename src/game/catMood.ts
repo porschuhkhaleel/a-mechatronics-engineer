@@ -5,8 +5,7 @@ export const TREAT_SECONDS = { sniff: 1.0, eat: 1.5, lick: 0.9 };
 
 /** Between two stretches, in seconds, and how long one lasts. */
 const REST = { least: 120, most: 180 };
-export const STRETCH_SECONDS = 6;
-export type Stretch = 'bow' | 'reach';
+export const STRETCH_SECONDS = 7.5;
 
 /** How Mozi feels. Purely for company: nothing in the game ever reads this for a score or a hint. */
 export class CatMood {
@@ -18,25 +17,23 @@ export class CatMood {
   /** Seconds left in the current phase. */
   left = 0;
   private linger = 0;
-  private stretching: { kind: Stretch; time: number; rate: number } | null = null;
+  private stretching: { time: number; rate: number } | null = null;
   private untilStretch: number;
-  private last: Stretch = 'reach';
   private stroked = 0;
 
   constructor(private random: () => number = Math.random) { this.untilStretch = this.rest(); }
   private rest() { return REST.least + (REST.most - REST.least) * this.random(); }
 
-  /** What she is doing about her stiff legs. done runs from 0 to 1. */
-  get stretch(): { kind: Stretch; done: number } | null { const s = this.stretching; return s && { kind: s.kind, done: Math.min(1, s.time / STRETCH_SECONDS) }; }
+  /** A long stretch, front legs out and rump up. done runs from 0 to 1. */
+  get stretch(): { done: number } | null { const s = this.stretching; return s && { done: Math.min(1, s.time / STRETCH_SECONDS) }; }
   /** Stretches right away. False while she is busy with something better. */
   startStretch(): boolean {
     if (this.stretching || this.phase !== 'calm') return false;
-    this.last = this.last === 'bow' ? 'reach' : 'bow';
-    this.stretching = { kind: this.last, time: 0, rate: 1 };
+    this.stretching = { time: 0, rate: 1 };
     return true;
   }
   /** Somebody wants something from her: she wraps it up. */
-  hurry() { if (this.stretching) this.stretching.rate = 5; }
+  hurry() { if (this.stretching) this.stretching.rate = 7; }
 
   /** The hand moved this far over her fur, in bench units. */
   stroke(distance: number) { this.stroked += distance; }

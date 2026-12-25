@@ -15,26 +15,25 @@
     <div id="hud" hidden>
       <div id="corner">
         <div class="line">
-          <div id="trial" class="bar" hidden><span>Test mode: nothing is saved</span><button id="btn-untest" class="btn" data-key="0"><kbd>0</kbd><span>Leave test mode</span></button></div>
-        <div class="bar">
-        <button id="btn-hint" class="btn" data-key="h"><kbd>H</kbd><span>Hint</span></button>
-        <button id="btn-solve" class="btn" data-key="w"><kbd>W</kbd><span>Solve it for me</span></button>
-        <button id="btn-ticket" class="btn" data-key="j"><kbd>J</kbd><span>Job ticket</span></button>
-        <button id="btn-notes" class="btn" data-key="n"><kbd>N</kbd><span>Notebook</span></button>
-        <button id="btn-flow" class="btn lamp" aria-pressed="false" data-key="e"><kbd>E</kbd><span>Electricity</span></button>
+          <button id="new-page" class="slip" hidden></button>
+          <div id="trial" class="bar" hidden><span>Test mode: nothing is saved</span><button id="btn-untest" class="btn"><span>Leave test mode</span></button></div>
+          <div class="bar">
+            <button id="btn-hint" class="btn" data-act="hint"><span>Hint</span></button>
+            <button id="btn-ticket" class="btn" data-act="ticket"><span>Job ticket</span></button>
+            <button id="btn-notes" class="btn" data-act="notes"><span>Notebook</span></button>
+            <button id="btn-flow" class="btn lamp" aria-pressed="false" data-act="flow"><span>Electricity</span></button>
+            <button id="btn-menu" class="btn" aria-expanded="false" aria-controls="menu" data-act="menu"><span>Menu</span></button>
+          </div>
         </div>
-        </div>
-        <div class="line">
-        <button id="new-page" class="slip" data-key="enter" hidden></button>
-        <div class="bar">
-        <button id="btn-jobs" class="btn" data-key="l"><kbd>L</kbd><span>All jobs</span></button>
-        <button id="btn-lessons" class="btn" data-key="u"><kbd>U</kbd><span>Tutorial</span></button>
-        <button id="btn-shop" class="btn" hidden data-key="b"><kbd>B</kbd><span>Shop</span></button>
-        <button id="btn-decorate" class="btn" data-key="d"><kbd>D</kbd><span>Decorate</span></button>
-        <button id="btn-mute" class="btn" aria-pressed="false" data-key="m"><kbd>M</kbd><span>Mute</span></button>
-        <button id="btn-settings" class="btn" data-key="s"><kbd>S</kbd><span>Settings</span></button>
-        <button id="btn-check" class="btn" data-key="k"><kbd>K</kbd><span>Test the game</span></button>
-        </div>
+        <div id="menu" hidden>
+          <button id="btn-solve" class="btn" data-act="solve"><span>Solve it for me</span></button>
+          <button id="btn-jobs" class="btn" data-act="jobs"><span>All jobs</span></button>
+          <button id="btn-lessons" class="btn" data-act="lessons"><span>Tutorial</span></button>
+          <button id="btn-shop" class="btn" hidden data-act="shop"><span>Shop</span></button>
+          <button id="btn-decorate" class="btn" data-act="decorate"><span>Decorate</span></button>
+          <button id="btn-mute" class="btn" aria-pressed="false" data-act="mute"><span>Mute</span></button>
+          <button id="btn-settings" class="btn" data-act="settings"><span>Settings</span></button>
+          <button id="btn-check" class="btn"><span>Test the game</span></button>
         </div>
       </div>
       <div id="bubble" role="status" aria-live="polite" hidden></div>
@@ -49,23 +48,23 @@
       <div id="scale" hidden><span>0 V</span><i></i><span id="scale-top">9 V</span><em>Dots show current. The labels are volts against minus.</em></div>
       <div id="label" hidden></div>
       <div id="colours" role="status" aria-live="polite" hidden></div>
-      <button id="pet" class="btn" hidden data-key="f"><kbd>F</kbd><span>Pet Mozi</span></button>
-      <button id="fuse" class="btn" hidden data-key="i"><kbd>I</kbd><span>Fuse blown. Put in a new one</span></button>
+      <button id="pet" class="btn" hidden data-act="pet"><span>Pet Mozi</span></button>
+      <button id="fuse" class="btn" hidden data-act="fuse"><span>Fuse blown. Put in a new one</span></button>
       <div id="dock">
         <p id="tip"></p>
         <div id="tools">
-          <button class="btn go" id="btn-test" hidden data-key="g"><kbd>G</kbd><span>Test run</span></button>
-          <button class="btn lamp" id="btn-plc" aria-pressed="false" hidden data-key="p"><kbd>P</kbd><span>Program</span></button>
-          <button class="btn tool" data-tool="hands" data-key="1"><kbd>1</kbd><span>Hands</span></button>
-          <button class="btn tool" data-tool="red" data-key="2"><kbd>2</kbd><span>Red probe</span></button>
-          <button class="btn tool" data-tool="black" data-key="3"><kbd>3</kbd><span>Black probe</span></button>
-          <button class="btn tool" data-tool="clamp" id="btn-clamp" hidden data-key="4"><kbd>4</kbd><span>Clamp</span></button>
-          <button class="btn tool" data-tool="gauge" id="btn-gauge" hidden data-key="5"><kbd>5</kbd><span>Pressure gauge</span></button>
-          <button class="btn lamp" id="btn-thermal" aria-pressed="false" hidden data-key="t"><kbd>T</kbd><span>Thermal</span></button>
-          <button class="btn lamp" id="btn-scope" aria-pressed="false" hidden data-key="o"><kbd>O</kbd><span>Scope</span></button>
-          <button class="btn" id="btn-colour" data-key="c"><kbd>C</kbd><span>Lead colour</span><i id="swatch"></i></button>
-          <button class="btn" id="btn-undo" data-key="z"><kbd>Z</kbd><span>Undo</span></button>
-          <button class="btn" id="btn-redo" data-key="y"><kbd>Y</kbd><span>Redo</span></button>
+          <button class="btn go" id="btn-test" hidden data-act="test"><span>Test run</span></button>
+          <button class="btn lamp" id="btn-plc" aria-pressed="false" hidden data-act="program"><span>Program</span></button>
+          <button class="btn tool" data-tool="hands" data-act="hands"><span>Hands</span></button>
+          <button class="btn tool" data-tool="red" data-act="red"><span>Red probe</span></button>
+          <button class="btn tool" data-tool="black" data-act="black"><span>Black probe</span></button>
+          <button class="btn tool" data-tool="clamp" id="btn-clamp" hidden data-act="clamp"><span>Clamp</span></button>
+          <button class="btn tool" data-tool="gauge" id="btn-gauge" hidden data-act="gauge"><span>Pressure gauge</span></button>
+          <button class="btn lamp" id="btn-thermal" aria-pressed="false" hidden data-act="thermal"><span>Thermal</span></button>
+          <button class="btn lamp" id="btn-scope" aria-pressed="false" hidden data-act="scope"><span>Scope</span></button>
+          <button class="btn" id="btn-colour" data-act="colour"><span>Lead colour</span><i id="swatch"></i></button>
+          <button class="btn" id="btn-undo" data-act="undo"><span>Undo</span></button>
+          <button class="btn" id="btn-redo" data-act="redo"><span>Redo</span></button>
         </div>
       </div>
       <canvas id="scope" aria-label="Oscilloscope" hidden></canvas>
@@ -75,7 +74,7 @@
     <main id="title">
       <h1>A Mechatronics Engineer</h1>
       <p>Wire it, measure it, flip the switch. Sometimes it even works.</p>
-      <div class="row"><button id="btn-start" class="btn" data-key="enter"><kbd>Enter</kbd><span>Sit down at the bench</span></button><button id="btn-choose" class="btn" data-key="l"><kbd>L</kbd><span>Choose a job</span></button><button id="btn-learn" class="btn" data-key="u"><kbd>U</kbd><span>Tutorial</span></button></div>
+      <div class="row"><button id="btn-start" class="btn"><span>Sit down at the bench</span></button><button id="btn-choose" class="btn"><span>Choose a job</span></button><button id="btn-learn" class="btn"><span>Tutorial</span></button></div>
       <p id="next-up"></p>
       <p class="small">This is a game, not safety training. A 9 V battery is harmless, but a car battery, mains electricity and real machines are not. Learn those from a qualified person.</p>
     </main>
@@ -84,6 +83,7 @@
     <dialog id="report-box" class="paper"></dialog>
     <dialog id="jobs-box" class="paper"></dialog>
     <dialog id="lessons-box" class="paper"></dialog>
+    <dialog id="keys-box" class="paper"></dialog>
     <dialog id="shop-box" class="paper"></dialog>
     <dialog id="decor-box" class="paper"></dialog>
     <dialog id="check-box" class="paper"></dialog>
@@ -92,13 +92,13 @@
       <h2>Show the solution?</h2>
       <p id="warn-look"></p>
       <p id="warn-cost"></p>
-      <div class="row"><button class="btn" data-close data-key="h"><kbd>H</kbd><span>Keep trying</span></button><button class="btn danger" id="btn-solution" data-key="s"><kbd>S</kbd><span>Show the solution</span></button><button class="btn" data-solve data-close data-key="w"><kbd>W</kbd><span>Solve it for me</span></button></div>
+      <div class="row"><button class="btn" data-close><span>Keep trying</span></button><button class="btn danger" id="btn-solution"><span>Show the solution</span></button><button class="btn" data-solve data-close><span>Solve it for me</span></button></div>
     </dialog>
     <dialog id="solve-box" class="paper">
       <h2>Solve it for me?</h2>
       <p>Watch the whole job being done on a fresh bench, one step at a time, with a word on every step. Your own bench waits exactly as you left it.</p>
       <p>Afterwards you can go back and try it yourself. You can also keep the finished one: that opens the next job, but earns no stars and no pay. <span id="solve-cost"></span></p>
-      <div class="row"><button class="btn" data-solve data-close data-key="enter"><kbd>Enter</kbd><span>Show me</span></button><button class="btn" data-close data-key="w"><kbd>W</kbd><span>Keep trying</span></button></div>
+      <div class="row"><button class="btn" data-solve data-close><span>Show me</span></button><button class="btn" data-close><span>Keep trying</span></button></div>
     </dialog>
     <dialog id="solution-box" class="paper"></dialog>
     <dialog id="notes-box" class="paper">
@@ -110,16 +110,16 @@
       <p id="notes-state" role="status"></p>
       <div class="row"><button class="btn" id="btn-export">Save a copy as a text file</button></div>
       </div>
-      <div class="row"><button class="btn" data-close><kbd>Esc</kbd><span>Close notebook</span></button></div>
+      <div class="row"><button class="btn" data-close><span>Close notebook</span></button></div>
     </dialog>
     <dialog id="settings-box" class="paper">
       <h2>Settings</h2>
       <label>Volume <input id="set-volume" type="range" min="0" max="1" step="0.05" /></label>
+      <label>Mozi purring <input id="set-purr" type="range" min="0" max="1" step="0.05" /></label>
       <label>Text size <input id="set-text" type="range" min="0.85" max="1.6" step="0.05" /></label>
       <label>Picture quality
         <select id="set-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select>
       </label>
-      <label><input id="set-purr" type="checkbox" /> Mozi purring</label>
       <label><input id="set-relaxed" type="checkbox" /> Relaxed: no deadlines</label>
       <label><input id="set-motion" type="checkbox" /> Reduce motion</label>
       <label><input id="set-fps" type="checkbox" /> Show frames per second</label>
@@ -128,29 +128,25 @@
       <div class="row tight"><button class="btn" id="btn-save-file">Save progress to a file</button><button class="btn" id="btn-load-file">Load a progress file</button><button class="btn danger" id="btn-replace" hidden>Replace my progress</button></div>
       <input id="load-file" type="file" accept=".json,application/json" hidden />
       <h3>Controls</h3>
-      <p>Every button shows its key. These have no button:</p>
+      <div class="row tight"><button class="btn" id="btn-keys">Choose your keys</button></div>
+      <p>The mouse does everything:</p>
       <dl>
         <dt>Click a metal loop or hole, then another</dt><dd>Connect a wire</dd>
+        <dt>Click or drag a part</dt><dd>Pick it up, put it down</dd>
+        <dt>Scroll with a part in your hand</dt><dd>Turn it</dd>
         <dt>Drop a part on the breadboard</dt><dd>Plug it in</dd>
-        <dt>Click or drag a part</dt><dd>Move it</dd>
-        <dt>Right-click, or Delete</dt><dd>Remove, or let go</dd>
-        <dt>Shift and 1 to 6</dt><dd>Take a part from that drawer</dd>
-        <dt>R</dt><dd>Turn a part</dd>
-        <dt>Q</dt><dd>Flip the main switch</dd>
-        <dt>V</dt><dd>Turn the dial of the meter. Shift and V turns it back</dd>
-        <dt>X</dt><dd>Look closely at the meter, and back</dd>
-        <dt>C, then scroll and click</dt><dd>Choose the lead colour. With the pointer on a lead, it changes that one</dd>
-        <dt>F, with the pointer on Mozi</dt><dd>Pet her</dd>
+        <dt>Right-click</dt><dd>Remove, let go, or put a tool away</dd>
+        <dt>Click the switch</dt><dd>Flip it</dd>
+        <dt>Click a symbol on the meter</dt><dd>Turn its dial there</dd>
+        <dt>Lead colour, then scroll and click</dt><dd>Choose a colour for new leads</dd>
+        <dt>Click Mozi</dt><dd>Pet her</dd>
         <dt>Click a belt, bearing or gear</dt><dd>Try it by hand, power off</dd>
         <dt>Drop a new part on an old one</dt><dd>Swap it, leads and all</dd>
         <dt>Click, right-click a tension screw</dt><dd>Tighter, looser</dd>
         <dt>Click, right-click a knob</dt><dd>Turn it up, turn it down</dd>
-        <dt>Click the notebook</dt><dd>Write notes, saved as you type</dd>
-        <dt>Scroll</dt><dd>Zoom</dd>
-        <dt>Space</dt><dd>Zoom back out</dd>
-        <dt>Esc</dt><dd>Let go, close, step back</dd>
+        <dt>Scroll</dt><dd>Look closer, and back</dd>
       </dl>
-      <button class="btn" data-close data-key="s"><kbd>S</kbd><span>Close settings</span></button>
+      <button class="btn" data-close><span>Close settings</span></button>
     </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>

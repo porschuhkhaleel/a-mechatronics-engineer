@@ -43,7 +43,7 @@ import { Rng } from '../sim/rng';
 import { Ladder } from '../ui/ladder';
 import { Sound } from '../ui/audio';
 import { Hud, type Tool } from '../ui/hud';
-import { keyOf } from '../ui/keys';
+import { actionFor, keyName, keyOf } from '../ui/keys';
 import { Scope } from '../ui/scope';
 import { Attempt } from './attempt';
 import { CatMood } from './catMood';
@@ -150,8 +150,8 @@ export class Game {
   private mood = new CatMood();
   /** A treat between the fingers, and whether it is being held out to her. */
   private treat: { model: THREE.Mesh; given: boolean } | null = null;
-  /** The hand is busy petting her: seconds so far, where it is on her, and whether another round was asked for. */
-  private petting: { time: number; along: number; on: boolean; at: THREE.Vector3; more: boolean } | null = null;
+  /** The hand is busy petting her: seconds of rubbing so far, where it is on her head, and whether it has arrived there. */
+  private petting: { time: number; side: number; on: boolean; at: THREE.Vector3 } | null = null;
   /** Seconds the button over her stays, so the pointer can get to it. */
   private petOffer = 0;
   private chew = 0;
@@ -312,9 +312,10 @@ export class Game {
     // Somebody who has never been here learns to hold the probes first, whatever job they picked.
     const first = dueLesson(this.progress);
     this.enter();
-    if (first) { this.startLesson(first, id); return; }
+    if (first) { if (this.hud.settings.keys) this.startLesson(first, id); else this.hud.showKeys('Start the tutorial', () => this.startLesson(first, id)); return; }
     this.startJob(id);
     if (!this.progress.lessons.length) this.after(5, () => this.hud.slip('New: a tutorial for the multimeter', () => this.showLessons()));
+    else if (!this.hud.settings.keys) this.after(5, () => this.hud.slip('New: choose your own keys', () => this.hud.showKeys()));
   }
   private startJob(id: string) {
     if (!isOpen(this.progress, ORDER, id)) return;
@@ -409,7 +410,7 @@ export class Game {
   }
   private showLessonStep() {
     const l = this.lesson!, { steps, title } = l.data;
-    this.hud.lesson({ title, step: l.step + 1, steps: steps.length, said: l.said, text: steps[l.step].text, leave: l.intro ? (dueLesson(this.progress) ? null : 'To my first job') : this.stash ? 'Back to my job' : 'Leave' });
+    this.hud.lesson({ title, step: l.step + 1, steps: steps.length, said: l.said, text: steps[l.step].text.replace(/\{(\w+)\}/g, (_, id) => (this.hud.keys[id] ? ` (key ${keyName(this.hud.keys[id])})` : ' (at the bottom of the screen)')), leave: l.intro ? (dueLesson(this.progress) ? null : 'To my first job') : this.stash ? 'Back to my job' : 'Leave' });
   }
   private updateLesson(dt: number) {
     const l = this.lesson;
@@ -502,7 +503,7 @@ export class Game {
   }
 
   private showShop() {
-    const { money, owned, using } = this.progress, rows = (tool: boolean) => GOODS.filter((g) => (g.kind === 'tool') === tool).map((g) => ({ ...g, name: g.key ? `${g.name} (key ${g.key})` : g.name, owned: owned.includes(g.id), using: g.kind === 'desk' ? onDesk(this.decor, g.id) : using.includes(g.id), afford: money >= g.price }));
+    const { money, owned, using } = this.progress, rows = (tool: boolean) => GOODS.filter((g) => (g.kind === 'tool') === tool).map((g) => ({ ...g,  owned: owned.includes(g.id), using: g.kind === 'desk' ? onDesk(this.decor, g.id) : using.includes(g.id), afford: money >= g.price }));
     this.hud.showShop(money, [{ heading: 'Measuring tools', rows: rows(true) }, { heading: 'Nice to have', rows: rows(false) }]);
   }
   /** Puts everything owned and switched on where it belongs. */
@@ -1033,6 +1034,11 @@ export class Game {
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       if (!this.started || this.locked) return;
+      if (this.carry) { // what is in the hand turns, a step for every notch
+        this.turned += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+        if (Math.abs(this.turned) >= 50) { this.rotate(Math.sign(this.turned)); this.turned = 0; }
+        return;
+      }
       const was = this.stage.zoom;
       this.stage.zoom = Math.max(0, Math.min(1, was - e.deltaY * 0.0014));
       if (this.stage.zoom > was) this.aimCamera(this.onBench, was === 0 ? 1 : 0.35);
@@ -1055,49 +1061,46 @@ export class Game {
     this.stage.focus.lerp(goal, share);
   }
 
+  /** How far the wheel has gone since the last step. A touchpad sends crumbs. */
+  private turned = 0;
   private key(e: KeyboardEvent) {
     const at = e.target;
     if (e.repeat || e.altKey || at instanceof HTMLTextAreaElement || at instanceof HTMLSelectElement || (at instanceof HTMLInputElement && !['radio', 'checkbox', 'range'].includes(at.type))) return;
+    if (!this.started || this.hud.modalOpen) return; // pages are for the mouse, and Esc closes them by itself
     const k = keyOf(e);
-    if (!this.started || this.hud.modalOpen) { if (!e.ctrlKey && !e.metaKey && this.hud.press(k)) e.preventDefault(); return; }
     if (e.ctrlKey || e.metaKey) {
-      if (k === 'z') { e.preventDefault(); this.undo(e.shiftKey); }
-      if (k === 'y') { e.preventDefault(); this.undo(true); }
+      if (k === 'z' && !this.demo) { e.preventDefault(); this.undo(e.shiftKey); }
+      if (k === 'y' && !this.demo) { e.preventDefault(); this.undo(true); }
       return;
     }
-    if (this.demo) { // only watching: the tools are out of sight, and so are their keys
-      if (k === 'escape') this.stopDemo();
-      else if (this.hud.press(k)) e.preventDefault();
-      return;
+    if (k === 'escape') { this.letBe(); return; }
+    if (this.demo) return; // only watching
+    const act = actionFor(this.hud.keys, k);
+    if (this.picking) { if (act === 'colour') { this.picking.step(1); this.showPick(); } return; }
+    if (act && this.act(act, e.shiftKey)) e.preventDefault();
+  }
+  /** Esc: lets go of whatever is going on, one thing at a time. */
+  private letBe() {
+    if (this.demo) this.stopDemo();
+    else if (this.picking) this.pickColour(null);
+    else if (this.wiring || this.carry || this.treat) this.dropEverything();
+    else if (this.tool !== 'hands') this.setTool('hands');
+    else if (this.ladder.isOpen) this.ladder.close();
+    else this.stage.zoom = 0;
+  }
+  /** Does what the player has put on a key. Most of it is a button on the screen; the rest is here. */
+  private act(id: string, back: boolean): boolean {
+    switch (id) {
+      case 'switch': this.flipMain(); return true;
+      case 'turn': this.rotate(back ? -1 : 1); return true;
+      case 'remove': this.rightDown(); return true;
+      case 'dial': this.turnDial(back ? -1 : 1); return true;
+      case 'look': this.lookAtMeter(); return true;
+      case 'zoom': this.stage.zoom = 0; return true;
     }
-    if (this.picking) {
-      if (k === 'arrowright' || k === 'arrowdown' || k === 'c') { this.picking.step(1); this.showPick(); }
-      else if (k === 'arrowleft' || k === 'arrowup') { this.picking.step(-1); this.showPick(); }
-      else if (k === 'enter' || k === ' ') { e.preventDefault(); this.pickColour(this.picking.colour); }
-      else if (k === 'escape') this.pickColour(null);
-      return;
-    }
-    if (e.shiftKey && /^[1-6]$/.test(k)) this.grabFrom(Number(k) - 1);
-    else if (k === 'r') this.rotate(e.shiftKey ? -1 : 1);
-    else if (k === 'q') this.flipMain();
-    else if (k === 'v') this.turnDial(e.shiftKey ? -1 : 1);
-    else if (k === 'x') this.lookAtMeter();
-    else if (k === ' ') { e.preventDefault(); this.stage.zoom = 0; }
-    else if (k === 'delete' || k === 'backspace') this.rightDown();
-    else if (k === 'escape') {
-      if (this.wiring || this.carry || this.treat) this.dropEverything();
-      else if (this.tool !== 'hands') this.setTool('hands');
-      else if (this.ladder.isOpen) this.ladder.close();
-      else this.stage.zoom = 0;
-    } else if (this.hud.press(k)) e.preventDefault();
+    return this.hud.press(id);
   }
 
-  /** What Shift and a number does: a hand into that drawer. */
-  private grabFrom(index: number) {
-    if (this.locked || this.wiring || !this.room.bins[index]) return;
-    if (this.carry || this.treat || this.tool !== 'hands') this.setTool('hands');
-    this.takeFromBin(index);
-  }
   private flipMain() {
     const { hover } = this, over = hover.kind === 'part' ? this.bench.part(hover.id) : undefined;
     const main = over?.spec.kind === 'switch' ? over : this.bench.parts.find((p) => p.spec.kind === 'switch');
@@ -1245,7 +1248,7 @@ export class Game {
     if (this.locked) return;
     if (this.wiring || this.carry || this.treat) { this.dropEverything(); return; }
     const h = this.hover;
-    if (h.kind === 'probe' || (h.kind === 'none' && this.tool !== 'hands')) {
+    if (h.kind === 'probe' || (this.tool !== 'hands' && h.kind !== 'terminal')) {
       if (h.kind === 'probe') this.bench.placeProbe(h.colour, null);
       this.setTool('hands');
       return;
@@ -1391,14 +1394,14 @@ export class Game {
     this.stage.scene.add(this.treat.model);
     this.sound.pick();
   }
-  /** F, or a click on her or on the button above her. */
+  /** A click on her or on the button above her, or the key for it. */
   private pet() {
     if (!this.started || this.locked || this.carry || this.wiring || this.tool !== 'hands') return;
     if (this.treat) { this.giveTreat(); return; }
     if (this.petOffer <= 0 && this.hover.kind !== 'cat') return;
-    if (this.petting) { this.petting.more = true; return; }
+    if (this.petting) return;
     this.mood.hurry();
-    this.petting = { time: 0, along: 0, on: false, at: this.mozi.above(new THREE.Vector3()), more: false };
+    this.petting = { time: 0, side: 0, on: false, at: this.mozi.above(new THREE.Vector3()) };
   }
   private giveTreat() {
     if (this.treat && !this.treat.given && this.mood.feed()) this.treat.given = true;
@@ -1409,15 +1412,11 @@ export class Game {
     if (this.treat || this.carry || this.wiring || this.locked) this.petting = null;
     const { petting } = this;
     if (petting && !mood.stretch) {
-      petting.time += dt;
-      let p = petAt(petting.time);
-      if (!p && petting.more) { petting.time = 0; petting.more = false; p = petAt(0); }
-      if (!p) this.petting = null;
-      else {
-        petting.on = this.mozi.petSpot(p.along, p.lift, this.mozi.feel(), petting.at);
-        if (petting.on) mood.stroke(Math.max(0, p.along - petting.along) * 2.2);
-        petting.along = p.along;
-      }
+      const skin = this.mozi.feel(), side = petAt(petting.time);
+      this.mozi.crown(side ?? 0, skin, petting.at);
+      petting.on ||= this.right.gap(skin) < 0.08; // the rubbing starts once the hand has arrived
+      if (side === null) this.petting = null;
+      else if (petting.on) { petting.time += dt; mood.stroke(Math.abs(side - petting.side) * 0.6); petting.side = side; }
     }
     const near = (this.hover.kind === 'cat' && this.tool === 'hands') || this.hud.overPet;
     this.petOffer = near ? 0.7 : Math.max(0, this.petOffer - dt);
@@ -1982,6 +1981,9 @@ export class Game {
     } else if (this.wiring) {
       right.pose = 'pinch';
       right.target.add(new THREE.Vector3(0.12, 0.32, 0.3));
+    } else if (this.hover.kind === 'cat') {
+      right.pose = 'offer'; // an open hand beside her, never a finger in her face
+      right.target.copy(this.mozi.group.position).add(new THREE.Vector3(1.75, 0.95, 1.1));
     } else {
       right.pose = 'point';
       right.target.add(new THREE.Vector3(0.1, this.hover.kind === 'none' ? 0.05 : 0.22, 0.16));
@@ -2077,28 +2079,28 @@ export class Game {
     if (this.locked) return '';
     if (this.carry && h.kind === 'onto') return isSpare(this.carry.spec) ? 'Click to fit it.' : 'Click to swap the two. The new one takes over the leads.';
     if (this.carry && isSpare(this.carry.spec)) return 'Set it down on the machine. Right-click lets go.';
-    if (this.carry) return this.seat ? 'Click to plug it into the two ringed holes. R turns it.' : `Click the mat${this.bench.board ? ' or the breadboard' : ''} to put it down. R turns it, right-click lets go.`;
-    if (this.treat) return this.treat.given ? '' : 'Click Mozi to give it to her. Esc puts it back.';
-    if (this.wiring && this.bench.isAir(this.wiring.from)) return h.kind === 'terminal' ? 'Click to push the hose in here.' : 'Now click the port this hose should go to. Esc lets go.';
-    if (this.wiring) return h.kind === 'terminal' ? (isHole(h.id) ? 'Click to plug in here.' : 'Click to clip on here.') : `Now click the ${this.bench.board ? 'hole or metal loop' : 'metal loop'} you want to join it to. Esc lets go.`;
-    if (this.tool === 'gauge') return h.kind === 'terminal' ? '' : 'Hold it to the end of a hose to read the pressure there. Esc puts it away.';
-    if (this.tool === 'clamp') return 'Hold it over a lead to read the current in it. Esc puts it away.';
-    if (this.tool !== 'hands') return `Click a ${this.bench.board ? 'hole or metal loop' : 'metal loop'} to touch it with the ${this.tool} probe. Esc puts it away.`;
+    if (this.carry) return this.seat ? 'Click to plug it into the two ringed holes. Scroll to turn it.' : `Click the mat${this.bench.board ? ' or the breadboard' : ''} to put it down. Scroll to turn it, right-click lets go.`;
+    if (this.treat) return this.treat.given ? '' : 'Click Mozi to give it to her. Right-click puts it back.';
+    if (this.wiring && this.bench.isAir(this.wiring.from)) return h.kind === 'terminal' ? 'Click to push the hose in here.' : 'Now click the port this hose should go to. Right-click lets go.';
+    if (this.wiring) return h.kind === 'terminal' ? (isHole(h.id) ? 'Click to plug in here.' : 'Click to clip on here.') : `Now click the ${this.bench.board ? 'hole or metal loop' : 'metal loop'} you want to join it to. Right-click lets go.`;
+    if (this.tool === 'gauge') return h.kind === 'terminal' ? '' : 'Hold it to the end of a hose to read the pressure there. Right-click puts it away.';
+    if (this.tool === 'clamp') return 'Hold it over a lead to read the current in it. Right-click puts it away.';
+    if (this.tool !== 'hands') return `Click a ${this.bench.board ? 'hole or metal loop' : 'metal loop'} to touch it with the ${this.tool} probe. Right-click puts it away.`;
     switch (h.kind) {
       case 'terminal': if (!isHole(h.id) && this.clipped(h.id)) return `Click to start another ${this.bench.isAir(h.id) ? 'hose' : 'lead'}. Right-click takes the marked one off.`; if (this.bench.isAir(h.id)) return 'Click to start a hose here.'; return isHole(h.id) ? (this.bench.takenHoles().has(h.id) ? 'Something is plugged in here. Right-click pulls out a wire.' : 'Click to start a wire here.') : 'Click to start a lead here.';
-      case 'bin': return `Click to take one, or press Shift and ${h.index + 1}.`;
+      case 'bin': return 'Click to take one.';
       case 'knob': return 'Click for more, right-click for less.';
       case 'can': return 'Click to slide it in or out.';
       case 'part': { const s = this.bench.part(h.id)!.spec; if (s.kind === 'button') return s.stays ? 'Click to turn it on or off.' : 'Hold the mouse button to push it.'; if (s.kind === 'plc') return 'Click to open its program. Drag to move it.'; if (this.stays(s)) return 'Drag to move it.'; }
-      return this.bench.part(h.id)?.spec.kind === 'motor' ? 'Drag to move it.' : this.bench.part(h.id)?.spec.kind === 'switch' ? 'Click or press Q to flip it. Drag to move it.' : 'Click to pick it up. R turns it, right-click bins it.';
+      return this.bench.part(h.id)?.spec.kind === 'motor' ? 'Drag to move it.' : this.bench.part(h.id)?.spec.kind === 'switch' ? `Click${this.hud.orKey('switch')} to flip it. Drag to move it.` : 'Click to pick it up, right-click to bin it.';
       case 'spot': return h.spot === 'screw' ? 'Click to tighten the belt, right-click to loosen it.' : h.spot === 'jam' ? 'Click to pull it out.' : h.spot === 'motor' && this.bench.part(h.id)?.failed ? 'Click to fit a new motor.' : 'Click to feel it. Switch off first.';
       case 'gate': return 'Click to open or close this switch.';
-      case 'wire': return 'Right-click to unclip it. C and the wheel change its colour.';
+      case 'wire': return this.hud.keys.colour ? `Right-click to unclip it. ${keyName(this.hud.keys.colour)} and the wheel change its colour.` : 'Right-click to unclip it.';
       case 'probe': return 'Click to pick up this probe.';
-      case 'meter': return 'Click a symbol to turn the dial, or press V. X looks closer.';
+      case 'meter': return 'Click a symbol to turn the dial there. Scroll to look closer.';
       case 'ticket': return 'Click to read the ticket.';
       case 'notes': return 'Click to open your notebook.';
-      case 'cat': return this.petting ? '' : 'Press F to pet Mozi, or click.';
+      case 'cat': return this.petting ? '' : `Click${this.hud.orKey('pet')} to pet Mozi.`;
       case 'treats': return 'Click to take a treat.';
     }
     if (this.lesson) return '';

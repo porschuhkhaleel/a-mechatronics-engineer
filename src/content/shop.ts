@@ -14,12 +14,12 @@ export function priceOf(what: PartSpec | { kind: 'meterFuse' } | { kind: 'wire' 
   }
 }
 
-export interface Goods { id: string; name: string; price: number; text: string; kind: 'tool' | 'gloves' | 'desk'; key?: string }
+export interface Goods { id: string; name: string; price: number; text: string; kind: 'tool' | 'gloves' | 'desk' }
 export const GOODS: Goods[] = [
   { id: 'fineMeter', kind: 'tool', name: 'Better multimeter', price: 60, text: 'One more digit on every range.' },
-  { id: 'clamp', kind: 'tool', name: 'Clamp meter', price: 80, key: '4', text: 'Point it at a lead and read the amps. No need to open the loop.' },
-  { id: 'thermal', kind: 'tool', name: 'Thermal camera', price: 110, key: 'T', text: 'Shows how warm everything is, before it starts to smoke.' },
-  { id: 'scope', kind: 'tool', name: 'Oscilloscope', price: 130, key: 'O', text: 'Draws the voltage between the two probes over time. It catches kicks no meter is quick enough for.' },
+  { id: 'clamp', kind: 'tool', name: 'Clamp meter', price: 80, text: 'Point it at a lead and read the amps. No need to open the loop.' },
+  { id: 'thermal', kind: 'tool', name: 'Thermal camera', price: 110, text: 'Shows how warm everything is, before it starts to smoke.' },
+  { id: 'scope', kind: 'tool', name: 'Oscilloscope', price: 130, text: 'Draws the voltage between the two probes over time. It catches kicks no meter is quick enough for.' },
   { id: 'gloveLeather', kind: 'gloves', name: 'Leather gloves', price: 25, text: 'Worn in by somebody else. Only for looks.' },
   { id: 'gloveBlue', kind: 'gloves', name: 'Blue nitrile gloves', price: 15, text: 'Very clean, very serious. Only for looks.' },
   { id: 'duck', kind: 'desk', name: 'Rubber duck', price: 20, text: 'Explain your circuit to it. It never interrupts.' },

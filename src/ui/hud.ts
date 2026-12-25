@@ -6,6 +6,7 @@ import { SIGNAL } from '../render/look';
 import { loadNotes, saveNotes } from '../save/notes';
 import type { Stars } from '../save/progress';
 import { saveSettings, type Settings } from '../save/settings';
+import { ACTION_GROUPS, BASIC_KEYS, SUGGESTED_KEYS, actionName, allowed, dropKey, giveKey, keyName, keyOf, type Keys } from './keys';
 import type { Question } from '../sim/faults';
 
 export type Tool = 'hands' | 'red' | 'black' | 'clamp' | 'gauge';
@@ -14,8 +15,7 @@ const node = (tag: string, text: string) => { const n = document.createElement(t
 
 /** Writes on a button without rubbing out the key it shows. */
 const write = (id: string, text: string) => { const e = $(id), s = e.querySelector('span') ?? e; if (s.textContent !== text) s.textContent = text; };
-const keyed = <T extends HTMLElement>(b: T, key: string, text: string) => { b.dataset.key = key; b.replaceChildren(node('kbd', key[0].toUpperCase() + key.slice(1)), node('span', text)); return b; };
-const button = (text: string, run?: () => void, close = true, key = '') => { const b = node('button', text) as HTMLButtonElement; if (key) keyed(b, key, text); b.className = 'btn'; if (close) b.dataset.close = ''; if (run) b.onclick = run; return b; };
+const button = (text: string, run?: () => void, close = true) => { const b = node('button', text) as HTMLButtonElement; b.className = 'btn'; if (close) b.dataset.close = ''; if (run) b.onclick = run; return b; };
 const euros = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n)} €`;
 const row = (...items: HTMLElement[]) => { const r = node('div', ''); r.className = 'row'; r.append(...items); return r; };
 /** Our own drawings only, never player text. */
@@ -69,8 +69,13 @@ export class Hud {
       b.dataset.colour = c;
       this.swatches.set(c, b);
     }
-    $('colours').append(...this.swatches.values(), node('b', ''), node('small', 'Scroll to choose, click to take it. Esc keeps the old one.'));
+    $('colours').append(...this.swatches.values(), node('b', ''), node('small', 'Scroll to choose, click to take it. Right-click keeps the old one.'));
     new ResizeObserver(() => document.documentElement.style.setProperty('--bar', `${$('corner').offsetHeight}px`)).observe($('corner'));
+    $('btn-menu').onclick = () => this.menu(!!$('menu').hidden);
+    // Choosing something from the menu folds it up again, and so does a click anywhere else.
+    addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest?.('#btn-menu')) this.menu(false); });
+    addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest?.('#btn-menu, #menu')) this.menu(false); }, true);
+    $('btn-keys').onclick = () => { this.close('settings-box'); this.showKeys(); };
     this.listenForPictures();
     $('btn-check').onclick = () => on.check(); $('btn-untest').onclick = () => on.untest();
     $('btn-decorate').onclick = () => on.decorate();
@@ -126,7 +131,7 @@ export class Hud {
     bind('set-quality', (el) => { settings.quality = el.value as Settings['quality']; });
     bind('set-motion', (el) => { settings.reducedMotion = el.checked; });
     bind('set-relaxed', (el) => { settings.relaxed = el.checked; });
-    bind('set-purr', (el) => { settings.purring = el.checked; });
+    bind('set-purr', (el) => { settings.purring = Number(el.value); });
     bind('set-fps', (el) => { settings.showFps = el.checked; });
   }
 
@@ -137,13 +142,14 @@ export class Hud {
     $<HTMLInputElement>('set-quality').value = s.quality;
     $<HTMLInputElement>('set-motion').checked = s.reducedMotion;
     $<HTMLInputElement>('set-relaxed').checked = s.relaxed;
-    $<HTMLInputElement>('set-purr').checked = s.purring;
+    $<HTMLInputElement>('set-purr').value = String(s.purring);
     $<HTMLInputElement>('set-fps').checked = s.showFps;
     write('btn-mute', s.muted ? 'Unmute' : 'Mute');
     $('btn-mute').setAttribute('aria-pressed', String(s.muted));
     $('fps').hidden = !s.showFps;
     document.documentElement.style.setProperty('--text', String(s.textScale));
     document.body.classList.toggle('calm', s.reducedMotion);
+    this.keycaps();
     saveSettings(s);
     this.on.settings(s);
   }
@@ -156,14 +162,65 @@ export class Hud {
   leaveTitle() { $('title').remove(); $('hud').hidden = false; }
   close(id: string) { const d = $<HTMLDialogElement>(id); if (d.open) d.close(); }
   open(id: string) { const d = $<HTMLDialogElement>(id); if (!d.open) d.showModal(); }
-  /** Presses the button that shows this key, if there is one that can be pressed right now. An open page comes first. */
-  press(pressed: string): boolean {
-    const key = pressed === ' ' ? 'space' : pressed;
-    const pages = document.querySelectorAll('dialog[open]'), scope = pages[pages.length - 1] ?? document.getElementById('title') ?? $('hud');
-    if (key === 'enter' && document.activeElement instanceof HTMLButtonElement) return false; // the browser presses that one
-    const b = [...scope.querySelectorAll<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)].find((e) => e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled);
-    b?.click();
-    return !!b;
+  /** Does what the button of this action does, if it can be pressed right now. One that is folded away in the menu can. */
+  press(id: string): boolean {
+    const b = document.querySelector<HTMLButtonElement>(`#hud [data-act="${CSS.escape(id)}"]`);
+    if (!b || b.disabled || b.hidden) return false;
+    b.click();
+    return true;
+  }
+  private menu(open: boolean) { $('menu').hidden = !open; $('btn-menu').setAttribute('aria-expanded', String(open)); }
+  /** Every button that has a key shows it. */
+  private keycaps() {
+    for (const b of document.querySelectorAll<HTMLElement>('#hud [data-act]')) {
+      const key = this.keys[b.dataset.act!], cap = b.querySelector('kbd');
+      if (!key) cap?.remove(); else if (cap) cap.textContent = keyName(key); else b.prepend(node('kbd', keyName(key)));
+    }
+  }
+  get keys(): Keys { return this.settings.keys ?? BASIC_KEYS; }
+  /** " or press Q", for a hint on how to do something, or nothing if that has no key. */
+  orKey(id: string) { const key = this.keys[id]; return key ? ` or press ${keyName(key)}` : ''; }
+
+  /** The page on which the player gives keys to things. then: what follows when it is closed. */
+  showKeys(go = 'Done', then?: () => void) {
+    const { settings } = this, box = $<HTMLDialogElement>('keys-box');
+    settings.keys ??= { ...BASIC_KEYS };
+    let waiting: string | null = null, said = '';
+    const set = (keys: Keys, words = '') => { settings.keys = keys; said = words; waiting = null; this.applySettings(); draw(); };
+    const draw = () => {
+      const at = box.scrollTop, keys = this.keys;
+      const mouse = document.createElement('ul'); mouse.className = 'mouse';
+      for (const [how, what] of [['Click', 'Connect a wire, pick up a part, flip a switch, press a button.'], ['Right-click', 'Remove something, or let go of what you hold.'], ['Scroll', 'Look closer. With a part in your hand, turn it.']]) { const li = node('li', ''); li.append(node('b', how), node('span', what)); mouse.append(li); }
+      const foot = document.createElement('footer'), state = node('p', said); state.id = 'keys-state'; state.setAttribute('role', 'status');
+      box.replaceChildren(node('h2', 'Mouse and keys'), node('p', 'The mouse does everything. If you want a key for something too, click its box and press the key.'), mouse,
+        ...ACTION_GROUPS.flatMap((g) => {
+          const list = document.createElement('ul'); list.className = 'keys';
+          for (const a of g.actions) {
+            const li = node('li', ''), key = keys[a.id], b = button(waiting === a.id ? 'Press a key' : key ? keyName(key) : 'No key', () => { waiting = waiting === a.id ? null : a.id; said = ''; draw(); }, false);
+            b.classList.toggle('waiting', waiting === a.id); b.classList.toggle('none', !key && waiting !== a.id); b.setAttribute('aria-label', `${a.name}: ${b.textContent}`);
+            li.append(node('span', a.name), b);
+            if (key && waiting !== a.id) { const x = button('×', () => set(dropKey(keys, a.id)), false); x.className = 'btn clear'; x.setAttribute('aria-label', `Take the key from ${a.name}`); b.before(x); }
+            list.append(li);
+          }
+          return [node('h3', g.heading), list];
+        }), foot);
+      foot.append(state, row(button(go), button('Give everything a key', () => set({ ...SUGGESTED_KEYS }, 'Everything has a key now. Change any of them.'), false), button('Only the first four', () => set({ ...BASIC_KEYS }, 'Back to the hands, the two probes and the lead colour.'), false)));
+      box.scrollTop = at;
+    };
+    const listen = (e: KeyboardEvent) => {
+      if (!waiting) return;
+      e.preventDefault(); e.stopPropagation();
+      const key = keyOf(e), id = waiting;
+      if (key === 'escape') { waiting = null; said = ''; draw(); return; }
+      if (/^(shift|control|alt|altgraph|meta)$/.test(key)) return; // perhaps on the way to another key
+      if (!allowed(key)) { said = 'That key is taken by the browser. Try another one.'; draw(); return; }
+      const { keys, from } = giveKey(this.keys, id, key);
+      set(keys, from ? `${keyName(key)} was the key for ${actionName(from)}, which has none now.` : `${keyName(key)}: ${actionName(id)}.`);
+    };
+    draw(); this.applySettings();
+    window.addEventListener('keydown', listen, true);
+    box.addEventListener('close', () => { window.removeEventListener('keydown', listen, true); then?.(); }, { once: true });
+    this.open('keys-box'); box.scrollTop = 0;
   }
   /** The six colours beside the pointer, while the wheel chooses one. */
   colours(now: WireColour | null, x = 0, y = 0, what = '') {
@@ -181,7 +238,7 @@ export class Hud {
     const signed = node('p', job.boss); signed.className = 'signed';
     $('ticket-box').replaceChildren(
       node('h2', job.title), ...job.brief.map((t) => node('p', t)), ...(job.drawing ? [drawing(job.drawing)] : []), signed,
-      row(...(reportDue ? [button('Write the report', () => this.on.report(), true, 'w')] : []), button('Get to work', undefined, true, 'j'), button('Start this job over', () => this.on.restart(), true, 'o')),
+      row(...(reportDue ? [button('Write the report', () => this.on.report(), true)] : []), button('Get to work', undefined, true), button('Start this job over', () => this.on.restart(), true)),
     );
     write('btn-ticket', reportDue ? 'Write report' : 'Job ticket');
   }
@@ -190,16 +247,15 @@ export class Hud {
   showReport(facts: [string, string][], questions: Question[], filed: (choices: number[]) => void) {
     const table = document.createElement('table');
     for (const [k, v] of facts) { const tr = document.createElement('tr'); tr.append(node('td', k), node('td', v)); table.append(tr); }
-    const chosen: number[] = questions.map(() => -1), file = button('File the report', () => filed(chosen), false, 'enter');
+    const chosen: number[] = questions.map(() => -1), file = button('File the report', () => filed(chosen), false);
     file.disabled = true;
-    let count = 0;
     const sets = questions.map((q, i) => {
       const set = document.createElement('fieldset');
       set.append(node('legend', q.question), ...q.options.map((o, k) => {
         const label = document.createElement('label'), input = document.createElement('input');
         input.type = 'radio'; input.name = `q${i}`;
         input.onchange = () => { chosen[i] = k; file.disabled = chosen.includes(-1); };
-        label.append(input, node('kbd', String(++count)), node('span', o.text)); label.dataset.key = String(count);
+        label.append(input, node('span', o.text));
         return label;
       }));
       return set;
@@ -230,8 +286,8 @@ export class Hud {
       extra.push(t);
     }
     const sums = node('p', `${r.xp.gained ? `${r.xp.gained} new experience, ${r.xp.total} in all.` : `${r.xp.total} experience in all.`}${r.pay ? ` You now have ${euros(r.pay.money)}.` : ''}`); sums.className = 'sums';
-    const go = r.next ? [button(`Next job: ${r.next.title}`, r.next.go, true, 'enter')] : [];
-    $('report-box').replaceChildren(node('h2', `${title}: done`), ...extra.filter((e) => e.tagName !== 'TABLE'), stars, ...extra.filter((e) => e.tagName === 'TABLE'), sums, node('p', r.learned), ...answers, row(...go, button('Keep tinkering', undefined, true, 'k'), button('Do this job again', r.redo, true, 'a')));
+    const go = r.next ? [button(`Next job: ${r.next.title}`, r.next.go, true)] : [];
+    $('report-box').replaceChildren(node('h2', `${title}: done`), ...extra.filter((e) => e.tagName !== 'TABLE'), stars, ...extra.filter((e) => e.tagName === 'TABLE'), sums, node('p', r.learned), ...answers, row(...go, button('Keep tinkering', undefined, true), button('Do this job again', r.redo, true)));
     this.open('report-box'); $('report-box').scrollTop = 0;
   }
 
@@ -248,7 +304,7 @@ export class Hud {
       });
       const { skip } = r;
       return [node('h3', r.heading), node('p', r.note), list, ...(skip ? [row(button(skip.text, () => this.on.skipTo(skip.id)))] : [])];
-    }), row(button('Close', undefined, true, 'l')));
+    }), row(button('Close', undefined, true)));
     this.open('jobs-box'); $('jobs-box').querySelector('.here')?.scrollIntoView({ block: 'center' });
   }
 
@@ -256,14 +312,17 @@ export class Hud {
 
   showLessons(rows: LessonRow[], started: boolean) {
     const list = document.createElement('ol');
-    for (const [i, l] of rows.entries()) {
+    for (const l of rows) {
       const li = document.createElement('li'), words = document.createElement('div'), mark = node('b', l.done ? '✓' : '');
       if (l.done) mark.setAttribute('aria-label', 'done');
       words.append(node('strong', l.title), node('small', l.about));
-      li.append(mark, words, button(l.done ? 'Again' : 'Start', () => this.on.lesson(l.id), true, String(i + 1)));
+      li.append(mark, words, button(l.done ? 'Again' : 'Start', () => this.on.lesson(l.id), true));
       list.append(li);
     }
-    $('lessons-box').replaceChildren(node('h2', 'Tutorial'), node('p', started ? 'A minute or two each, as often as you like. Your job waits exactly as you left it.' : 'A minute or two each, as often as you like.'), list, row(...(started ? [button('Read the notebook pages', () => this.openNotes('pages'), true, 'n')] : []), button('Close', undefined, true, 'u')));
+    const li = document.createElement('li'), words = document.createElement('div');
+    words.append(node('strong', 'Mouse and keys'), node('small', 'How your hands work, and a key for whatever you like.'));
+    li.append(node('b', this.settings.keys ? '✓' : ''), words, button(this.settings.keys ? 'Again' : 'Start', () => this.showKeys())); list.prepend(li);
+    $('lessons-box').replaceChildren(node('h2', 'Tutorial'), node('p', started ? 'A minute or two each, as often as you like. Your job waits exactly as you left it.' : 'A minute or two each, as often as you like.'), list, row(...(started ? [button('Read the notebook pages', () => this.openNotes('pages'), true)] : []), button('Close', undefined, true)));
     this.open('lessons-box');
   }
   /** The step to do now, or null when no tutorial is running. */
@@ -274,10 +333,10 @@ export class Hud {
     for (const id of ['btn-jobs', 'btn-lessons']) $(id).hidden = !!card && !card.leave;
     if (!card) { this.pointers([]); return; }
     const said = node('p', card.said); said.className = 'said'; said.hidden = !card.said;
-    box.replaceChildren(node('h2', card.title), node('small', `Step ${card.step} of ${card.steps}`), said, node('p', card.text), row(button('Start over', () => this.on.againLesson(), false, 'a'), ...(card.leave ? [button(card.leave, () => this.on.leaveLesson(), false, 'w')] : [])));
+    box.replaceChildren(node('h2', card.title), node('small', `Step ${card.step} of ${card.steps}`), said, node('p', card.text), row(button('Start over', () => this.on.againLesson(), false), ...(card.leave ? [button(card.leave, () => this.on.leaveLesson(), false)] : [])));
   }
   lessonDone(title: string, words: string, picture: string, go: { text: string; run: () => void }[]) {
-    $('lessons-box').replaceChildren(node('h2', `${title}: done`), drawing(picture), node('p', words), node('p', 'The Tutorial button at the top brings this back whenever you need it.'), row(...go.map((b, i) => button(b.text, b.run, true, i ? 'w' : 'enter'))));
+    $('lessons-box').replaceChildren(node('h2', `${title}: done`), drawing(picture), node('p', words), node('p', 'The Tutorial button at the top brings this back whenever you need it.'), row(...go.map((b) => button(b.text, b.run, true))));
     this.open('lessons-box');
     $('lessons-box').dataset.must = ''; // one of the buttons says where to go next
   }
@@ -295,9 +354,9 @@ export class Hud {
     if (!card) return;
     const bar = document.createElement('progress'); bar.max = card.steps; bar.value = card.step; bar.setAttribute('aria-hidden', 'true');
     const { on } = this;
-    box.replaceChildren(node('h2', card.end === true ? `${card.title}: solved` : card.title), node('small', card.end === 'seen' ? 'What happened' : card.end ? 'Why it works' : `Step ${card.step} of ${card.steps}${card.paused ? ', paused' : ''}`), bar, node('p', card.words), row(...(card.end === 'seen' ? [button('Back to the bench', () => on.stopDemo(), false, 'enter')] : card.end
-      ? [button('Now let me try', () => on.stopDemo(), false, 'enter'), button('Keep it and report', () => on.keepDemo(), false, 'r')]
-      : [button(card.paused ? 'Go on' : 'Pause', () => on.pause(), false, 'space'), button('Next step', () => on.nextStep(), false, 'x'), button('Stop', () => on.stopDemo(), false, 'esc')])));
+    box.replaceChildren(node('h2', card.end === true ? `${card.title}: solved` : card.title), node('small', card.end === 'seen' ? 'What happened' : card.end ? 'Why it works' : `Step ${card.step} of ${card.steps}${card.paused ? ', paused' : ''}`), bar, node('p', card.words), row(...(card.end === 'seen' ? [button('Back to the bench', () => on.stopDemo(), false)] : card.end
+      ? [button('Now let me try', () => on.stopDemo(), false), button('Keep it and report', () => on.keepDemo(), false)]
+      : [button(card.paused ? 'Go on' : 'Pause', () => on.pause(), false), button('Next step', () => on.nextStep(), false), button('Stop', () => on.stopDemo(), false)])));
   }
 
   // ---- control lab ----
@@ -336,7 +395,7 @@ export class Hud {
         li.append(words, node('b', g.owned ? 'yours' : euros(g.price)), b); list.append(li);
       }
       return [node('h3', s.heading), list];
-    }), row(button('Close', undefined, true, 'b')));
+    }), row(button('Close', undefined, true)));
     this.open('shop-box'); $('shop-box').scrollTop = at;
   }
 
@@ -347,10 +406,10 @@ export class Hud {
     choose.value = now; label.append(choose);
     list.id = 'check-list'; const state = node('p', summary); state.id = 'check-state'; state.setAttribute('role', 'status');
     $('check-box').replaceChildren(node('h2', 'Test the game'), node('p', 'Try anything here. From the first button you press, the game is in test mode: nothing is saved, and when you leave it you get your own bench, stars and money back.'),
-      node('h3', 'Does everything work?'), row(button('Check everything', () => on.checkAll(), false, 'enter'), button('Watch every job being solved, 12 minutes', close(() => on.watchAll()), false, 'w')), state, list,
-      node('h3', 'Go to any job'), row(label, button('Open it', close(() => on.testJob(choose.value, false)), false, 'o'), button('Solve it for me', close(() => on.testJob(choose.value, true)), false, 'v')),
+      node('h3', 'Does everything work?'), row(button('Check everything', () => on.checkAll(), false), button('Watch every job being solved, 12 minutes', close(() => on.watchAll()), false)), state, list,
+      node('h3', 'Go to any job'), row(label, button('Open it', close(() => on.testJob(choose.value, false)), false), button('Solve it for me', close(() => on.testJob(choose.value, true)), false)),
       ...tricks.flatMap((t) => [node('h3', t.heading), row(...t.rows.map((x) => button(x.name, close(() => on.trick(x.id)), false)))]),
-      row(button('Close', undefined, true, 'k')));
+      row(button('Close', undefined, true)));
     results.forEach((c) => this.addCheck(c));
     this.open('check-box'); $('check-box').scrollTop = 0;
   }
@@ -380,7 +439,7 @@ export class Hud {
     if (!open) wall.push(...locked(c.pictureAt, `Any picture you like can hang here once you have earned a star in ${c.pictureAt} jobs.`));
     else {
       if (c.picture) { const i = document.createElement('img'); i.src = c.picture; i.alt = 'The picture on your wall'; wall.push(i); } else { const d = node('p', 'Drop a picture here, paste one, or choose a file.'); d.className = 'drop'; wall.push(d); }
-      wall.push(row(button(c.picture ? 'Choose another picture' : 'Choose a picture', () => $('picture-file').click(), false, 'p'), ...(c.picture ? [button('Take it down', () => on.takePictureDown(), false, 't')] : [])));
+      wall.push(row(button(c.picture ? 'Choose another picture' : 'Choose a picture', () => $('picture-file').click(), false), ...(c.picture ? [button('Take it down', () => on.takePictureDown(), false)] : [])));
       if (c.picture) wall.push(list('Frame', c.frames, c.frame, (frame) => on.dress({ frame })));
       wall.push(node('small', c.said || 'It stays on this computer and is not part of your progress file.'));
     }
@@ -393,7 +452,7 @@ export class Hud {
       l.append(box, node('span', `Fairy lights on the parts rack${c.lightsNeed ? ` (${c.lightsNeed})` : ''}`)); desk.push(l);
     }
     const at = $('decor-box').scrollTop;
-    $('decor-box').replaceChildren(node('h2', 'Decorate'), ...wall, ...desk, row(button('Close', undefined, true, 'd')));
+    $('decor-box').replaceChildren(node('h2', 'Decorate'), ...wall, ...desk, row(button('Close', undefined, true)));
     this.open('decor-box'); $('decor-box').scrollTop = at;
   }
 
@@ -403,7 +462,7 @@ export class Hud {
   showSolution(answer: Answer) {
     const list = document.createElement('ol');
     list.append(...answer.steps.map((s) => node('li', s)));
-    $('solution-box').replaceChildren(node('h2', answer.title), drawing(answer.diagram), list, node('p', answer.why), row(button('Back to the bench', undefined, true, 'h'), button('Solve it for me', () => this.on.solve(), true, 'w')));
+    $('solution-box').replaceChildren(node('h2', answer.title), drawing(answer.diagram), list, node('p', answer.why), row(button('Back to the bench', undefined, true), button('Solve it for me', () => this.on.solve(), true)));
     this.open('solution-box');
     $('solution-box').scrollTop = 0; // focus lands on the button at the bottom
   }

@@ -69,11 +69,6 @@ describe('Mozi stretching', () => {
       }
     }
   });
-  it('takes turns between two ways to stretch', () => {
-    const cat = new CatMood(() => 0), kinds: string[] = [];
-    for (let i = 0; i < 4; i++) { wait(cat); kinds.push(cat.stretch!.kind); run(cat, STRETCH_SECONDS + 0.2); }
-    expect(new Set(kinds).size).toBe(2); expect(kinds[0]).not.toBe(kinds[1]);
-  });
   it('waits while she is being petted or fed', () => {
     const cat = new CatMood(() => 0);
     run(cat, 119);
@@ -89,21 +84,15 @@ describe('Mozi stretching', () => {
 });
 
 describe('petting Mozi', () => {
-  it('is a few strokes down her back, with the hand lifted in between', () => {
-    let strokes = 0, last = -1, lifted = false;
-    for (let t = 0; t < PET_SECONDS; t += 1 / 60) {
-      const p = petAt(t)!;
-      expect(p.along).toBeGreaterThanOrEqual(0); expect(p.along).toBeLessThanOrEqual(1);
-      if (p.lift < 0.01 && last > 0.01) strokes++;
-      if (p.lift > 0.5) lifted = true;
-      last = p.lift;
-    }
-    expect(lifted).toBe(true); expect(strokes).toBeGreaterThanOrEqual(2);
-    expect(petAt(PET_SECONDS + 0.01)).toBeNull();
+  it('is a hand on her head that rubs a little and is gone after a moment', () => {
+    let turns = 0, way = 0, last = 0;
+    for (let t = 0; t < PET_SECONDS; t += 1 / 60) { const p = petAt(t)!; expect(Math.abs(p)).toBeLessThanOrEqual(1); const w = Math.sign(p - last); if (w && way && w !== way) turns++; if (w) way = w; expect(Math.abs(p - last)).toBeLessThan(0.15); last = p; }
+    expect(turns).toBeGreaterThanOrEqual(3); expect(turns).toBeLessThanOrEqual(4);
+    expect(PET_SECONDS).toBeLessThan(3); expect(petAt(0)).toBe(0); expect(petAt(PET_SECONDS + 0.01)).toBeNull();
   });
-  it('is enough to make her purr with her eyes shut', () => {
+  it('is enough to make her purr with her eyes nearly shut', () => {
     const cat = new CatMood(); let was = 0, best = 0, eyes = 1;
-    for (let t = 0; t < PET_SECONDS; t += 1 / 60) { const p = petAt(t)!; if (p.lift < 0.05) cat.stroke(Math.max(0, p.along - was) * 2.2); was = p.along; cat.update(1 / 60); best = Math.max(best, cat.purr); eyes = Math.min(eyes, cat.eyes); }
-    expect(best).toBeGreaterThan(0.6); expect(eyes).toBeLessThan(0.2);
+    for (let t = 0; t < PET_SECONDS; t += 1 / 60) { const p = petAt(t)!; cat.stroke(Math.abs(p - was) * 0.6); was = p; cat.update(1 / 60); best = Math.max(best, cat.purr); eyes = Math.min(eyes, cat.eyes); }
+    expect(best).toBeGreaterThan(0.6); expect(eyes).toBeLessThan(0.25);
   });
 });
