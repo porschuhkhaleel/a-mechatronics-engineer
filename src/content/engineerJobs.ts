@@ -57,12 +57,12 @@ const SHORT: [string, PartSpec, string][] = [['E', ESTOP, 'the emergency stop'],
 
 /** Two hands down, hold the lid, and up again. Nothing new until both hands have let go. */
 export const PRESS_PROGRAM: Rung[] = [
-  rung('coil', 'Q0', [no('I0'), no('I1'), nc('M0')]),
-  rung('ton', 'T0', [no('Q0'), no('I2')], 0.8),
-  rung('set', 'M0', [no('T0')]),
-  rung('reset', 'M0', [nc('I0'), nc('I1')]),
+  rung('coil', 'Q0.0', [no('I0.0'), no('I0.1'), nc('M0.0')]),
+  rung('ton', 'T37', [no('Q0.0'), no('I0.2')], 0.8),
+  rung('set', 'M0.0', [no('T37')]),
+  rung('reset', 'M0.0', [nc('I0.0'), nc('I0.1')]),
 ];
-export const PRESS_NAMES = { I0: 'Left hand', I1: 'Right hand', I2: 'Press is down', I3: 'Press is up', Q0: 'Press down', T0: 'Lid holds', M0: 'Lid done' };
+export const PRESS_NAMES = { 'I0.0': 'Left hand', 'I0.1': 'Right hand', 'I0.2': 'Press is down', 'I0.3': 'Press is up', 'Q0.0': 'Press down', T37: 'Lid holds', 'M0.0': 'Lid done' };
 const LEFT = button('Left hand', 'green'), RIGHT = button('Right hand', 'green');
 /** The lid press: PLC and buttons on the plate, valve, air and press over by the wall. */
 const pressParts = (plc: [number, number], hands: [number, number]): PartPlan[] => [
@@ -71,11 +71,11 @@ const pressParts = (plc: [number, number], hands: [number, number]): PartPlan[] 
 ];
 const pressWires: WirePlan[] = [
   lead('P1', 'T.+', 'PLC.24V', 'red', 'the red lead to the PLC', PRESS, { noFault: true }), lead('P2', 'T.-', 'PLC.0V', 'black', 'the black lead to the PLC', PRESS, { noFault: true }),
-  lead('P3', 'PLC.24V', 'SL.1', 'red', 'the red lead to the left button', PRESS, { noFault: true }), lead('P4', 'SL.2', 'PLC.I0', 'yellow', 'the lead from the left button to I0', PRESS, { noFault: true }),
-  lead('P5', 'PLC.24V', 'SR.1', 'red', 'the red lead to the right button', PRESS, { noFault: true }), lead('P6', 'SR.2', 'PLC.I1', 'yellow', 'the lead from the right button to I1', PRESS, { noFault: true }),
+  lead('P3', 'PLC.24V', 'SL.1', 'red', 'the red lead to the left button', PRESS, { noFault: true }), lead('P4', 'SL.2', 'PLC.I0', 'yellow', 'the lead from the left button to I0.0', PRESS, { noFault: true }),
+  lead('P5', 'PLC.24V', 'SR.1', 'red', 'the red lead to the right button', PRESS, { noFault: true }), lead('P6', 'SR.2', 'PLC.I1', 'yellow', 'the lead from the right button to I0.1', PRESS, { noFault: true }),
   lead('P7', 'PLC.24V', 'P.+', 'red', 'the red lead to the sensors of the press', PRESS, { noFault: true }), lead('P8', 'P.-', 'PLC.0V', 'black', 'the black lead of the sensors', PRESS, { noFault: true }),
-  lead('P9', 'P.down', 'PLC.I2', 'yellow', 'the lead from "press is down" to I2', PRESS), lead('P10', 'P.up', 'PLC.I3', 'white', 'the lead from "press is up" to I3', PRESS, { noFault: true }),
-  lead('P11', 'PLC.Q0', 'V.+', 'green', 'the lead from Q0 to the coil of the valve', PRESS), lead('P12', 'V.-', 'PLC.0V', 'black', 'the black lead of the valve coil', PRESS, { noFault: true }),
+  lead('P9', 'P.down', 'PLC.I2', 'yellow', 'the lead from "press is down" to I0.2', PRESS), lead('P10', 'P.up', 'PLC.I3', 'white', 'the lead from "press is up" to I0.3', PRESS, { noFault: true }),
+  lead('P11', 'PLC.Q0', 'V.+', 'green', 'the lead from Q0.0 to the coil of the valve', PRESS), lead('P12', 'V.-', 'PLC.0V', 'black', 'the black lead of the valve coil', PRESS, { noFault: true }),
   lead('P13', 'PLC.24V', 'A.+', 'red', 'the red lead to the safety valve of the air', PRESS, { noFault: true }), lead('P14', 'A.-', 'PLC.0V', 'black', 'the black lead of the safety valve', PRESS, { noFault: true }),
   hose('H1', 'A.out', 'V.P', 'the hose from the air supply to the valve'), hose('H2', 'V.A', 'P.A', 'the hose that pushes the press down'), hose('H3', 'V.B', 'P.B', 'the hose that lifts the press'),
 ];

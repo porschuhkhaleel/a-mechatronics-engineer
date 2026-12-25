@@ -2,7 +2,7 @@ import { AIR, BELT, COIL, CYLINDER, EGGS, GRIPPER, MIXER, PLC, PSU, SENSOR } fro
 import { AirNet, hangRod, moveRod, newRod, type RodPorts } from './air';
 import type { Bench, FailureEvent } from './bench';
 import { newEngine } from './engine';
-import { INPUTS, OUTPUTS, freshMemory, scan } from './plc';
+import { INPUT_PINS, OUTPUTS, bitOf, freshMemory, scan } from './plc';
 import { lidForce, newPress, pressLid } from './plant';
 import { SWITCHED, type Go, type Part, type PartSpec } from './parts';
 
@@ -54,11 +54,11 @@ export function stepLab(bench: Bench, dt: number): { changed: boolean; events: F
         break;
       }
       case 'plc': {
-        if (volts(p, '24V', '0V') < PLC.minVolts) { if (p.memory) { p.memory = undefined; p.live = undefined; } turn(p, OUTPUTS.map(() => false)); break; }
+        if (volts(p, '24V', '0V') < PLC.minVolts) { p.memory = undefined; turn(p, OUTPUTS.map(() => false)); break; }
         const before = p.memory ?? freshMemory();
-        const on = new Set(INPUTS.filter((i) => { const v = volts(p, i, '0V'); return v > (before.bits[i] ? PLC.inputOff : PLC.inputOn); }));
-        const { mem, live } = scan(p.program ?? [], before, on, dt);
-        p.memory = mem; p.live = live;
+        const on = new Set(INPUT_PINS.filter((i) => volts(p, i, '0V') > (before.bits[bitOf(i)] ? PLC.inputOff : PLC.inputOn)).map(bitOf));
+        const mem = scan(p.program ?? [], before, on, dt);
+        p.memory = mem;
         turn(p, OUTPUTS.map((q) => !!mem.bits[q]));
         break;
       }

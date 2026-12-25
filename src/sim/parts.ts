@@ -7,7 +7,7 @@ import { MACHINES } from '../content/machines';
 import { atEnd, type Fit, type Run } from './mechanics';
 import { ACCU, CAR, FLAT_ACCU, FIRING_ORDER } from '../content/engineData';
 import type { Rod } from './air';
-import { INPUTS, OUTPUTS, type Live, type Memory, type Rung } from './plc';
+import { INPUT_PINS, OUTPUT_PINS, bitOf, type Memory, type Rung } from './plc';
 import { contacts, isPower, loads } from './plant';
 import type { Rng } from './rng';
 import type { Element } from './solver';
@@ -94,7 +94,7 @@ export interface Part {
   tripped?: boolean; strain?: number;
   /** What a speed controller sees at its input and gives at its output. */
   drive?: { volts: number; amps: number };
-  program?: Rung[]; memory?: Memory; live?: Live[];
+  program?: Rung[]; memory?: Memory;
   go?: Go;
 }
 export const isBattery = (p: { spec: PartSpec }) => p.spec.kind === 'battery9v' || p.spec.kind === 'battery12v' || p.spec.kind === 'psu' || p.spec.kind === 'accu';
@@ -144,7 +144,7 @@ export const TERMINALS: Record<Kind, TerminalInfo[]> = {
   button: [{ pin: '1', label: 'Button contact' }, { pin: '2', label: 'Button contact' }],
   sensor: [...PLUS_MINUS('Brown: 24 V', 'Blue: 0 V'), { pin: 's', label: 'Black: the signal' }],
   pwm: [...PLUS_MINUS('Supply in, plus', 'Supply in, 0 V'), { pin: 'm+', label: 'Motor out, plus' }, { pin: 'm-', label: 'Motor out, minus' }],
-  plc: [{ pin: '24V', label: 'PLC supply, 24 V' }, { pin: '0V', label: 'PLC supply, 0 V' }, ...INPUTS.map((pin) => ({ pin, label: `Input ${pin}` })), ...OUTPUTS.map((pin) => ({ pin, label: `Output ${pin}` }))],
+  plc: [{ pin: '24V', label: 'PLC supply, 24 V' }, { pin: '0V', label: 'PLC supply, 0 V' }, ...INPUT_PINS.map((pin) => ({ pin, label: `Input ${bitOf(pin)}` })), ...OUTPUT_PINS.map((pin) => ({ pin, label: `Output ${bitOf(pin)}` }))],
   mixer: PLUS_MINUS('Mixer motor, plus', 'Mixer motor, 0 V'),
   belt: [...PLUS_MINUS('Belt motor, plus', 'Belt motor, 0 V'), { pin: 'e+', label: 'Light sensor, brown: 24 V' }, { pin: 'e-', label: 'Light sensor, blue: 0 V' }, { pin: 's', label: 'Light sensor, black: the signal' }],
   air: [...PLUS_MINUS('Safety valve of the air, 24 V', 'Safety valve of the air, 0 V'), port('out', 'Air out')],
@@ -157,7 +157,7 @@ export const TERMINALS: Record<Kind, TerminalInfo[]> = {
 };
 export const isPort = (kind: Kind, pin: string) => !!TERMINALS[kind].find((t) => t.pin === pin)?.air;
 /** Pins that p.on speaks about, in that order. */
-export const SWITCHED: Partial<Record<Kind, string[]>> = { plc: OUTPUTS, sensor: ['s'], belt: ['s'], gantry: ['home', 'out', 'up', 'down', 'part'], valve: ['+'], island: ['Y0', 'Y1', 'Y2'], press: ['up', 'down'] };
+export const SWITCHED: Partial<Record<Kind, string[]>> = { plc: OUTPUT_PINS, sensor: ['s'], belt: ['s'], gantry: ['home', 'out', 'up', 'down', 'part'], valve: ['+'], island: ['Y0', 'Y1', 'Y2'], press: ['up', 'down'] };
 
 export function nominalValue(spec: PartSpec): number {
   switch (spec.kind) {
@@ -225,8 +225,8 @@ export function toElements(p: Part, node = (terminal: string) => terminal, on?: 
       ];
     }
     case 'plc': return [
-      link(id, '24V', '0V', PLC.idleOhms), ...INPUTS.map((i) => link(`${id}:${i}`, i, '0V', PLC.inputOhms)),
-      ...OUTPUTS.flatMap((q, i) => (p.on?.[i] ? [link(`${id}:${q}`, '24V', q, PLC.outOhms)] : [])),
+      link(id, '24V', '0V', PLC.idleOhms), ...INPUT_PINS.map((i) => link(`${id}:${i}`, i, '0V', PLC.inputOhms)),
+      ...OUTPUT_PINS.flatMap((q, i) => (p.on?.[i] ? [link(`${id}:${q}`, '24V', q, PLC.outOhms)] : [])),
     ];
     case 'mixer': return [link(id, '+', '-', MIXER.ohms)];
     case 'belt': return [link(id, '+', '-', BELT.ohms), link(`${id}:eye`, 'e+', 'e-', SENSOR.supplyOhms), ...(p.on?.[0] ? [link(`${id}:s`, 'e+', 's', SENSOR.outOhms)] : [])];
@@ -261,7 +261,7 @@ export function pathsOf(p: Part): { id: string; from: string; to: string }[] {
     case 'grid': case 'isolator': case 'fuses': case 'motor3': return [];
     case 'engine4': case 'engine8': return [...through, { id: `${id}:pump`, from: 'P', to: '31' }, { id: `${id}:solenoid`, from: '50', to: '31' }, { id: `${id}:starter`, from: '30', to: '31' }];
     case 'contactor': case 'overload': return [...(p.spec.kind === 'contactor' ? through : []), ...contacts(p).filter((l) => /:n[oc]$/.test(l.id)).map((l) => ({ id: l.id, from: l.a, to: l.b }))];
-    case 'plc': return [...INPUTS.map((i) => ({ id: `${id}:${i}`, from: i, to: '0V' })), ...live('24V')];
+    case 'plc': return [...INPUT_PINS.map((i) => ({ id: `${id}:${i}`, from: i, to: '0V' })), ...live('24V')];
     case 'sensor': case 'gantry': case 'press': return [...through, ...live('+')];
     case 'belt': return [...through, ...live('e+')];
     case 'island': return SWITCHED.island!.map((y) => ({ id: `${id}:${y}`, from: y, to: '0V' }));

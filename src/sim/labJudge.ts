@@ -69,7 +69,7 @@ export function tidy(b: Bench) {
     if (p.spec.kind === 'overload') b.tamperPart(p.id, { tripped: false, strain: 0 });
     if (p.spec.kind === 'button' && p.pressed) b.press(p.id, false);
     if (p.near) b.tamperPart(p.id, { near: false });
-    if (p.memory) b.tamperPart(p.id, { memory: undefined, live: undefined });
+    if (p.memory) b.tamperPart(p.id, { memory: undefined });
     if (p.run) b.tamperPart(p.id, { run: newRun() });
     if (p.go) b.tamperPart(p.id, { go: p.go.kind === 'air' ? p.go : newGo(p.spec.kind) });
   }

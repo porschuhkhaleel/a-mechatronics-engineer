@@ -1,6 +1,9 @@
 /** Every drawing on paper: circuit diagrams for tickets and solutions, and the little pictures in the notebook. */
 
 import type { Rung } from '../sim/plc';
+import { networksOf, programText } from '../sim/instructions';
+import { below, layOut } from '../sim/ladderGrid';
+import { EDGE, drawGrid, gridSize } from './ladderSvg';
 
 // ---- symbols ----
 export const text = (x: number, y: number, t: string, at: 'start' | 'middle' | 'end' = 'start', size = 13, weight = 600) => `<text x="${x}" y="${y}" text-anchor="${at}" font-size="${size}" font-weight="${weight}" fill="currentColor" stroke="none">${t}</text>`;
@@ -75,28 +78,12 @@ const BANDS: [string, string, string?][] = [['black', '#1d1b1d'], ['brown', '#6d
 // ---- the control lab ----
 export const box = (x: number, y: number, w: number, h: number, label = '', size = 13) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>` + (label ? text(x + w / 2, y + h / 2 + 5, label, 'middle', size) : '');
 export const lampAt = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="13"/>` + line(`M${x - 9} ${y - 9}l18 18M${x + 9} ${y - 9}l-18 18`, 1.8);
-const OUT_MARK: Record<string, string> = { coil: '', set: 'S', reset: 'R', ton: 'on delay', tof: 'off delay', ctu: 'count up', ctd: 'count down' };
-/** A ladder on paper, the same way the PLC shows it. */
+/** A ladder on paper, drawn exactly as the PLC shows it. */
 export function ladder(program: Rung[], names: Record<string, string> = {}): string {
-  const CELL = 86, ROW = 56, wide = Math.max(3, ...program.map((r) => r.blocks.length)) * CELL + 130, right = wide - 14;
-  let y = 14, body = '';
-  for (const r of program) {
-    const rows = Math.max(1, ...r.blocks.map((b) => b.length)), mid = y + 30;
-    r.blocks.forEach((b, i) => {
-      const x = 14 + i * CELL;
-      b.forEach((c, n) => {
-        const cy = mid + n * ROW, cx = x + CELL / 2;
-        body += line(`M${x} ${cy}H${cx - 8}M${cx - 8} ${cy - 10}v20M${cx + 8} ${cy - 10}v20M${cx + 8} ${cy}H${x + CELL}`) + (c.kind === 'nc' ? line(`M${cx - 11} ${cy + 11}L${cx + 11} ${cy - 11}`) : '') + text(cx, cy - 15, c.bit, 'middle', 13, 700) + text(cx, cy + 24, names[c.bit] ?? '', 'middle', 11, 500);
-        if (n) body += line(`M${x + 4} ${cy - ROW}V${cy}M${x + CELL - 4} ${cy - ROW}V${cy}`);
-      });
-    });
-    const x = 14 + r.blocks.length * CELL, ox = right - 40, { kind, bit, preset } = r.out, block = ['ton', 'tof', 'ctu', 'ctd'].includes(kind);
-    body += line(`M${x} ${mid}H${block ? ox - 34 : ox - 12}M${block ? ox + 34 : ox + 12} ${mid}H${right}`) + (block ? box(ox - 34, mid - 12, 68, 26, OUT_MARK[kind], 11) : `<circle cx="${ox}" cy="${mid}" r="12"/>` + text(ox, mid + 5, OUT_MARK[kind], 'middle', 13, 700))
-      + text(ox, mid - 16, bit + (preset !== undefined && block ? (kind[0] === 't' ? `, ${preset} s` : `, ${preset}`) : ''), 'middle', 13, 700) + text(ox, mid + 28, names[bit] ?? '', 'middle', 11, 500);
-    y += rows * ROW + 8;
-  }
-  const words = program.map((r) => `${r.blocks.map((b) => b.map((c) => (c.kind === 'nc' ? 'not ' : '') + c.bit).join(' or ')).join(' and ')} gives ${r.out.kind} ${r.out.bit}`).join('; ');
-  return svg(wide, y, `Ladder diagram: ${words}`, line(`M14 6V${y - 4}M${right} 6V${y - 4}`, 3.2) + body);
+  const grids = networksOf(program).map(layOut).map((g) => ({ ...g, rows: Math.max(1, ...Object.entries(g.cells).map(([k, el]) => Number(k.split(',')[0]) + 1 + below(el.t))), cols: Math.max(...Object.keys(g.cells).map((k) => Number(k.split(',')[1]) + 1)) }));
+  const wide = Math.max(330, ...grids.map((g) => gridSize(g).w)); let y = 0, body = '';
+  grids.forEach((g, i) => { body += `<g transform="translate(0 ${y})">${grids.length > 1 ? text(EDGE, 11, `Network ${i + 1}`, 'start', 11, 500) : ''}<g transform="translate(0 ${grids.length > 1 ? 14 : 0})">${drawGrid(g, names)}</g></g>`; y += gridSize(g).h + (grids.length > 1 ? 18 : 0); });
+  return svg(wide, y, `Ladder diagram. ${programText(program).replace(/\s+/g, ' ')}`, body);
 }
 export const SENSOR_LAMP = svg(430, 190, 'Circuit diagram: 24 volts through the main switch to the brown wire of the sensor, blue wire to 0 volts, black wire through the lamp to 0 volts',
   text(14, 27, '24 V') + swH(66, 22) + line('M50 22H66M104 22H200V60M50 172H330M200 172V130') + text(14, 177, '0 V') + box(160, 60, 80, 70, 'Sensor') + text(208, 52, 'brown', 'start', 12, 500) + text(208, 148, 'blue', 'start', 12, 500)
@@ -114,16 +101,17 @@ export const AIR_PUSH = svg(440, 250, 'Air diagram: compressor and regulator fee
 export const STATION = svg(460, 220, 'The cycle of the arm: down, close, up, across, down, open, up, and back home',
   line('M60 40H400', 4) + box(70, 26, 40, 28) + box(340, 26, 40, 28) + line('M90 54V120M84 112l6 8 6-8M360 54V120M354 112l6 8 6-8') + line('M120 40H330M322 34l8 6-8 6', 1.6)
   + box(70, 150, 40, 18, 'part', 11) + line('M330 150V170H390V150') + text(80, 92, '1 down', 'end', 12) + text(100, 140, '2 close', 'start', 12) + text(100, 92, '3 up', 'start', 12) + text(225, 30, '4 across, 8 home', 'middle', 12) + text(350, 92, '5 down', 'end', 12) + text(370, 140, '6 open', 'start', 12) + text(370, 92, '7 up', 'start', 12)
-  + text(20, 196, 'Q0 arm out, Q1 gripper down, Q2 gripper closed', 'start', 12, 500) + text(20, 213, 'I1 home, I2 out, I3 up, I4 down, I5 part waiting', 'start', 12, 500));
+  + text(20, 196, 'Q0.0 arm out, Q0.1 gripper down, Q0.2 gripper closed', 'start', 12, 500) + text(20, 213, 'I0.1 home, I0.2 out, I0.3 up, I0.4 down, I0.5 part waiting', 'start', 12, 500));
 const pno = (bit: string) => ({ kind: 'no' as const, bit }), pnc = (bit: string) => ({ kind: 'nc' as const, bit });
 const LAB_PICTURES = {
   sensor: SENSOR_LAMP, pwm: PWM_FAN, valve52: AIR_PUSH,
   plc: svg(380, 110, 'One scan: read the inputs, run the ladder, write the outputs, and start again', box(10, 30, 96, 40, 'read inputs', 12) + box(142, 30, 96, 40, 'run ladder', 12) + box(274, 30, 96, 40, 'write outputs', 12) + line('M106 50h34m-8-6l8 6-8 6M238 50h34m-8-6l8 6-8 6M322 70v24H58V72m-6 8l6-8 6 8')),
-  contacts: ladder([{ blocks: [[pno('I0')], [pnc('I1')]], out: { kind: 'coil', bit: 'Q0' } }], { I0: 'conducts if on', I1: 'conducts if off' }),
-  sealIn: ladder([{ blocks: [[pno('I0'), pno('Q0')], [pno('I1')]], out: { kind: 'coil', bit: 'Q0' } }], { I0: 'Start', I1: 'Stop', Q0: 'Motor' }),
-  ncStop: svg(380, 100, 'The stop button is closed at rest and gives 24 volts to input I1 until it is pushed', text(10, 45, '24 V') + line('M50 40H130M130 34H176M176 40H270M153 34V14M143 14h20') + dot(130, 40) + dot(176, 40) + text(153, 66, 'Stop, normally closed', 'middle', 12, 500) + box(270, 22, 90, 36, 'I1: on')),
-  timer: svg(380, 118, 'The input comes on, and the timer contact follows two seconds later', text(10, 36, 'rung') + line('M60 40H110V18H320V40H360') + text(10, 86, 'T0') + line('M60 90H230V68H320V90H360') + dash('M110 44V104M230 64V104') + line('M112 104H228m-7-5l7 5-7 5M118 99l-7 5 7 5', 1.6) + text(170, 99, '2 s', 'middle', 12)),
-  offDelay: svg(380, 118, 'The input goes off, and the timer contact follows later', text(10, 36, 'rung') + line('M60 40H110V18H200V40H360') + text(10, 86, 'T1') + line('M60 90H110V68H310V90H360') + dash('M200 44V104M310 72V104') + line('M202 104H308m-7-5l7 5-7 5M208 99l-7 5 7 5', 1.6) + text(255, 99, '2 s', 'middle', 12)),
+  contacts: ladder([{ blocks: [[pno('I0.0')], [pnc('I0.1')]], out: { kind: 'coil', bit: 'Q0.0' } }], { 'I0.0': 'open at rest', 'I0.1': 'closed at rest' }),
+  sealIn: ladder([{ blocks: [[pno('I0.0'), pno('Q0.0')], [pno('I0.1')]], out: { kind: 'coil', bit: 'Q0.0' } }], { 'I0.0': 'Start', 'I0.1': 'Stop', 'Q0.0': 'Motor' }),
+  instructions: svg(380, 128, 'The same network twice: as a ladder on the left, and as four lines of text on the right', `<g transform="translate(0 0) scale(0.72)">${drawGrid({ rows: 2, cols: 3, links: ['0,1'], cells: { '0,0': { t: 'NO', a: 'I0.0' }, '1,0': { t: 'NO', a: 'Q0.0' }, '0,1': { t: 'NC', a: 'I0.1' }, '0,2': { t: 'OUT', a: 'Q0.0' } } }, {})}</g>` + ['LD', 'O', 'AN', '='].map((op, i) => text(236, 28 + i * 24, op, 'start', 15) + text(282, 28 + i * 24, ['I0.0', 'Q0.0', 'I0.1', 'Q0.0'][i], 'start', 15)).join('')),
+  ncStop: svg(380, 100, 'The stop button is closed at rest and gives 24 volts to input I0.1 until it is pushed', text(10, 45, '24 V') + line('M50 40H130M130 34H176M176 40H270M153 34V14M143 14h20') + dot(130, 40) + dot(176, 40) + text(153, 66, 'Stop, normally closed', 'middle', 12, 500) + box(270, 22, 90, 36, 'I0.1: on')),
+  timer: svg(380, 118, 'The input comes on, and the timer contact follows two seconds later', text(10, 36, 'IN') + line('M60 40H110V18H320V40H360') + text(10, 86, 'T37') + line('M60 90H230V68H320V90H360') + dash('M110 44V104M230 64V104') + line('M112 104H228m-7-5l7 5-7 5M118 99l-7 5 7 5', 1.6) + text(170, 99, '2 s', 'middle', 12)),
+  offDelay: svg(380, 118, 'The input goes off, and the timer contact follows later', text(10, 36, 'IN') + line('M60 40H110V18H200V40H360') + text(10, 86, 'T38') + line('M60 90H110V68H310V90H360') + dash('M200 44V104M310 72V104') + line('M202 104H308m-7-5l7 5-7 5M208 99l-7 5 7 5', 1.6) + text(255, 99, '2 s', 'middle', 12)),
   counter: svg(380, 118, 'Five pulses, and the counter contact comes on with the fifth', text(10, 36, 'boxes') + line('M60 40h20v-22h16v22h26v-22h40v22h22v-22h10v22h30v-22h16v22h30v-22h16v22h54') + text(10, 86, 'C0, 5') + line('M60 90H270V68H360') + [88, 142, 189, 232, 278].map((x, i) => text(x, 56, String(i + 1), 'middle', 11, 500)).join('')),
   valve32: svg(380, 130, 'A 3/2 valve: with the coil on, air goes from P to A. At rest, A breathes out', box(80, 40, 60, 42) + box(140, 40, 60, 42) + box(56, 51, 24, 20) + line('M56 71l24-20M200 61l5-8 6 16 6-16 5 8', 1.6) + line('M98 80V44m-5 8l5-8 5 8M122 82v-10m-7 0h14', 1.6) + line('M158 44L182 80m-8-4l8 4v-9M158 82v-10m-7 0h14', 1.6) + text(98, 32, 'A') + text(94, 104, 'P') + text(110, 122, 'coil on', 'middle', 12, 500) + text(172, 122, 'at rest', 'middle', 12, 500) + text(240, 66, 'one hose, and a spring', 'start', 12, 500)),
   pressure: svg(380, 120, 'Force is pressure times area: six bar on a 20 millimetre piston push with 190 newtons', cylinderAt(30, 40, true) + line('M44 50h24m-7-5l7 5-7 5M44 64h24m-7-5l7 5-7 5', 1.6) + line('M224 57h40m-9-7l9 7-9 7', 3) + text(272, 62, '190 N') + text(90, 98, '6 bar on 3.1 cm²', 'middle', 12, 500)),

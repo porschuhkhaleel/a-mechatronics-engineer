@@ -250,7 +250,7 @@ export class Bench {
   press(id: string, down: boolean) { this.tamperPart(id, { pressed: down }); }
   setKnob(id: string, set: number) { this.tamperPart(id, { set }); }
   /** Loads a program. The PLC starts again from nothing. */
-  load(id: string, program: Rung[]) { this.tamperPart(id, { program, memory: undefined, live: undefined, on: undefined }); }
+  load(id: string, program: Rung[]) { this.tamperPart(id, { program, memory: undefined, on: undefined }); }
   setGate(id: string, gate: number, closed: boolean) {
     const p = this.part(id);
     if (p?.gates) { p.gates = p.gates.map((g, i) => (i === gate ? closed : g)); this.revision++; }

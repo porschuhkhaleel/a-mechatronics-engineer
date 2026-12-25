@@ -47,6 +47,7 @@ import { placeAt, type PlaceId } from '../content/viewpoints';
 import { isMain, mainOn } from '../sim/plant';
 import { TERMINALS, colourBands, isBattery, isSpare, partName, type Part as BenchPart, type PartSpec } from '../sim/parts';
 import type { Rung } from '../sim/plc';
+import { networksOf } from '../sim/instructions';
 import { Rng } from '../sim/rng';
 import { Ladder } from '../ui/ladder';
 import { Sound } from '../ui/audio';
@@ -292,7 +293,7 @@ export class Game {
       settings: (s) => this.applySettings(s),
     }, settings);
     this.scope = new Scope(this.hud.scopeCanvas);
-    this.ladder = new Ladder(this.hud.ladderBox, { load: (p) => this.loadProgram(p), close: () => this.shiftView(), tick: () => this.sound.tick() });
+    this.ladder = new Ladder(this.hud.ladderBox, { load: (p) => this.loadProgram(p), close: () => this.shiftView(), tick: () => this.sound.tick(), list: () => { this.shiftView(); this.learn('instructions'); } });
     this.hud.applySettings();
     this.room.showNotes(this.hud.notes);
     this.showPages();
@@ -1810,7 +1811,7 @@ export class Game {
     const facts: [string, string][] = [];
     for (const t of this.job.tasks ?? []) facts.push([t.text, this.readings.get(t.id) ?? '']);
     for (const p of this.bench.parts) {
-      if (p.spec.kind === 'plc') facts.push(['Program', `${p.program?.length ?? 0} rungs`]);
+      if (p.spec.kind === 'plc') facts.push(['Program', `${networksOf(p.program ?? []).length} networks`]);
       if (p.go?.kind === 'air') facts.push(['Air pressure', `${p.go.gauge.toFixed(1)} bar`]);
       if (p.go?.kind === 'cylinder') facts.push(['Speed on arrival', `${p.go.arrived.toFixed(2)} m/s`]);
       const { amps, volts, watts } = this.bench.state(p.id);

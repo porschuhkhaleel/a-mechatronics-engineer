@@ -188,7 +188,7 @@ export class LabView {
     this.posts(s, LAB_TERMINALS.plc, (i) => (i === 0 ? { colour: 0xb8402f, surface: 'metal' } : i === 1 ? PAINT.darkSteel : PAINT.brass)); this.group.add(s.mesh());
     const board = card(2.96, 1.66, paint(740, 415, (g) => {
       g.fillStyle = '#59666b'; g.fillRect(0, 0, 740, 415); g.fillStyle = ivory; g.font = `700 30px ${FONT}`; g.textAlign = 'center';
-      INPUTS.forEach((n, i) => g.fillText(n, 370 + (-1.3 + i * 0.52) * 250, 402)); g.textAlign = 'right'; OUTPUTS.forEach((n, i) => g.fillText(n, 734, 207 + (-0.78 + i * 0.5) * 250 + 11));
+      g.font = `700 26px ${FONT}`; INPUTS.forEach((n, i) => g.fillText(n, 370 + (-1.3 + i * 0.52) * 250, 402)); g.textAlign = 'right'; OUTPUTS.forEach((n, i) => g.fillText(n, 734, 207 + (-0.78 + i * 0.5) * 250 - 18));
       g.textAlign = 'left'; g.fillText('24V', 6, 207 - 105 + 11); g.fillText('0V', 6, 207 + 75 + 11);
     }).texture);
     board.rotation.x = -Math.PI / 2; board.position.set(0, 0.523, 0); this.group.add(board);

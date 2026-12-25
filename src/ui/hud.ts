@@ -423,7 +423,7 @@ export class Hud {
 
   /** Which of the lab's buttons this job needs. */
   lab(test: boolean, plc: boolean, air: boolean) { $('btn-test').hidden = !test; $('btn-plc').hidden = !plc; $('btn-gauge').hidden = !air; }
-  programOpen(open: boolean, width: number) { $('btn-plc').setAttribute('aria-pressed', String(open)); $('hud').classList.toggle('side', open); $('hud').style.setProperty('--side', `${open ? width : 0}px`); }
+  programOpen(open: boolean, width: number) { this.side = open ? width : 0; $('btn-plc').setAttribute('aria-pressed', String(open)); $('hud').classList.toggle('side', open); $('hud').style.setProperty('--side', `${open ? width : 0}px`); }
   get ladderBox() { return $('ladder'); }
   /** What the test run is doing, or null when there is none. */
   testing(now: { words: string; step: number; steps: number } | null) {
@@ -613,9 +613,10 @@ export class Hud {
 
   tip(text: string) { const t = $('tip'); if (t.textContent !== text) t.textContent = text; }
 
+  private side = 0; // taken by the PLC program
   private place(id: string, x: number, y: number, anchorX: number, anchorY: number) {
     const el = $(id), w = el.offsetWidth, h = el.offsetHeight;
-    const left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w * anchorX));
+    const left = Math.max(8, Math.min(window.innerWidth - this.side - w - 8, x - w * anchorX));
     const top = Math.max(8, Math.min(window.innerHeight - h - 8, y - h * anchorY));
     el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
   }
@@ -628,7 +629,7 @@ export class Hud {
     const b = $('bubble');
     if (b.hidden) return;
     b.style.transform = '';
-    if (b.classList.contains('note')) this.place('bubble', window.innerWidth / 2, $('corner').offsetHeight + 24, 0.5, 0);
+    if (b.classList.contains('note')) this.place('bubble', (window.innerWidth - this.side) / 2, $('corner').offsetHeight + 24, 0.5, 0);
     else this.place('bubble', x + 24, Math.max(y - 44, $('corner').offsetHeight + 24), 0, 0); // never under the buttons
   }
   /** The button over Mozi. */

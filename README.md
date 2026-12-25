@@ -5,7 +5,7 @@ full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs fro
 
 **Status:** milestone 5. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
 fuses, relays, flyback diodes, an H-bridge, belts and bearings), Junior engineer rank (eight jobs on 24 V: sensors,
-PWM, a PLC with a ladder editor, compressed air, a pick-and-place station) and Engineer rank (twelve jobs in a pickle
+PWM, a PLC programmed in ladder or instruction list, compressed air, a pick-and-place station) and Engineer rank (twelve jobs in a pickle
 factory: eight on the 400 V line with contactors, overload relays, three-phase motors, stop chains and lockout, and four
 on the delivery vans, with a four-cylinder engine and a V8), with pay, experience and a tool shop.
 In the factory there is no bench: spares come out of a bag, and the player walks from place to place (`src/content/viewpoints.ts`).
@@ -25,7 +25,9 @@ fee, never in relaxed mode (`DOWNTIME` in `src/game/wallet.ts`). Three-phase pow
 `src/sim/plant.ts`, with values in `src/content/plantData.ts`. Esc goes back one step from anything (`src/ui/back.ts`).
 
 Control-lab jobs are judged by a test run: a script in the job that works the buttons on the real bench and checks what
-happens (`src/sim/labJudge.ts`). The PLC is `src/sim/plc.ts`, the air `src/sim/air.ts`, their values `src/content/labData.ts`.
+happens (`src/sim/labJudge.ts`). The PLC is `src/sim/plc.ts`; its instruction list
+is read and written in `src/sim/instructions.ts`, the drawing on the grid is `src/sim/ladderGrid.ts`, and the programming
+screen `src/ui/ladder.ts` keeps the two in step (symbols in `src/content/ladderSvg.ts`, for the screen and for paper). the air `src/sim/air.ts`, their values `src/content/labData.ts`.
 
 A job solved for the player counts as done but gives no stars and no pay. "Check everything" on the test page solves each
 job with each of its faults out of sight (`src/sim/selfCheck.ts`); the same check runs in `tests/checks.test.ts`. The

@@ -91,10 +91,14 @@ places where the simulation is simpler than real life. It grows with each milest
 - Buttons and valve coils are plain contacts and resistors. No bounce, no kick from the solenoid coils.
 
 ## PLC
-- One program, scanned from top to bottom: read inputs, run the rungs, write outputs. A scan takes one step of the
+- One program, scanned from top to bottom: read inputs, run the networks, write outputs. A scan takes one step of the
   simulation (about 20 ms) instead of the usual few milliseconds.
-- The ladder language is a small set: contacts, coils, set, reset, on-delay, off-delay, count up and count down.
-  Contacts can sit side by side in blocks of one contact each; free branches are not possible.
+- The language is a small part of the one for the Siemens S7-200, with its addresses (`I0.0`, `Q0.0`, `M0.0`, `T37`, `C0`):
+  contacts, coils, set and reset of one bit, TON, TOF, CTU, CTD and CTUD, in ladder and as an instruction list with
+  LD, A, O, their N forms, ALD, OLD, LPS, LRD and LPP. Missing are, among others, TONR, edges, comparisons, NOT and jumps.
+- It is more forgiving than the real software: a counter box may have an input with nothing on it, several outputs that
+  have nothing to do with each other may share a network, and an empty line is enough to begin the next one.
+- The PLC has six inputs and four outputs. Timers and counters keep the ranges and time steps of the real one.
 - Loading a program restarts the PLC and clears its memory. Real ones can often be changed while running.
 - An emergency stop must never run through an ordinary program. None of these machines pretends to have one.
 

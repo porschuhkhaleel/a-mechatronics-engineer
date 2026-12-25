@@ -2,7 +2,7 @@ import type { MeterMode } from '../sim/multimeter';
 import { FIRING_ORDER } from './engineData';
 import type { Act } from '../sim/labJudge';
 import type { PartSpec } from '../sim/parts';
-import type { Rung } from '../sim/plc';
+import { contactsOf, eachContact, type Rung } from '../sim/plc';
 
 /** What a fault does to the thing it sits on. Handled in src/sim/faults.ts. */
 export type Effect = 'broken' | 'moved' | 'open' | 'short' | 'flat' | 'swapped' | 'times100' | 'stuck' | 'slack' | 'tight' | 'worn' | 'jam' | 'leak' | 'blocked' | 'silent' | 'program' | 'pole' | 'low'
@@ -151,22 +151,22 @@ export const FAULTS: FaultData[] = [
   },
   {
     id: 'shortTimer', on: 'plc', effect: 'program', page: 'timer',
-    what: () => 'Timer T0 is far too short: the arm lifts before the gripper has closed',
-    program: { spoil: (p) => p.map((r) => (r.out.bit === 'T0' && r.out.kind === 'ton' ? { ...r, out: { ...r.out, preset: 0.1 } } : r)), still: (p) => p.some((r) => r.out.bit === 'T0' && r.out.kind === 'ton' && (r.out.preset ?? 1) < 0.45) },
-    proof: { mode: 'program', on: true, text: () => 'The program gives the gripper 0.1 s on timer T0, and it takes about 0.4 s to close.' },
-    fix: () => 'Open the PLC, set T0 to about 0.6 s, and load the program.',
+    what: () => 'Timer T37 is far too short: the arm lifts before the gripper has closed',
+    program: { spoil: (p) => p.map((r) => (r.out.bit === 'T37' && r.out.kind === 'ton' ? { ...r, out: { ...r.out, preset: 0.1 } } : r)), still: (p) => p.some((r) => r.out.bit === 'T37' && r.out.kind === 'ton' && (r.out.preset ?? 1) < 0.45) },
+    proof: { mode: 'program', on: true, text: () => 'The program gives the gripper 0.1 s on timer T37, and it takes about 0.4 s to close.' },
+    fix: () => 'Open the PLC, set PT of T37 to about 6, which is 0.6 s, and load the program.',
     help: { nudge: 'Watch the gripper closely, in slow motion if you can. Does it get the time it needs?', look: 'Look at the timers in the program, and ask of each one what it is waiting for.' },
   },
   {
     id: 'wrongContact', on: 'plc', effect: 'program', page: 'contacts',
-    what: () => 'The contact for "part waiting" in the first rung is normally closed, and should be normally open',
+    what: () => 'The contact for "part waiting" in network 1 is normally closed, and should be normally open',
     program: {
-      spoil: (p) => p.map((r) => (r.out.bit === 'M0' && r.out.kind === 'set' ? { ...r, blocks: r.blocks.map((b) => b.map((c) => (c.bit === 'I5' ? { ...c, kind: 'nc' as const } : c))) } : r)),
-      still: (p) => p.some((r) => r.out.bit === 'M0' && r.out.kind === 'set' && r.blocks.some((b) => b.some((c) => c.bit === 'I5' && c.kind === 'nc'))),
+      spoil: (p) => p.map((r) => (r.out.bit === 'M0.0' && r.out.kind === 'set' ? { ...r, blocks: eachContact(r.blocks, (c) => (c.bit === 'I0.5' ? { ...c, kind: 'nc' as const } : c)) } : r)),
+      still: (p) => p.some((r) => r.out.bit === 'M0.0' && r.out.kind === 'set' && contactsOf(r.blocks).some((c) => c.bit === 'I0.5' && c.kind === 'nc')),
     },
-    proof: { mode: 'program', on: true, text: () => 'Input I5 is lit because a part is waiting, and exactly that contact in the first rung does not conduct.' },
-    fix: () => 'Open the PLC, make the contact I5 in the first rung normally open, and load the program.',
-    help: { nudge: 'Turn Auto on and open the PLC. The live view shows how far the power gets in the first rung.', look: 'Look at the first contact that does not conduct in the first rung, then at its input lamp. Do the two fit together?' },
+    proof: { mode: 'program', on: true, text: () => 'Input I0.5 is lit because a part is waiting, and exactly that contact in network 1 does not conduct.' },
+    fix: () => 'Open the PLC, make the contact I0.5 in network 1 normally open, and load the program.',
+    help: { nudge: 'Turn Auto on and open the PLC. The live view shows how far the power gets in network 1.', look: 'Look at the first contact that does not conduct in network 1, then at its input lamp. Do the two fit together?' },
   },
   {
     id: 'airLeak', on: 'hose', effect: 'leak', page: 'leak',
@@ -185,7 +185,7 @@ export const FAULTS: FaultData[] = [
   {
     id: 'stuckValve', on: 'island', effect: 'silent', dead: 'Y1', page: 'valve52',
     what: () => 'The valve for "gripper down" is stuck: its coil gets power, and it does not switch',
-    proof: { mode: 'bar', on: true, at: ['island', 'A1'], after: [{ press: 'Auto', say: '' }, { wait: 1.2 }], text: (_n, read, good) => `Output Q1 is lit and coil Y1 gets its 24 V, and the port for "gripper down" shows ${read} instead of ${good}.` },
+    proof: { mode: 'bar', on: true, at: ['island', 'A1'], after: [{ press: 'Auto', say: '' }, { wait: 1.2 }], text: (_n, read, good) => `Output Q0.1 is lit and coil Y1 gets its 24 V, and the port for "gripper down" shows ${read} instead of ${good}.` },
     fix: () => 'Take a new valve block from the shelf and set it on the old one. It takes over the leads and hoses.',
     help: { nudge: 'Turn Auto on and see which output lamp is lit. Then ask whether the air has heard about it.', look: 'Look at the valve block: with a coil lit, the port that belongs to it should have pressure.' },
   },
@@ -252,9 +252,9 @@ FAULTS.push(
   {
     id: 'stuckSpool', on: 'valve', effect: 'stuck', page: 'valve52',
     what: () => 'The valve is stuck: its coil gets power, and it does not switch',
-    proof: { mode: 'bar', on: true, at: ['valve', 'A'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 0.8 }], text: (_n, read, good) => `Output Q0 is lit and the coil gets its 24 V, and port A of the valve shows ${read} instead of ${good}.` },
+    proof: { mode: 'bar', on: true, at: ['valve', 'A'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 0.8 }], text: (_n, read, good) => `Output Q0.0 is lit and the coil gets its 24 V, and port A of the valve shows ${read} instead of ${good}.` },
     fix: (n) => `Isolate and lock, then set a new valve down on ${n}. It takes over the leads and hoses.`,
-    help: { nudge: 'Hold both buttons and see whether output Q0 is lit. Then ask whether the air has heard about it.', look: 'Look at the valve: with the coil on, port A should have pressure.' },
+    help: { nudge: 'Hold both buttons and see whether output Q0.0 is lit. Then ask whether the air has heard about it.', look: 'Look at the valve: with the coil on, port A should have pressure.' },
   },
   {
     id: 'deadEye', on: 'press', effect: 'silent', dead: 'down', page: 'twoHand',
@@ -265,22 +265,22 @@ FAULTS.push(
   },
   {
     id: 'shortPress', on: 'plc', effect: 'program', page: 'timer',
-    what: () => 'Timer T0 is far too short: the press lets go before the lid holds',
-    program: { spoil: (p) => p.map((r) => (r.out.bit === 'T0' && r.out.kind === 'ton' ? { ...r, out: { ...r.out, preset: 0.1 } } : r)), still: (p) => p.some((r) => r.out.bit === 'T0' && r.out.kind === 'ton' && (r.out.preset ?? 1) < 0.5) },
-    proof: { mode: 'program', on: true, text: () => 'The program holds the lid down for 0.1 s on timer T0, and a lid needs at least half a second.' },
-    fix: () => 'Open the PLC, set T0 to about 0.8 s, and load the program.',
+    what: () => 'Timer T37 is far too short: the press lets go before the lid holds',
+    program: { spoil: (p) => p.map((r) => (r.out.bit === 'T37' && r.out.kind === 'ton' ? { ...r, out: { ...r.out, preset: 0.1 } } : r)), still: (p) => p.some((r) => r.out.bit === 'T37' && r.out.kind === 'ton' && (r.out.preset ?? 1) < 0.5) },
+    proof: { mode: 'program', on: true, text: () => 'The program holds the lid down for 0.1 s on timer T37, and a lid needs at least half a second.' },
+    fix: () => 'Open the PLC, set PT of T37 to about 8, which is 0.8 s, and load the program.',
     help: { nudge: 'Watch how long it stays down. Would you trust a lid that was only tapped?', look: 'Look at the timer in the program, and ask what it is waiting for.' },
   },
   {
     id: 'oneHand', on: 'plc', effect: 'program', page: 'twoHand',
-    what: () => 'The contact for the right hand in the first rung is normally closed, so one hand is enough',
+    what: () => 'The contact for the right hand in network 1 is normally closed, so one hand is enough',
     program: {
-      spoil: (p) => p.map((r) => (r.out.bit === 'Q0' ? { ...r, blocks: r.blocks.map((b) => b.map((c) => (c.bit === 'I1' ? { ...c, kind: 'nc' as const } : c))) } : r)),
-      still: (p) => p.some((r) => r.out.bit === 'Q0' && r.blocks.some((b) => b.some((c) => c.bit === 'I1' && c.kind === 'nc'))),
+      spoil: (p) => p.map((r) => (r.out.bit === 'Q0.0' ? { ...r, blocks: eachContact(r.blocks, (c) => (c.bit === 'I0.1' ? { ...c, kind: 'nc' as const } : c)) } : r)),
+      still: (p) => p.some((r) => r.out.bit === 'Q0.0' && contactsOf(r.blocks).some((c) => c.bit === 'I0.1' && c.kind === 'nc')),
     },
-    proof: { mode: 'program', on: true, text: () => 'With the left button alone, output Q0 is lit. In the first rung the contact I1 conducts while nobody presses the right button.' },
-    fix: () => 'Open the PLC, make the contact I1 in the first rung normally open, and load the program.',
-    help: { nudge: 'Two buttons, so that two hands are far away from it. Try what one hand can do.', look: 'Look at the first rung with nobody touching anything. Which contact conducts that should not?' },
+    proof: { mode: 'program', on: true, text: () => 'With the left button alone, output Q0.0 is lit. In network 1 the contact I0.1 conducts while nobody presses the right button.' },
+    fix: () => 'Open the PLC, make the contact I0.1 in network 1 normally open, and load the program.',
+    help: { nudge: 'Two buttons, so that two hands are far away from it. Try what one hand can do.', look: 'Look at network 1 with nobody touching anything. Which contact conducts that should not?' },
   },
 );
 

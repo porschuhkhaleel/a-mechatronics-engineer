@@ -1,3 +1,4 @@
+import { programText } from '/src/sim/instructions.ts';
 // Browser play-through helper for development: drives the real game with real pointer events.
 // Load it from the dev server with: await import('/tests/play/drive.js')
 const g = window.game, canvas = document.getElementById('view');
@@ -122,25 +123,37 @@ export const can = () => { const p = part('sensor'), was = !!p.near, q = aim(han
 export const hold = (label, seconds = 0.3) => { const p = g.bench.parts.find((x) => x.spec.label === label), q = aim(handle(p.id), (h) => h.kind === 'part' && h.id === p.id, 60); if (!q) return `cannot reach ${label}`; fire('pointerdown', q); step(seconds); fire('pointerup', q); step(0.1); return 'ok'; };
 /** Presses Test run and waits for the verdict. */
 export const test = () => { document.getElementById('btn-test').click(); let n = 0; const seen = []; while (g.testing && n++ < 240) { step(0.25); const t = document.querySelector('#testing span')?.textContent; if (t && seen.at(-1) !== t) seen.push(t); } step(1.5); const text = said(); step(8); return { seconds: n / 4, seen, works: g.works, done: g.celebrated, dialog: dialog(), said: text, list: list(), failed: g.bench.parts.filter((p) => p.failed).map((p) => p.spec.kind) }; };
-/** Types a program into the ladder editor, button by button. */
+/** Opens the PLC with a click on it. */
+export const openPlc = () => { const box = document.getElementById('ladder'); if (box.hidden) { const p = part('plc'), q = aim(body(p), (h) => h.kind === 'part' && h.id === p.id, 80); if (!q) return 'cannot reach the PLC'; press(q); } return box.hidden ? 'the program did not open' : ''; };
+/** Types text into the instruction list, letter by letter, as a person would. */
+export const typeList = (text) => {
+  const box = document.getElementById('ladder'); if (box.querySelector('.il').hidden) box.querySelector('[data-do="list"]').click();
+  const area = box.querySelector('textarea'); if (area.readOnly) return 'the list is locked';
+  area.focus(); area.value = ''; area.dispatchEvent(new Event('input', { bubbles: true }));
+  for (const c of text) { area.value += c; area.dispatchEvent(new Event('input', { bubbles: true })); }
+  return '';
+};
+/** Writes a program as an instruction list, loads it and closes the screen. */
 export const program = (want) => {
-  const box = document.getElementById('ladder'), b = (text) => { const x = [...box.querySelectorAll('button')].find((q) => q.textContent === text); if (!x || x.disabled) throw new Error(`no button ${text}`); x.click(); };
-  const pick = (label, value) => { const s = [...box.querySelectorAll('.edit label')].find((l) => l.textContent.startsWith(label)).querySelector('select, input'); s.value = String(value); s.dispatchEvent(new Event('change')); };
-  if (box.hidden) { const p = part('plc'), q = aim(body(p), (h) => h.kind === 'part' && h.id === p.id, 80); if (!q) return 'cannot reach the PLC'; press(q); }
-  if (box.hidden) return 'the program did not open';
-  while (box.querySelector('.contact.out')) { box.querySelector('.contact.out').click(); b('Delete rung'); }
-  const KIND = { coil: 'coil', set: 'set', reset: 'reset', ton: 'ton', tof: 'tof', ctu: 'ctu', ctd: 'ctd' };
-  for (const r of want) {
-    b('Add a rung');
-    const set = (c) => { b(c.kind === 'no' ? 'Normally open' : 'Normally closed'); pick('Listens to', c.bit); };
-    r.blocks.forEach((bl, i) => bl.forEach((c, k) => { if (k) b('Add one below'); else if (i) b('Add one in line'); set(c); }));
-    box.querySelectorAll('.rungs > li').item(box.querySelectorAll('.rungs > li').length - 1).querySelector('.out').click();
-    pick('Output', KIND[r.out.kind]); pick('Writes to', r.out.bit); if (r.out.preset !== undefined) pick(r.out.kind[0] === 't' ? 'Seconds' : 'Counts to', r.out.preset);
+  const no = openPlc() || typeList(programText(want)); if (no) return no;
+  const box = document.getElementById('ladder'), load = box.querySelector('[data-do="load"]'), drawn = box.querySelectorAll('.net').length;
+  if (load.disabled && programText(part('plc').program) !== programText(want)) return `cannot load: ${box.querySelector('footer .says').textContent}`;
+  if (!load.disabled) load.click(); step(0.5);
+  const same = programText(part('plc').program) === programText(want);
+  box.querySelector('[data-do="close"]').click(); step(0.6);
+  return same ? `ok, ${drawn} networks` : `other program: ${programText(part('plc').program)}`;
+};
+/** Draws in the ladder with the mouse: ['NO', network, row, column, address, preset]. */
+export const draw = (...moves) => {
+  const no = openPlc(); if (no) return no; const box = document.getElementById('ladder'), says = [];
+  for (const [tool, n, r, c, a, count] of moves) {
+    box.querySelector(`[data-pick="${tool}"]`).click();
+    const cell = box.querySelector(`.net[data-n="${n}"] .l-cell[data-r="${r}"][data-c="${c}"]`); if (!cell) { says.push(`no cell ${n}/${r}/${c}`); continue; }
+    cell.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const fill = (k, v) => { const i = box.querySelector(`.ed [data-in="${k}"]`); if (!i) { says.push(`no field ${k}`); return; } i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+    if (a) fill('a', a); if (count) fill('n', count);
   }
-  b('Load into the PLC'); step(0.5);
-  const same = JSON.stringify(part('plc').program) === JSON.stringify(want);
-  b('Close'); step(0.6);
-  return same ? 'ok' : `other program: ${JSON.stringify(part('plc').program)}`;
+  return [...says, box.querySelector('footer .says').textContent, box.querySelector('textarea').value].join('\n');
 };
 /** Repairs the faults of the station by hand. */
 export const mendLab = () => {
