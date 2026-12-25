@@ -255,7 +255,9 @@ export class Hand {
   }
   get reacting() { return this.override !== null; }
 
-  update(dt: number, camera: THREE.Camera, calm: boolean, rate = 26) {
+  /** frame: moves the desk to where the hand is, and is given while the hand works in that direction. wall: standing in front of one, arms come from below. */
+  update(dt: number, camera: THREE.Camera, calm: boolean, rate = 26, wall = false, frame: THREE.Matrix4 | null = null, size = 1) {
+    this.group.scale.set(0.72 * size * this.side, 0.72 * size, 0.72 * size);
     this.time += dt;
     if (this.override && (this.override.time -= dt) <= 0) this.override = null;
     const name = this.override?.pose ?? this.pose;
@@ -264,6 +266,15 @@ export class Hand {
     // Each arm comes in from its own bottom corner of the view, behind the work.
     const eye = camera.position;
     const shoulder = new THREE.Vector3((goal.x + eye.x) * 0.5 + this.side * eye.y * 0.95, Math.max(1.1, eye.y - 6.2), eye.z - 1.1);
+    this.group.up.set(0, 1, 0);
+    if (frame) { // as if everything still lay on the desk
+      const back = goal.clone().applyMatrix4(frame.clone().invert());
+      shoulder.set(back.x * 0.5 + this.side * 6.9, 1.1, 10.3).applyMatrix4(frame);
+      this.group.up.transformDirection(frame);
+    } else if (wall) {
+      const far = Math.max(4, eye.y - goal.y);
+      shoulder.set((goal.x + eye.x) * 0.5 + this.side * far * 0.3, goal.y + far * 0.6, Math.max(goal.z + 3, eye.z + far * 0.62));
+    }
     if (name === 'flinch') {
       goal.lerp(shoulder, 0.24); goal.y += 1.4;
       if (!calm) goal.x += Math.sin(this.time * 60) * 0.06;

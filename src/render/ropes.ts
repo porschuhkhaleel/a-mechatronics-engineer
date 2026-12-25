@@ -35,6 +35,8 @@ export class Rope {
   private old: THREE.Vector3[] = [];
   private centres = Array.from({ length: RINGS }, () => new THREE.Vector3());
   private still = 0;
+  /** How much of its weight pulls it down along a wall instead of onto the desk. */
+  pull = 0;
   private clock = 0;
   private lastA = new THREE.Vector3(Infinity);
   private lastB = new THREE.Vector3(Infinity);
@@ -96,7 +98,7 @@ export class Rope {
       tmp.a.subVectors(p, o).multiplyScalar(keep);
       o.copy(p);
       p.add(tmp.a);
-      p.y -= 22 * STEP * STEP;
+      p.y -= 22 * STEP * STEP * (1 - this.pull * 0.75); p.z += 22 * STEP * STEP * this.pull;
     }
     this.points[0].copy(a); this.points[last].copy(b);
     for (let pass = 0; pass < 14; pass++) {

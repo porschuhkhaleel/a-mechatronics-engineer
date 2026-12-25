@@ -20,13 +20,19 @@ export function bill(bench: Bench, started: string[], attempt: Attempt): PayLine
   return [...lines].map(([text, e]) => ({ text, euros: -e }));
 }
 
+/** In the factory the line stands still while you think. Minutes cost, but never the whole fee. */
+export const DOWNTIME = { perMinute: 3, jars: 40, most: 0.4 };
+export const downtime = (job: JobData, seconds: number) => (job.id.startsWith('engineer') ? Math.min(Math.round((job.fee ?? 0) * DOWNTIME.most), Math.floor(seconds / 60) * DOWNTIME.perMinute) : 0);
+
 /** What a job pays. A replay pays less, stars count once, and there is always something left. */
-export function payslip(job: JobData, stars: Stars, before: Progress['jobs'][string] | undefined, costs: PayLine[], onTime = false): Payslip | null {
+export function payslip(job: JobData, stars: Stars, before: Progress['jobs'][string] | undefined, costs: PayLine[], onTime = false, stood = 0): Payslip | null {
   if (!job.fee) return null;
   const lines: PayLine[] = [{ text: before ? 'Fee, repeat visit' : 'Fee', euros: before ? Math.round(job.fee * 0.4) : job.fee }];
   const fresh = stars.filter((s, i) => s && !before?.stars[i]).length;
   if (fresh) lines.push({ text: `${fresh} new ${fresh === 1 ? 'star' : 'stars'}`, euros: fresh * PER_STAR });
   if (onTime && !before) lines.push({ text: 'Before the deadline', euros: ON_TIME });
+  const lost = downtime(job, stood);
+  if (lost) lines.push({ text: `Line standing still, ${Math.floor(stood / 60)} min`, euros: -lost });
   lines.push(...costs);
   const sum = lines.reduce((n, l) => n + l.euros, 0);
   if (sum < LEAST) lines.push({ text: `${job.boss.split(' ')[0]} rounds it up`, euros: LEAST - sum });

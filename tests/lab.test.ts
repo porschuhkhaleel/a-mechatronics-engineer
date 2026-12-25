@@ -38,7 +38,7 @@ function follow(job: JobData, b: Bench, tags: Tags) {
 describe('the Junior rank', () => {
   test('eight jobs after the Intern rank, the last one with faults', () => {
     expect(JUNIOR.map((j) => j.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map((n) => `junior-${n}`));
-    expect(ALL_JOBS.slice(16)).toEqual(JUNIOR); expect(RANKS[2].jobs).toBe(JUNIOR);
+    expect(ALL_JOBS.slice(16, 24)).toEqual(JUNIOR); expect(RANKS[2].jobs).toBe(JUNIOR);
     expect(JUNIOR[7].faults?.count).toBe(2);
   });
   test.each(JUNIOR)('$id lays out completely, fits the shelf, pays, and explains itself', (j) => {

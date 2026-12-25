@@ -2,10 +2,12 @@ import {
   BATTERY_12V, BATTERY_9V, DIODE, FLAT_12V, FLAT_9V, FUSE, HBRIDGE, LEDS, LED_FORWARD_SPREAD, MOTOR, RELAY, RESISTOR, SHORTED_OHMS, SMALL_SWITCH, TOGGLE_SWITCH, TRANSISTOR, ledElectrical, type LedColour,
 } from '../content/partsData';
 import { BELT, BUTTON_OHMS, COIL, HORN, LAMP, MIXER, PLC, PSU, PWM, SENSOR } from '../content/labData';
+import { FUSES3, ISOLATOR, CONTACTOR, MOTOR3, OVERLOAD } from '../content/plantData';
 import { MACHINES } from '../content/machines';
 import { atEnd, type Fit, type Run } from './mechanics';
 import type { Rod } from './air';
 import { INPUTS, OUTPUTS, type Live, type Memory, type Rung } from './plc';
+import { contacts, isPower, loads } from './plant';
 import type { Rng } from './rng';
 import type { Element } from './solver';
 
@@ -24,6 +26,8 @@ export type PartSpec =
   | { kind: 'mixer' } | { kind: 'belt' }
   /** Compressor with regulator, a 5/2 valve, a cylinder pushing eggs, a block of three valves, and the pick-and-place arm. */
   | { kind: 'air' } | { kind: 'valve' } | { kind: 'cylinder' } | { kind: 'island' } | { kind: 'gantry' }
+  // The factory: 400 V three-phase, and a press for lids.
+  | { kind: 'grid' } | { kind: 'isolator' } | { kind: 'fuses'; amps: number } | { kind: 'contactor' } | { kind: 'overload' } | { kind: 'motor3'; machine: string } | { kind: 'press' }
   // Spares that go onto a machine, not into the circuit.
   | { kind: 'reed' } | { kind: 'gear'; teeth: number } | { kind: 'weight'; kg: number } | { kind: 'bearing' };
 export type Kind = PartSpec['kind'];
@@ -36,6 +40,8 @@ export type Go =
   | { kind: 'belt'; speed: number; boxes: number[]; falling: number[]; crate: number; crates: number }
   | { kind: 'cylinder'; rod: Rod; arrived: number; broken: boolean }
   | { kind: 'gantry'; x: Rod; z: Rod; grip: number; gripBar: number; tray: boolean; next: number; held: boolean; slipping: number; placed: number; dropped: number; crashed: boolean }
+  /** held: seconds the lid has been pressed down. */
+  | { kind: 'press'; rod: Rod; held: number; lidded: number; loose: number }
   | { kind: 'air'; tank: number; pumping: boolean; gauge: number; flow: number };
 
 export interface Part {
@@ -72,7 +78,11 @@ export interface Part {
   on?: boolean[];
   /** The one pin that hidden damage has silenced, where a part has several. */
   dead?: string;
-  /** A supply that has shut itself down, and how close it is to that. */
+  /** Three-pole parts: which poles are burnt through. */
+  blown?: boolean[];
+  /** A padlock through the handle of the isolator. */
+  locked?: boolean;
+  /** A supply that has shut itself down or an overload relay that has let go, and how close it is to that. */
   tripped?: boolean; strain?: number;
   /** What a speed controller sees at its input and gives at its output. */
   drive?: { volts: number; amps: number };
@@ -86,6 +96,8 @@ export const isSpare = (s: PartSpec) => s.kind === 'gear' || s.kind === 'weight'
 export interface TerminalInfo { pin: string; label: string; /** A push-in port for a hose, not a metal loop. */ air?: true }
 const port = (pin: string, label: string): TerminalInfo => ({ pin, label, air: true });
 const PLUS_MINUS = (plus: string, minus: string): TerminalInfo[] => [{ pin: '+', label: plus }, { pin: '-', label: minus }];
+
+const three = (label: string, pins: string[]): TerminalInfo[] => pins.map((pin) => ({ pin, label: `${label} ${pin}` }));
 
 /** The first two are the ends that state() reports on. */
 export const TERMINALS: Record<Kind, TerminalInfo[]> = {
@@ -101,6 +113,14 @@ export const TERMINALS: Record<Kind, TerminalInfo[]> = {
   hbridge: [{ pin: '+', label: 'Bridge supply plus (+)' }, { pin: '-', label: 'Bridge supply minus (−)' }, { pin: 'm1', label: 'Motor output M1' }, { pin: 'm2', label: 'Motor output M2' }],
   motor: [{ pin: '+', label: 'Motor, red terminal' }, { pin: '-', label: 'Motor, black terminal' }],
   gear: [], weight: [], bearing: [], reed: [],
+  grid: [{ pin: 'L1', label: 'Incoming, phase L1' }, { pin: 'L2', label: 'Incoming, phase L2' }, { pin: 'L3', label: 'Incoming, phase L3' }, { pin: 'N', label: 'Incoming, neutral N' }, { pin: 'PE', label: 'Protective earth PE' }],
+  isolator: [...three('Isolator, incoming', ['L1', 'L2', 'L3']), ...three('Isolator, outgoing', ['T1', 'T2', 'T3'])],
+  fuses: [...three('Fuse, incoming', ['1', '3', '5']), ...three('Fuse, outgoing', ['2', '4', '6'])],
+  contactor: [{ pin: 'A1', label: 'Coil, A1' }, { pin: 'A2', label: 'Coil, A2' }, ...three('Contactor, incoming', ['1', '3', '5']), ...three('Contactor, outgoing', ['2', '4', '6']),
+    { pin: '13', label: 'Helper contact, open at rest, 13' }, { pin: '14', label: 'Helper contact, open at rest, 14' }, { pin: '21', label: 'Helper contact, closed at rest, 21' }, { pin: '22', label: 'Helper contact, closed at rest, 22' }],
+  overload: [...three('Overload relay, incoming', ['1', '3', '5']), ...three('Overload relay, outgoing', ['2', '4', '6']), { pin: '95', label: 'Trip contact, closed at rest, 95' }, { pin: '96', label: 'Trip contact, closed at rest, 96' }, { pin: '97', label: 'Trip contact, open at rest, 97' }, { pin: '98', label: 'Trip contact, open at rest, 98' }],
+  motor3: [...three('Motor, winding', ['U', 'V', 'W']), { pin: 'PE', label: 'Motor frame, earth PE' }],
+  press: [...PLUS_MINUS('Sensors of the press, 24 V', 'Sensors of the press, 0 V'), { pin: 'up', label: 'Signal: press is up' }, { pin: 'down', label: 'Signal: press is down' }, port('A', 'Behind the piston: pushes down'), port('B', 'In front of the piston: lifts')],
   psu: PLUS_MINUS('Supply, 24 V', 'Supply, 0 V'),
   lamp: [{ pin: '1', label: 'Lamp' }, { pin: '2', label: 'Lamp' }],
   horn: PLUS_MINUS('Horn, plus', 'Horn, 0 V'),
@@ -120,7 +140,7 @@ export const TERMINALS: Record<Kind, TerminalInfo[]> = {
 };
 export const isPort = (kind: Kind, pin: string) => !!TERMINALS[kind].find((t) => t.pin === pin)?.air;
 /** Pins that p.on speaks about, in that order. */
-export const SWITCHED: Partial<Record<Kind, string[]>> = { plc: OUTPUTS, sensor: ['s'], belt: ['s'], gantry: ['home', 'out', 'up', 'down', 'part'], valve: ['+'], island: ['Y0', 'Y1', 'Y2'] };
+export const SWITCHED: Partial<Record<Kind, string[]>> = { plc: OUTPUTS, sensor: ['s'], belt: ['s'], gantry: ['home', 'out', 'up', 'down', 'part'], valve: ['+'], island: ['Y0', 'Y1', 'Y2'], press: ['up', 'down'] };
 
 export function nominalValue(spec: PartSpec): number {
   switch (spec.kind) {
@@ -148,6 +168,7 @@ export function actualValue(spec: PartSpec, rng: Rng): number {
 
 /** Everything a part adds to the circuit. The element with the part's own id joins its first two terminals. on: transistors that are conducting. */
 export function toElements(p: Part, node = (terminal: string) => terminal, on?: Set<string>): Element[] {
+  if (isPower(p) || p.spec.kind === 'press') return [...contacts(p), ...loads(p)].map((l): Element => ({ kind: 'resistor', id: l.id, a: node(`${p.id}.${l.a}`), b: node(`${p.id}.${l.b}`), ohms: l.ohms }));
   if (p.failed || p.fault === 'open') return []; // everything that burns here fails open
   const at = (pin: string) => node(`${p.id}.${pin}`), id = p.id;
   const link = (name: string, a: string, b: string, ohms: number): Element => ({ kind: 'resistor', id: name, a: at(a), b: at(b), ohms });
@@ -209,8 +230,10 @@ export function pathsOf(p: Part): { id: string; from: string; to: string }[] {
   const live = (from: string) => (SWITCHED[p.spec.kind] ?? []).flatMap((to, i) => (p.on?.[i] ? [{ id: `${id}:${to}`, from, to }] : []));
   switch (p.spec.kind) {
     case 'battery9v': case 'battery12v': case 'psu': case 'gear': case 'weight': case 'bearing': case 'reed': case 'cylinder': return [];
+    case 'grid': case 'isolator': case 'fuses': case 'motor3': return [];
+    case 'contactor': case 'overload': return [...(p.spec.kind === 'contactor' ? through : []), ...contacts(p).filter((l) => /:n[oc]$/.test(l.id)).map((l) => ({ id: l.id, from: l.a, to: l.b }))];
     case 'plc': return [...INPUTS.map((i) => ({ id: `${id}:${i}`, from: i, to: '0V' })), ...live('24V')];
-    case 'sensor': case 'gantry': return [...through, ...live('+')];
+    case 'sensor': case 'gantry': case 'press': return [...through, ...live('+')];
     case 'belt': return [...through, ...live('e+')];
     case 'island': return SWITCHED.island!.map((y) => ({ id: `${id}:${y}`, from: y, to: '0V' }));
     case 'pwm': return [{ id: `${id}:in`, from: '+', to: '-' }];
@@ -237,6 +260,8 @@ export function overload(spec: PartSpec, load: Load): { ratio: number; heatSecon
     case 'fuse': return { ratio: (load.amps / (spec.amps * FUSE.holds)) ** 2, heatSeconds: FUSE.heatSeconds };
     case 'motor': return { ratio: (load.amps / MOTOR.maxAmps) ** 2, heatSeconds: MOTOR.heatSeconds };
     case 'transistor': return { ratio: (load.amps / TRANSISTOR.maxAmps) ** 2, heatSeconds: TRANSISTOR.heatSeconds };
+    case 'fuses': return { ratio: (load.amps / (spec.amps * FUSES3.holds)) ** 2, heatSeconds: FUSES3.heatSeconds };
+    case 'motor3': return { ratio: (load.amps / MOTOR3.maxAmps) ** 2, heatSeconds: MOTOR3.heatSeconds };
     case 'diode': return { ratio: (Math.max(load.amps, 0) / DIODE.maxAmps) ** 2, heatSeconds: DIODE.heatSeconds };
     default: return NEVER;
   }
@@ -289,5 +314,12 @@ export function partName(spec: PartSpec): string {
     case 'island': return 'Valve block';
     case 'gantry': return 'Pick-and-place arm';
     case 'reed': return 'New position sensor';
+    case 'grid': return 'Incoming supply, 400 V';
+    case 'isolator': return ISOLATOR.name;
+    case 'fuses': return `${FUSES3.name}, ${spec.amps} A`;
+    case 'contactor': return CONTACTOR.name;
+    case 'overload': return OVERLOAD.name;
+    case 'motor3': return MACHINES[spec.machine].name;
+    case 'press': return 'Lid press';
   }
 }

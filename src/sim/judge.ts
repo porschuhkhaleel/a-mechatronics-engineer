@@ -1,5 +1,6 @@
 import { PSU } from '../content/labData';
 import { MACHINES } from '../content/machines';
+import { CABLE_AMPS, MOTOR3 } from '../content/plantData';
 import { BATTERY_12V, BATTERY_9V, DIODE, LEAD_LIMIT, LEDS, MOTOR, RESISTOR, TRANSISTOR, type LedColour } from '../content/partsData';
 import type { Bench, FailureEvent } from './bench';
 import { judgeLab, seen, type LabGoal, type What } from './labJudge';
@@ -7,6 +8,7 @@ import { judgeMachine, type MachineGoal } from './machineJudge';
 import { rpm } from './mechanics';
 import { inSeries, meterFuse } from './multimeter';
 import { TERMINALS, isBattery, partName, type Part, type PartSpec } from './parts';
+import { mainPower } from './plant';
 
 /** What a job's circuit has to do. Judged by running it, never by comparing layouts. */
 export interface Goal {
@@ -34,10 +36,12 @@ export const forMachine = (g: AnyGoal): g is MachineGoal => 'machine' in g;
 
 /** One measurement a job asks for: volts across a part, or the current through it. watch: a machine has to be seen turning. */
 export interface MeasureTask {
-  id: string; text: string; mode: 'dcv' | 'ma' | 'amp' | 'watch';
-  part: 'led' | 'resistor' | 'battery9v' | 'motor' | 'relay' | 'sensor' | 'pwm'; colour?: LedColour;
+  id: string; text: string; mode: 'dcv' | 'acv' | 'ma' | 'amp' | 'watch';
+  part: 'led' | 'resistor' | 'battery9v' | 'motor' | 'relay' | 'sensor' | 'pwm' | 'isolator' | 'fuses' | 'motor3'; colour?: LedColour;
   /** Volts between two named terminals of the part, and what has to be seen meanwhile. */
   pins?: [string, string]; when?: [What, [number, number]];
+  /** On V~: what it has to show, or that there is nothing there while the padlock is on. */
+  volts?: [number, number]; dead?: true;
   /** Which way it has to be turning, and with what on the hook. */
   way?: 1 | -1; kg?: number;
   /** What the professor says about it. {value} is the reading. */
@@ -155,7 +159,7 @@ export function judge(bench: Bench, goal: AnyGoal): Verdict {
   const no = (problem: Problem, text: string): Verdict => ({ passed: false, problem, text });
   const ahead = bench.clone();
   const setAll = (b: Bench, closed: boolean) => {
-    for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, closed);
+    mainPower(b, closed);
   };
   setAll(ahead, true);
   const now = diagnose(ahead, goal);
@@ -210,6 +214,13 @@ export function measured(bench: Bench, task: MeasureTask): { value: number; back
   if (meter.mode !== task.mode || !meter.red || !meter.black) return null;
   if (task.lit && bench.parts.filter((p) => isLed(p) && bench.light(p.id) > 0.001).length < task.lit) return null;
   const { value } = bench.reading();
+  if (task.dead) {
+    // Between two phases, or a phase and N, before anything that could be open and look dead: isolator, fuses, or the top of the contactor.
+    const phase = (t: string) => { const [id, pin] = [t.slice(0, t.lastIndexOf('.')), t.slice(t.lastIndexOf('.') + 1)], kind = bench.part(id)?.spec.kind; return kind === 'isolator' ? pin[0] === 'T' : (kind === 'fuses' || kind === 'contactor') && /^[135]$/.test(pin); };
+    const neutral = (t: string) => bench.part(t.slice(0, t.lastIndexOf('.')))?.spec.kind === 'grid' && /\.(N|PE)$/.test(t), { red, black } = meter;
+    return bench.parts.some((p) => p.locked) && red !== black && ((phase(red) && (phase(black) || neutral(black))) || (phase(black) && neutral(red))) && value < 1 ? { value: 0, backwards: false } : null;
+  }
+  if (task.volts) return value >= task.volts[0] && value <= task.volts[1] ? { value, backwards: false } : null;
   if (task.pins) {
     const p = bench.parts.find((x) => x.spec.kind === task.part), [hi, lo] = task.pins.map((pin) => `${p?.id}.${pin}`), volts = p ? bench.between(hi, lo) : 0;
     if (volts < 1 || (task.when && (seen(bench, task.when[0]) < task.when[1][0] || seen(bench, task.when[0]) > task.when[1][1]))) return null;
@@ -252,10 +263,18 @@ export function explainFailure(e: FailureEvent): string {
     case 'battery12v':
       return `The battery was pushing out ${ampsText(e.amps)} and gave up. It is made for ${BATTERY_12V.maxAmps} A at the very most.`;
     case 'wire':
+      if (e.amps > LEAD_LIMIT.maxAmps * 4) return `${ampsText(e.amps)} went through a lead made for ${CABLE_AMPS} A, and it burnt through. Two phases met there.`;
       return `${ampsText(e.amps)} went through a lead made for ${LEAD_LIMIT.maxAmps} A, and it burnt through. A fuse would have gone first, and a fuse is cheaper.`;
     case 'fuse':
       return e.amps > 12 ? `${ampsText(e.amps)} went through the ${e.what.amps} A fuse, so it opened. That much means a short circuit: find it before you put in a new fuse.`
         : `The motor took ${ampsText(e.amps)} for too long, so the ${e.what.amps} A fuse opened. Either the motor is working too hard, or the fuse is too small.`;
+    case 'fuses':
+      return e.amps > 100 ? `${(e.amps / 1000).toFixed(1)} kA went from phase to phase, and the fuses gave their lives for the cabinet. Two phases met: look for what can join them.`
+        : `${ampsText(e.amps)} went through a ${e.what.amps} A fuse for too long, so it opened. Something is pulling far more than the motor plate says.`;
+    case 'motor3':
+      return `The motor took ${ampsText(e.amps)} until its winding burnt, and its plate says ${MOTOR3.ratedAmps} A. The overload relay is there to stop exactly that, if its dial is set to the plate.`;
+    case 'contactor':
+      return `The coil of the contactor is made for 24 V, and it got ${Math.round(e.volts)} V. Something from the 400 V side is connected to the control side.`;
     case 'motor':
       return `The motor took ${ampsText(e.amps)} until its winding burnt. It is made for ${MOTOR.maxAmps} A: a ${MACHINES[e.what.machine].name.toLowerCase()} that cannot turn makes no back-EMF, so nothing holds the current down.`;
     case 'transistor':
@@ -264,9 +283,10 @@ export function explainFailure(e: FailureEvent): string {
     case 'diode':
       return `${ampsText(e.amps)} went through the diode, and it is made for ${DIODE.maxAmps} A. The end with the ring has to face plus, so that it blocks while the coil is on.`;
     case 'psu':
+      if (e.volts > 50) return `${Math.round(e.volts)} V from the grid reached the 24 V side, and the supply is finished. Power side and control side must never touch.`;
       return e.amps > 30 ? 'The supply saw a short circuit and shut itself down before anything burnt. Find the way from plus to 0 V that has nothing in it: the supply tries again as soon as you change something.'
         : `The supply was asked for ${ampsText(e.amps)} for too long and shut itself down. It is good for ${PSU.maxAmps} A.`;
     default:
-      return 'That part is finished.';
+      return e.volts > 50 ? `This is a 24 V part, and it got ${Math.round(e.volts)} V from the grid. Power side and control side must never touch.` : 'That part is finished.';
   }
 }

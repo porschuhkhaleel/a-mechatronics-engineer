@@ -3,9 +3,9 @@
 import type { Rung } from '../sim/plc';
 
 // ---- symbols ----
-const text = (x: number, y: number, t: string, at: 'start' | 'middle' | 'end' = 'start', size = 13, weight = 600) => `<text x="${x}" y="${y}" text-anchor="${at}" font-size="${size}" font-weight="${weight}" fill="currentColor" stroke="none">${t}</text>`;
-const line = (d: string, w = 2.2) => `<path d="${d}" stroke-width="${w}"/>`;
-const dot = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="3.2" fill="currentColor" stroke="none"/>`;
+export const text = (x: number, y: number, t: string, at: 'start' | 'middle' | 'end' = 'start', size = 13, weight = 600) => `<text x="${x}" y="${y}" text-anchor="${at}" font-size="${size}" font-weight="${weight}" fill="currentColor" stroke="none">${t}</text>`;
+export const line = (d: string, w = 2.2) => `<path d="${d}" stroke-width="${w}"/>`;
+export const dot = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="3.2" fill="currentColor" stroke="none"/>`;
 /** Resistor standing between y and y + 48. */
 const resV = (x: number, y: number, label = '', side: 'start' | 'end' = 'start') => line(`M${x} ${y}v5l9 4-18 8 18 8-18 8 18 8-9 4v3`) + (label ? text(x + (side === 'start' ? 16 : -16), y + 29, label, side) : '');
 const resH = (x: number, y: number, label = '') => line(`M${x} ${y}h5l4-9 8 18 8-18 8 18 8-18 4 9h3`) + (label ? text(x + 24, y - 15, label, 'middle') : '');
@@ -16,9 +16,9 @@ const ledV = (x: number, y: number, label = '', side: 'start' | 'end' = 'start',
 };
 const battery = (x: number, y: number, label = '9 V') => line(`M${x - 20} ${y}h40M${x - 10} ${y + 14}h20`, 3.2) + text(x + 24, y - 1, '+') + (label ? text(x - 26, y + 12, label, 'end') : '');
 const swH = (x: number, y: number, label = 'Switch') => dot(x, y) + dot(x + 38, y) + line(`M${x} ${y}l35-17`) + (label ? text(x + 19, y + 20, label, 'middle') : '');
-const meter = (x: number, y: number, letter: string) => `<circle cx="${x}" cy="${y}" r="15" stroke-width="2.2"/>${text(x, y + 6, letter, 'middle', 17, 700)}`;
-const cross = (x: number, y: number) => `<path d="M${x - 9} ${y - 9}l18 18M${x + 9} ${y - 9}l-18 18" stroke="#a63f2c" stroke-width="3.6"/>`;
-const svg = (w: number, h: number, label: string, body: string) =>
+export const meter = (x: number, y: number, letter: string) => `<circle cx="${x}" cy="${y}" r="15" stroke-width="2.2"/>${text(x, y + 6, letter, 'middle', 17, 700)}`;
+export const cross = (x: number, y: number) => `<path d="M${x - 9} ${y - 9}l18 18M${x + 9} ${y - 9}l-18 18" stroke="#a63f2c" stroke-width="3.6"/>`;
+export const svg = (w: number, h: number, label: string, body: string) =>
   `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`;
 
 // ---- circuits ----
@@ -46,9 +46,9 @@ const sup12 = (right: number, bottom: number) => line(`M60 ${bottom / 2 - 7}V30H
 const motorAt = (x: number, y: number, label = '', side: 'start' | 'end' = 'start') => meter(x, y, 'M') + (label ? text(x + (side === 'start' ? 24 : -24), y + 5, label, side) : '');
 const fuseH = (x: number, y: number, label: string) => `<rect x="${x}" y="${y - 8}" width="44" height="16" rx="2"/>` + line(`M${x - 6} ${y}H${x + 50}`, 1.6) + text(x + 22, y - 15, label, 'middle');
 /** Relay: coil box standing at x, contact to the right of it, between y and y + 44. */
-const coilV = (x: number, y: number) => `<rect x="${x - 15}" y="${y + 8}" width="30" height="24"/>` + line(`M${x - 15} ${y + 32}l30-24M${x} ${y}v8M${x} ${y + 32}v12`);
-const contactV = (x: number, y: number) => dot(x, y) + dot(x, y + 40) + line(`M${x} ${y + 40}l-15-36`) ;
-const dash = (d: string) => `<path d="${d}" stroke-width="1.6" stroke-dasharray="5 5"/>`;
+export const coilV = (x: number, y: number) => `<rect x="${x - 15}" y="${y + 8}" width="30" height="24"/>` + line(`M${x - 15} ${y + 32}l30-24M${x} ${y}v8M${x} ${y + 32}v12`);
+export const contactV = (x: number, y: number) => dot(x, y) + dot(x, y + 40) + line(`M${x} ${y + 40}l-15-36`) ;
+export const dash = (d: string) => `<path d="${d}" stroke-width="1.6" stroke-dasharray="5 5"/>`;
 
 export const DIRECT = (load: string) => svg(380, 186, `Circuit diagram: battery plus to switch, to the red terminal of the motor, and from its black terminal back to battery minus`,
   sup12(320, 170) + line('M320 30V85M320 115V170') + motorAt(320, 100, load, 'end') + text(330, 80, '+', 'start', 16) + text(330, 132, '−', 'start', 16));
@@ -73,8 +73,8 @@ export const BRIDGE = svg(440, 236, 'Circuit diagram: battery, fuse and main swi
 const BANDS: [string, string, string?][] = [['black', '#1d1b1d'], ['brown', '#6d3a1c'], ['red', '#c42a20'], ['orange', '#e0701c'], ['yellow', '#e2bb1e'], ['green', '#2f8c40'], ['blue', '#2a5fb8'], ['violet', '#7a43b0'], ['grey', '#85858a'], ['white', '#e8e6de']];
 
 // ---- the control lab ----
-const box = (x: number, y: number, w: number, h: number, label = '', size = 13) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>` + (label ? text(x + w / 2, y + h / 2 + 5, label, 'middle', size) : '');
-const lampAt = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="13"/>` + line(`M${x - 9} ${y - 9}l18 18M${x + 9} ${y - 9}l-18 18`, 1.8);
+export const box = (x: number, y: number, w: number, h: number, label = '', size = 13) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3"/>` + (label ? text(x + w / 2, y + h / 2 + 5, label, 'middle', size) : '');
+export const lampAt = (x: number, y: number) => `<circle cx="${x}" cy="${y}" r="13"/>` + line(`M${x - 9} ${y - 9}l18 18M${x + 9} ${y - 9}l-18 18`, 1.8);
 const OUT_MARK: Record<string, string> = { coil: '', set: 'S', reset: 'R', ton: 'on delay', tof: 'off delay', ctu: 'count up', ctd: 'count down' };
 /** A ladder on paper, the same way the PLC shows it. */
 export function ladder(program: Rung[], names: Record<string, string> = {}): string {

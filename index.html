@@ -50,9 +50,11 @@
       <div id="colours" role="status" aria-live="polite" hidden></div>
       <button id="pet" class="btn" hidden data-act="pet"><span>Pet Mozi</span></button>
       <button id="fuse" class="btn" hidden data-act="fuse"><span>Fuse blown. Put in a new one</span></button>
+      <nav id="spots" aria-label="Places in the hall" hidden></nav>
       <div id="dock">
         <p id="tip"></p>
         <div id="tools">
+          <button class="btn" id="btn-back" hidden data-act="zoom"><span>Step back</span></button>
           <button class="btn go" id="btn-test" hidden data-act="test"><span>Test run</span></button>
           <button class="btn lamp" id="btn-plc" aria-pressed="false" hidden data-act="program"><span>Program</span></button>
           <button class="btn tool" data-tool="hands" data-act="hands"><span>Hands</span></button>
@@ -136,6 +138,7 @@
         <dt>Scroll with a part in your hand</dt><dd>Turn it</dd>
         <dt>Drop a part on the breadboard</dt><dd>Plug it in</dd>
         <dt>Right-click</dt><dd>Remove, let go, or put a tool away</dd>
+        <dt>Esc</dt><dd>Go back one step, or open the menu</dd>
         <dt>Click the switch</dt><dd>Flip it</dd>
         <dt>Click a symbol on the meter</dt><dd>Turn its dial there</dd>
         <dt>Lead colour, then scroll and click</dt><dd>Choose a colour for new leads</dd>

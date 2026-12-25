@@ -107,6 +107,24 @@ places where the simulation is simpler than real life. It grows with each milest
 - The flow screw holds back only the air that leaves the cylinder, as is usual. It has one setting for both directions.
 - The gripper holds with enough pressure and lets go without. How hard it squeezes is not worked out.
 
+## The factory: 400 V
+- Three-phase power is worked out as steady values, not as waves: which phases are there, their order, and the RMS
+  volts and amps between any two points. Harmonics, power factor and voltage drop in the cables are left out.
+- The motor is one equivalent circuit with typical 1.1 kW values. Its rotor is ten times heavier than a real one, so
+  that a start takes long enough to be seen.
+- The overload relay trips about ten times faster than a real class 10 relay, and resets itself once it has cooled down.
+  Many real ones have to be reset by hand.
+- A contactor pulls in and lets go at once. Contacts do not weld, and there is no arc to watch.
+- The isolator also feeds the 24 V supply. Its own fuse and transformer are not drawn.
+- One stop chain with single contacts is shown because it can be followed with a finger. Real emergency stops, guard
+  doors and two-hand controls use two channels and a monitoring safety relay, and a press may never be guarded by an
+  ordinary PLC program as it is here.
+- Lockout is shortened to isolator, padlock and one measurement. A real one also covers stored energy such as
+  compressed air and springs, checks every phase against earth, and tests the meter before and after.
+- Touching something live gives a fright and costs a star. In real life 400 V kills.
+- The clamp meter and the thermal camera work here too. The housings only show the heat of the bearing and the motor.
+- Downtime is about 3 euros a minute, so that it stings without spoiling the job. Real lines cost far more.
+
 ## Tools from the shop
 - The clamp meter reads DC exactly. A real one needs zeroing and drifts by some hundredths of an amp.
 - The thermal camera shows one temperature per part, and parts warm up much faster than real ones.

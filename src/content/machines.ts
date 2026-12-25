@@ -1,3 +1,5 @@
+import { MOTOR3 } from './plantData';
+
 /**
  * What a motor can be bolted to. Speeds in rad/s, torques in N m, inertia in kg m2.
  * "Output" is the shaft that does the work: the fan, the drum of the hoist, the drive roller.
@@ -22,6 +24,8 @@ export interface MachineData {
   fan?: number;
   hoist?: { /** m */ radius: number; /** m */ travel: number; kg: number };
   inertiaOut: number;
+  /** The motor's own numbers, where it is not the 12 V one. */
+  rotor?: { inertia: number; friction: number; drag: number };
 }
 
 export const MACHINES: Record<string, MachineData> = {
@@ -34,6 +38,9 @@ export const MACHINES: Record<string, MachineData> = {
   blower: { name: 'Extractor fan', ratio: 2, efficiency: 0.97, belt: [0.016, 0.04, 0.15, 0.2, 0.3], tight: 0.05, bearing: [0.008, 0.095], fan: 7e-6, inertiaOut: 1.2e-3 },
   // Belt from a geared motor to the drive roller, a few boxes on top
   conveyor: { name: 'Conveyor', ratio: 8, efficiency: 0.92, belt: [0.016, 0.03, 0.15, 0.2, 0.3], tight: 0.24, bearing: [0.03, 0.46], drag: 0.29, inertiaOut: 0.02 },
+  // The factory. Torques in the belt list are at the motor shaft, where 7.4 N m is full load.
+  crates: { name: 'Crate conveyor', ratio: 20, efficiency: 0.9, belt: [1.6, 3, 19, 21, 25], tight: 105, bearing: [6, 125], drag: 72, inertiaOut: 6, rotor: MOTOR3 },
+  packer: { name: 'Packaging machine', ratio: 12, efficiency: 0.9, belt: [1.6, 3, 19, 21, 25], tight: 63, bearing: [4, 75], drag: 44, inertiaOut: 2.2, rotor: MOTOR3 },
 };
 /** Notches of the belt tensioner. 2 and 3 are right. */
 export const TENSION = { slack: 0, good: 2, tight: 4 };

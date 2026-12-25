@@ -4,6 +4,7 @@ import type { Bench, FailureEvent } from './bench';
 import { ampsText, explainFailure, type Verdict, type Problem } from './judge';
 import { newRun, rpm } from './mechanics';
 import { isBattery, type Part } from './parts';
+import { mainPower } from './plant';
 
 /** What a job with a machine asks for. Judged by running a copy of the bench ahead of time. */
 export interface MachineGoal {
@@ -31,7 +32,7 @@ export const isMachine = (p: Part): p is M => p.spec.kind === 'motor';
 export const theMachine = (bench: Bench) => bench.parts.find(isMachine);
 
 const STEP = 0.02;
-const setSwitches = (b: Bench, on: boolean) => { for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, on); };
+const setSwitches = mainPower;
 /** Runs until something breaks, or the time is up. */
 function run(b: Bench, seconds: number): FailureEvent | null {
   for (let t = 0; t < seconds; t += STEP) { const [e] = b.tick(STEP); if (e) return e; }
@@ -146,14 +147,14 @@ function protection(bench: Bench, motor: string): Verdict | null {
 export type Spot = 'motor' | 'belt' | 'bearing' | 'gears' | 'load' | 'jam' | 'screw';
 /** What it feels like to try a part of a machine by hand, with the power off. */
 export function feel(p: Part, spot: Spot): string {
-  if (p.spec.kind !== 'motor') return '';
+  if (p.spec.kind !== 'motor' && p.spec.kind !== 'motor3') return '';
   const m = MACHINES[p.spec.machine], fit = p.fit ?? {}, stuck = fit.jam ? 'It will not turn at all. Something is wedged in there.' : '';
   switch (spot) {
     case 'belt': return ['The belt hangs. You can push it down two fingers deep.', 'The belt is loose. It wobbles when you pluck it.', 'The belt gives about a thumb\'s width. That is right.', 'The belt is firm. Still fine.', 'The belt is as hard as wood, and it pulls on the bearing.'][fit.tension ?? 2];
     case 'bearing': return stuck || (fit.bearing === 'worn' ? 'You turn it by hand: it grinds and catches, like gravel in there.' : (fit.tension ?? 2) >= TENSION.tight ? 'You turn it by hand: smooth, but stiff. Something is pulling on it.' : 'You turn it by hand: smooth and quiet.');
     case 'gears': return `${fit.gears?.[0]} teeth on the motor drive ${fit.gears?.[1]}: ${(fit.gears![1] / fit.gears![0]).toFixed(0)} times slower, ${(fit.gears![1] / fit.gears![0]).toFixed(0)} times stronger.`;
     case 'load': return m.hoist ? '' : stuck || 'It turns freely by hand.';
-    case 'motor': return p.failed ? 'It smells of burnt varnish, and it is still warm.' : 'The motor shaft turns with little clicks. That is normal: those are its magnets.';
+    case 'motor': return p.failed ? 'It smells of burnt varnish, and it is still warm.' : p.spec.kind === 'motor3' ? 'The motor shaft turns smoothly. There is no magnet in there, only a cage and good will.' : 'The motor shaft turns with little clicks. That is normal: those are its magnets.';
     default: return '';
   }
 }

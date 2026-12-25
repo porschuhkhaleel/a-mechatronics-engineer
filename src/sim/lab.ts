@@ -2,6 +2,7 @@ import { AIR, BELT, COIL, CYLINDER, EGGS, GRIPPER, MIXER, PLC, PSU, SENSOR } fro
 import { AirNet, hangRod, moveRod, newRod, type RodPorts } from './air';
 import type { Bench, FailureEvent } from './bench';
 import { INPUTS, OUTPUTS, freshMemory, scan } from './plc';
+import { lidForce, newPress, pressLid } from './plant';
 import { SWITCHED, type Go, type Part, type PartSpec } from './parts';
 
 const boxesAtStart = () => [0.1, 0.1 + BELT.gap, 0.1 + 2 * BELT.gap].filter((x) => x < BELT.length);
@@ -11,11 +12,12 @@ export function newGo(kind: PartSpec['kind']): Go | undefined {
     case 'belt': return { kind, speed: 0, boxes: boxesAtStart(), falling: [], crate: 0, crates: 0 };
     case 'cylinder': return { kind, rod: newRod(), arrived: 0, broken: false };
     case 'gantry': return { kind, x: newRod(), z: newRod(), grip: 0, gripBar: 0, tray: true, next: 0, held: false, slipping: 0, placed: 0, dropped: 0, crashed: false };
+    case 'press': return newPress();
     case 'air': return { kind, tank: AIR.stopBar, pumping: false, gauge: 0, flow: 0 };
   }
 }
 /** Knobs as they leave the shelf. */
-const KNOB: Partial<Record<PartSpec['kind'], number>> = { pwm: 0, air: 2, cylinder: 1 };
+const KNOB: Partial<Record<PartSpec['kind'], number>> = { pwm: 0, air: 2, cylinder: 1, overload: 2.6 };
 export function newLab(spec: PartSpec): Partial<Part> {
   const lab: Partial<Part> = {}, go = newGo(spec.kind), set = KNOB[spec.kind];
   if (go) lab.go = go;
@@ -69,6 +71,7 @@ export function stepLab(bench: Bench, dt: number): { changed: boolean; events: F
     const g = p.go, powered = volts(p, '+', '-') >= SENSOR.minVolts;
     turn(p, [g.x.x < 0.03, g.x.x > 0.97, g.z.x < 0.03, g.z.x > 0.97, g.tray].map((there, i) => there && powered && p.dead !== SWITCHED.gantry![i]));
   }
+  for (const p of parts) if (p.go?.kind === 'press') { const { x } = p.go.rod, powered = volts(p, '+', '-') >= SENSOR.minVolts; turn(p, [x < 0.03, x > 0.97].map((there, i) => there && powered && p.dead !== SWITCHED.press![i])); }
   return { changed, events };
 
   function runBelt(p: Part) {
@@ -100,6 +103,7 @@ function blow(bench: Bench, dt: number) {
       net.valve32(at(p, 'P'), at(p, 'A2'), !!p.on?.[2]);
     }
     if (go?.kind === 'cylinder') rods.push({ p, key: 'rod', ports: { a: at(p, 'A'), b: at(p, 'B'), open: p.set ?? 1, load: () => EGGS.newtons } });
+    if (go?.kind === 'press') rods.push({ p, key: 'rod', ports: { a: at(p, 'A'), b: at(p, 'B'), open: 0.75, load: lidForce } });
     if (go?.kind === 'gantry') {
       rods.push({ p, key: 'x', ports: { a: at(p, 'XA'), b: at(p, 'XB'), open: 0.72, load: () => 0 } }, { p, key: 'z', ports: { a: at(p, 'ZA'), b: at(p, 'ZB'), open: 0.72, load: () => 0 } });
       net.chamber(`${p.id}:g`, go.gripBar, 0.006); net.join(`${p.id}:g`, at(p, 'G'), AIR.cylinder);
@@ -112,7 +116,7 @@ function blow(bench: Bench, dt: number) {
   const joined = new Set(bench.wires.filter((w) => bench.isAir(w.a)).flatMap((w) => [w.a, w.b]));
   // A port with no hose on it is open to the room.
   const loose = (t: string) => { if (!joined.has(t)) net.vent(t, AIR.exhaust); };
-  for (const p of parts) for (const pin of { cylinder: ['A', 'B'], gantry: ['XA', 'XB', 'ZA', 'ZB', 'G'], valve: ['A', 'B', 'P'], island: ['A0', 'B0', 'A1', 'B1', 'A2', 'P'], air: ['out'] }[p.spec.kind as string] ?? []) if (p.spec.kind !== 'air') loose(at(p, pin));
+  for (const p of parts) for (const pin of { cylinder: ['A', 'B'], press: ['A', 'B'], gantry: ['XA', 'XB', 'ZA', 'ZB', 'G'], valve: ['A', 'B', 'P'], island: ['A0', 'B0', 'A1', 'B1', 'A2', 'P'], air: ['out'] }[p.spec.kind as string] ?? []) if (p.spec.kind !== 'air') loose(at(p, pin));
   const rod = (r: (typeof rods)[number]) => (r.p.go as unknown as Record<string, ReturnType<typeof newRod>>)[r.key];
   rods.forEach((r, i) => hangRod(net, rod(r), r.ports, `rod${i}`));
   net.solve();
@@ -125,6 +129,7 @@ function blow(bench: Bench, dt: number) {
   const grip = new Map(parts.filter((p) => p.go?.kind === 'gantry').map((p) => [p.id, net.bar(`${p.id}:g`)]));
   rods.forEach((r, i) => {
     const before = rod(r), after = moveRod(net, before, r.ports, dt, `rod${i}`);
+    if (r.p.go?.kind === 'press') { r.p.go = pressLid(r.p.go, after, dt); return; }
     r.p.go = { ...r.p.go, [r.key]: after } as Go;
     if (r.p.go.kind === 'cylinder' && after.x >= 1 && before.x < 1) r.p.go = { ...r.p.go, arrived: before.v, broken: r.p.go.broken || before.v > EGGS.maxSpeed };
   });

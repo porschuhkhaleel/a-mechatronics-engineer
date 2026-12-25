@@ -1,10 +1,13 @@
 import { PSU } from '../content/labData';
 import { MACHINES } from '../content/machines';
+import { CABLE_AMPS, FUSES3, MOTOR3 } from '../content/plantData';
 import { CLIP_LEAD, LEAD_LIMIT, MOTOR, MULTIMETER, RELAY, TRANSISTOR } from '../content/partsData';
 import { holeAt, isHole, isRail, isRealHole, strip, stripHoles } from './board';
 import { newFit, newRun, stepMachine, type Fit } from './mechanics';
-import { inSeries, measure, meterFuse, meterOhms, newMeter, type Meter, type Reading } from './multimeter';
+import { formatReading, inSeries, measure, meterFuse, meterOhms, newMeter, type Meter, type Reading } from './multimeter';
 import { newLab, stepLab } from './lab';
+import { PHASE_PINS, acElements, isMain, isPower, stepPlant } from './plant';
+import { motorTorque, solveAc, type AcSolution } from './threePhase';
 import { TERMINALS, actualValue, isBattery, isPort, nominalValue, overload, pathsOf, toElements, type Load, type Part, type PartSpec } from './parts';
 import type { Rung } from './plc';
 import { Rng } from './rng';
@@ -17,6 +20,8 @@ export interface Wire {
   id: string; a: string; b: string; colour: WireColour;
   /** Snapped inside its insulation: looks perfect, conducts nothing. */
   broken?: boolean;
+  /** Runs out of the cabinet to the machine: laid by the fitter, shown only at its ends. */
+  cable?: boolean;
   /** Hoses only: a cut that hisses, or a kink nobody sees. */
   hose?: 'leak' | 'blocked';
 }
@@ -47,7 +52,10 @@ export class Bench {
   private future: Layout[] = [];
   private nextId = 1;
   private revision = 0;
-  private cache: { key: string; elements: Element[]; solution: Solution; reading: Reading } | null = null;
+  /** Counts turns of the big motors, which only matter to the 400 V side. */
+  private spin = 0;
+  private acCache: { revision: number; spin: number; probes: string; solution: AcSolution } | null = null;
+  private cache: (Pick<Meter, 'mode' | 'red' | 'black' | 'fuseBlown' | 'fine'> & { revision: number; elements: Element[]; solution: Solution; reading: Reading }) | null = null;
   private rng: Rng;
   /** 0 = cool, 1 = burnt through. Kept by id, so undo cannot mend a lead. */
   private leadStress = new Map<string, number>();
@@ -60,7 +68,10 @@ export class Bench {
     this.rng = new Rng(opts.seed);
   }
 
-  get parts(): Part[] { return [...this.present].map((id) => this.made.get(id)!); }
+  /** Asked for many times in every step, so the list is only made again when something comes or goes. */
+  get parts(): readonly Part[] { return (this.listed ??= [...this.present].map((id) => this.made.get(id)!)); }
+  private listed: Part[] | null = null;
+  private get grid() { return this.parts.find((p) => p.spec.kind === 'grid'); }
   part(id: string): Part | undefined { return this.present.has(id) ? this.made.get(id) : undefined; }
   get canUndo() { return this.past.length > 0; }
   get canRedo() { return this.future.length > 0; }
@@ -72,10 +83,20 @@ export class Bench {
   }
 
   /** Whether a terminal is a port for a hose. */
-  isAir(terminal: string): boolean { const p = isHole(terminal) ? undefined : this.part(partOf(terminal)); return !!p && isPort(p.spec.kind, terminal.slice(p.id.length + 1)); }
+  isAir(terminal: string): boolean {
+    let port = this.ports.get(terminal);
+    if (port === undefined) {
+      const p = isHole(terminal) ? undefined : this.part(partOf(terminal));
+      port = !!p && isPort(p.spec.kind, terminal.slice(p.id.length + 1));
+      if (p) this.ports.set(terminal, port); // ids are never used twice, so this stays true
+    }
+    return port;
+  }
+  private ports = new Map<string, boolean>();
 
   /** The piece of metal a terminal belongs to. Everything in one breadboard strip is one node. */
   private node(terminal: string): string {
+    if (!this.board) return terminal;
     if (isHole(terminal)) return strip(terminal);
     const p = this.part(partOf(terminal));
     if (!p?.holes) return terminal;
@@ -106,11 +127,11 @@ export class Bench {
     const id = `p${this.nextId++}`;
     const actual = this.opts.ideal ? nominalValue(spec) : actualValue(spec, this.rng);
     const part: Part = { id, spec, x, z, rot, holes, actual, closed: false, stress: 0, failed: false };
-    if (spec.kind === 'motor') { part.fit = newFit(MACHINES[spec.machine]); part.run = newRun(); }
+    if (spec.kind === 'motor' || spec.kind === 'motor3') { part.fit = newFit(MACHINES[spec.machine]); part.run = newRun(); }
     if (spec.kind === 'hbridge') part.gates = [false, false, false, false];
     Object.assign(part, newLab(spec));
     this.made.set(id, part);
-    this.present.add(id);
+    this.present.add(id); this.listed = null;
     return id;
   }
 
@@ -125,7 +146,7 @@ export class Bench {
   removePart(id: string) {
     if (!this.present.has(id)) return;
     this.checkpoint();
-    this.present.delete(id);
+    this.present.delete(id); this.listed = null;
     this.wires = this.wires.filter((w) => partOf(w.a) !== id && partOf(w.b) !== id);
     this.dropLostProbes();
   }
@@ -139,7 +160,7 @@ export class Bench {
     if (old.program) this.part(next)!.program = old.program; // a new PLC gets the same program
     if (old.set !== undefined) this.part(next)!.set = old.set;
     if (old.fit) this.part(next)!.fit = old.fit; // a new motor in the same machine, whatever else is wrong with it
-    this.present.delete(id);
+    this.present.delete(id); this.listed = null;
     this.wires = wires.map((w) => ({ ...w, a: move(w.a), b: move(w.b) }));
     for (const c of ['red', 'black'] as const) if (this.meter[c]) this.meter[c] = move(this.meter[c]!);
     return next;
@@ -193,12 +214,12 @@ export class Bench {
     this.revision++;
   }
   /** A supply that shut down tries again once somebody has changed something. */
-  private wakeSupply() { for (const p of this.parts) if (p.tripped) { p.tripped = false; p.strain = 0; } }
+  private wakeSupply() { for (const p of this.parts) if (p.tripped && p.spec.kind === 'psu') { p.tripped = false; p.strain = 0; } }
   private step(from: Layout[], to: Layout[]): boolean {
     const target = from.pop();
     if (!target) return false;
     to.push(this.layout());
-    this.present = new Set(target.parts.map((p) => p.id));
+    this.present = new Set(target.parts.map((p) => p.id)); this.listed = null;
     for (const p of target.parts) Object.assign(this.made.get(p.id)!, p);
     this.wires = target.wires;
     this.dropLostProbes();
@@ -216,11 +237,13 @@ export class Bench {
 
   setSwitch(id: string, closed: boolean) {
     const p = this.part(id);
-    if (!p) return;
+    if (!p || (closed && p.locked)) return;
     p.closed = closed;
     if (!closed) this.wakeSupply();
     this.revision++;
   }
+  /** A padlock on the isolator. It only fits while that is off. */
+  setLock(id: string, locked: boolean) { const p = this.part(id); if (p?.spec.kind === 'isolator' && !(locked && p.closed)) p.locked = locked; }
   /** A finger on a button, or a turn of a selector. */
   press(id: string, down: boolean) { this.tamperPart(id, { pressed: down }); }
   setKnob(id: string, set: number) { this.tamperPart(id, { set }); }
@@ -232,7 +255,7 @@ export class Bench {
   }
   /** Opens every switch. Returns whether any of them was on. */
   powerOff(): boolean {
-    const on = this.parts.filter((p) => p.spec.kind === 'switch' && p.closed);
+    const on = this.parts.filter((p) => isMain(p) && p.closed);
     for (const p of on) this.setSwitch(p.id, false);
     return on.length > 0;
   }
@@ -249,44 +272,86 @@ export class Bench {
 
   private solved() {
     const { mode, red, black, fuseBlown, fine } = this.meter;
-    const key = `${this.revision}|${mode}|${red}|${black}|${fuseBlown}|${fine}`;
-    if (this.cache?.key !== key) {
+    // Asked thousands of times a second, so the fields are compared one by one instead of glued into a key.
+    const c = this.cache;
+    if (!c || c.revision !== this.revision || c.mode !== mode || c.red !== red || c.black !== black || c.fuseBlown !== fuseBlown || c.fine !== fine) {
       const node = (t: string) => this.node(t), meter = { ...this.meter, red: red && this.node(red), black: black && this.node(black) };
       const transistors = this.parts.filter((p) => p.spec.kind === 'transistor' && !p.failed), on = new Set<string>();
       let elements: Element[], result: ReturnType<typeof measure>;
       // Each transistor that gets base current is switched on, which may feed the next one.
       for (;;) {
-        elements = [...this.leads(), ...this.parts.flatMap((p) => toElements(p, node, on))];
+        elements = [...this.leads(), ...this.parts.flatMap((p) => (p.spec.kind === 'psu' && !this.fed ? [] : toElements(p, node, on)))];
         result = measure(elements, meter);
         const next = transistors.find((p) => !on.has(p.id) && result.solution.amps(`${p.id}:base`) > TRANSISTOR.onAmps);
         if (!next) break;
         on.add(next.id);
       }
-      this.cache = { key, elements, ...result };
+      return (this.cache = { revision: this.revision, mode, red, black, fuseBlown, fine, elements, ...result });
     }
-    return this.cache;
+    return c;
   }
+  /** The 24 V supply of a cabinet hangs behind its isolator. On a desk it has its own plug. */
+  /** Whether the isolator lets the mains through to the 24 V supply. Always so where there is none. */
+  get fed() { const q = this.parts.filter((p) => p.spec.kind === 'isolator'); return !q.length || q.some((p) => p.closed); }
+  /** The 400 V side of the same metal, or null where there is no grid. */
+  private ac(): AcSolution | null {
+    const grid = this.grid;
+    if (!grid) return null;
+    const { mode, red, black, fuseBlown } = this.meter, inLine = inSeries(mode) && red && black && !fuseBlown;
+    const probes = inLine ? `${mode}${red}${black}` : '', c = this.acCache;
+    if (!c || c.revision !== this.revision || c.spin !== this.spin || c.probes !== probes) {
+      const node = (t: string) => this.node(t);
+      const solution = solveAc([
+        ...this.whole().map((w) => ({ kind: 'link' as const, id: w.id, a: node(w.a), b: node(w.b), ohms: CLIP_LEAD.ohms })),
+        ...this.parts.flatMap((p) => acElements(p, node)), ...(inLine ? [{ kind: 'link' as const, id: 'meter', a: node(red), b: node(black), ohms: meterOhms(mode) }] : []),
+      ], node(`${grid.id}.N`));
+      this.acCache = { revision: this.revision, spin: this.spin, probes, solution };
+      return solution;
+    }
+    return c.solution;
+  }
+  /** V rms between two terminals on the 400 V side, 0 where one of them is not tied to the grid. */
+  acBetween(a: string, b: string): number { return this.ac()?.between(this.node(a), this.node(b)) ?? 0; }
+  /** A rms through a wire or one path inside a part. */
+  acAmps(id: string): number { return this.ac()?.amps(id) ?? 0; }
+
+  private whole() { return this.wires.filter((w) => !w.broken && !this.burnt(w.id) && !this.isAir(w.a)); }
   private leads(): Element[] {
-    return this.wires.filter((w) => !w.broken && !this.burnt(w.id) && !this.isAir(w.a)).map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: CLIP_LEAD.ohms }));
+    return this.whole().map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: CLIP_LEAD.ohms }));
   }
 
-  reading(): Reading { return this.solved().reading; }
+  reading(): Reading {
+    const { reading } = this.solved(), { mode, red, black, fine } = this.meter;
+    if (mode === 'off' || !red || !black || !this.ac()) return reading;
+    const volts = this.acBetween(red, black);
+    if (mode === 'acv') return { ...reading, value: volts, ...formatReading(volts, mode, 0, fine) };
+    // A good meter refuses to measure ohms on a live phase.
+    return (mode === 'ohm' || mode === 'cont') && volts > 1 ? { ...reading, value: Infinity, text: 'OL', live: true, beep: false } : reading;
+  }
 
   /** Current through one path inside a part. */
   pathAmps(id: string): number { return this.solved().solution.amps(id); }
 
   /** Current through a wire, from its a end to its b end. */
-  wireAmps(id: string): number { return this.solved().solution.amps(id); }
+  wireAmps(id: string): number { return this.solved().solution.amps(id) || this.acAmps(id); }
 
   state(id: string): Load {
     const p = this.part(id);
     if (!p) return { amps: 0, volts: 0, watts: 0 };
+    if (isPower(p) && p.spec.kind !== 'contactor') return this.heavy(p);
     const { solution } = this.solved();
     const [t1, t2] = TERMINALS[p.spec.kind];
     if (!t1) return { amps: 0, volts: 0, watts: 0 };
     const volts = solution.volts(this.node(`${id}.${t1.pin}`)) - solution.volts(this.node(`${id}.${t2.pin}`));
     const amps = p.spec.kind === 'motor' ? -solution.amps(id) || 0 : solution.amps(id); // a motor counts as a source inside
     return { amps, volts, watts: Math.abs(volts * amps) };
+  }
+
+  /** The biggest of three phase currents, and the voltage between the first two. */
+  private heavy(p: Part): Load {
+    const poles = PHASE_PINS[p.spec.kind], ids = poles ? poles.map((_, i) => `${p.id}:${i}`) : p.spec.kind === 'grid' ? ['L1', 'L2', 'L3'].map((l) => `feed:${this.node(`${p.id}.${l}`)}`) : [p.id];
+    const amps = Math.max(...ids.map((id) => this.acAmps(id))), [t1, t2] = TERMINALS[p.spec.kind], volts = this.acBetween(`${p.id}.${t1.pin}`, `${p.id}.${t2.pin}`);
+    return { amps, volts, watts: Math.sqrt(3) * amps * volts };
   }
 
   /** Current along each path through a part, for drawing. */
@@ -349,7 +414,7 @@ export class Bench {
 
   /** Moves everything on: machines, relays, heating. Returns whatever was destroyed meanwhile. */
   tick(dt: number): FailureEvent[] {
-    const moving = this.parts.some((p) => p.run || p.spec.kind === 'relay' || p.on || p.go || p.drive), steps = moving ? Math.max(1, Math.ceil(dt / 0.021)) : 1;
+    const moving = this.parts.some((p) => p.run || p.spec.kind === 'relay' || p.on || p.go || p.drive || isPower(p)), steps = moving ? Math.max(1, Math.ceil(dt / 0.021)) : 1;
     const events: FailureEvent[] = [];
     for (let i = 0; i < steps; i++) events.push(...this.step1(dt / steps));
     return events;
@@ -366,7 +431,7 @@ export class Bench {
 
     const loads = this.parts.map((p) => [p, this.state(p.id)] as const);
     const leads = this.wires.map((w) => [w.id, this.wireAmps(w.id)] as const);
-    const meterAmps = inSeries(this.meter.mode) ? this.reading().value : 0;
+    const meterAmps = inSeries(this.meter.mode) ? this.reading().value || this.acAmps('meter') : 0;
 
     for (const [p, load] of loads) {
       if (p.failed) continue;
@@ -375,14 +440,16 @@ export class Bench {
       if (p.stress >= 1) {
         p.stress = 1;
         p.failed = true;
+        if (p.spec.kind === 'fuses') { const { amps } = p.spec; p.blown = [0, 1, 2].map((i) => !!p.blown?.[i] || this.acAmps(`${p.id}:${i}`) > amps * FUSES3.holds); }
         this.revision++;
         events.push({ partId: p.id, what: p.spec, ...load });
       }
     }
+    const limit = this.ac() ? CABLE_AMPS : LEAD_LIMIT.maxAmps;
     for (const [id, amps] of leads) {
       const before = this.leadStress.get(id) ?? 0;
-      if (before >= 1 || (before === 0 && Math.abs(amps) <= LEAD_LIMIT.maxAmps)) continue;
-      const now = heat(before, (amps / LEAD_LIMIT.maxAmps) ** 2, LEAD_LIMIT.heatSeconds);
+      if (before >= 1 || (before === 0 && Math.abs(amps) <= limit)) continue;
+      const now = heat(before, (amps / limit) ** 2, LEAD_LIMIT.heatSeconds);
       // Whatever broke the circuit first in this step has already saved the lead.
       if (now >= 1 && events.length) { this.leadStress.set(id, 0.9); continue; }
       this.leadStress.set(id, Math.min(now, 1));
@@ -398,6 +465,9 @@ export class Bench {
       }
     }
     for (const [p, load] of loads) if (p.run) this.turn(p, load.amps, dt);
+    const plant = stepPlant(this, dt);
+    if (plant.changed) this.revision++;
+    events.push(...plant.events);
     const lab = stepLab(this, dt);
     if (lab.changed) this.revision++;
     events.push(...lab.events);
@@ -406,11 +476,25 @@ export class Bench {
   }
 
   private turn(p: Part, amps: number, dt: number) {
+    if (p.spec.kind === 'motor3') { this.turn3(p, dt); return; }
     if (p.spec.kind !== 'motor' || !p.fit || !p.run) return;
     const powered = Math.abs(amps) > 0.01 && !p.failed, before = p.run;
     if (!powered && before.omega === 0 && before.out === 0) return;
     p.run = stepMachine(p.spec.machine, p.fit, before, powered ? MOTOR.k * amps : 0, powered ? MOTOR.k ** 2 / p.actual : 0, powered, dt);
     if (Math.abs(p.run.omega - before.omega) > 1e-4 || p.run.height !== before.height) this.revision++;
+  }
+
+  /** A cage motor follows the turning field. Its push changes quickly with its speed, so it moves in small steps. */
+  private turn3(p: Part, dt: number) {
+    if (p.spec.kind !== 'motor3' || !p.fit || !p.run) return;
+    const { v1, v2 } = this.ac()?.sequence(p.id) ?? { v1: 0, v2: 0 }, before = p.run, powered = !p.failed && v1 + v2 > 1;
+    if (!powered && before.omega === 0 && before.out === 0) return;
+    const push = (omega: number) => (powered ? motorTorque(v1, v2, 1 - omega / MOTOR3.syncRad) : 0);
+    for (let i = 0; i < 4; i++) {
+      const w = p.run.omega, torque = push(w), damping = Math.max(0, torque - push(w + 0.5)) * 2;
+      p.run = stepMachine(p.spec.machine, p.fit, p.run, torque, damping, powered, dt / 4);
+    }
+    if (Math.abs(p.run.omega - before.omega) > 1e-3) this.spin++;
   }
 
   /** Lets the armatures follow their coils, and works out what a coil does when its current is cut. */

@@ -24,8 +24,9 @@ export function tryJob(job: JobData, faults: Candidate[], seed = 3): string | nu
 }
 
 /** Solves every job, with every version of it and every kind of fault. Null means: still busy with one, a good moment to draw the page. */
-export function* jobChecks(): Generator<Check | null> {
+export function* jobChecks(which: (id: string) => boolean = () => true): Generator<Check | null> {
   for (const [i, { id, title, faults }] of ALL_JOBS.entries()) {
+    if (!which(id)) continue;
     const rounds: [JobData, Candidate[]][] = [];
     if (faults) for (const kind of faults.pool) { const job = jobFor(id), c = candidates(job.start, [kind])[0]; if (c) rounds.push([job, [c]]); }
     else (JOBS.find((j) => j.id === id)?.variants ?? [null]).forEach((_, v) => rounds.push([jobFor(id, v), []]));

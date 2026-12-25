@@ -7,7 +7,7 @@ export const ACTION_GROUPS: { heading: string; actions: Action[] }[] = [
   ] },
   { heading: 'At the bench', actions: [
     { id: 'switch', name: 'Flip the main switch', suggested: 'q' }, { id: 'turn', name: 'Turn a part', suggested: 'r' }, { id: 'remove', name: 'Remove what I point at', suggested: 'delete' }, { id: 'undo', name: 'Undo', suggested: 'z' }, { id: 'redo', name: 'Redo', suggested: 'y' },
-    { id: 'dial', name: 'Turn the dial of the meter', suggested: 'v' }, { id: 'look', name: 'Look closely at the meter', suggested: 'x' }, { id: 'zoom', name: 'Look at the whole bench', suggested: ' ' },
+    { id: 'dial', name: 'Turn the dial of the meter', suggested: 'v' }, { id: 'look', name: 'Look closely at the meter', suggested: 'x' }, { id: 'zoom', name: 'Step back, look at everything', suggested: ' ' },
     { id: 'flow', name: 'Electricity view', suggested: 'e' }, { id: 'test', name: 'Test run', suggested: 'g' }, { id: 'program', name: 'PLC program', suggested: 'p' }, { id: 'fuse', name: 'Put in a new fuse', suggested: 'i' }, { id: 'pet', name: 'Pet Mozi', suggested: 'f' },
   ] },
   { heading: 'Pages and buttons', actions: [

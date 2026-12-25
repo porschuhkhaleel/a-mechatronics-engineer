@@ -62,6 +62,10 @@ kbd { display: inline-block; min-width: 1.35em; margin-right: 0.4em; padding: 0 
 #colours i.on { outline: 3px solid var(--legend); outline-offset: 1px; transform: translateY(-3px); }
 #colours b, #colours small { flex-basis: 100%; } #colours b { margin-top: 0.3em; } #colours small { color: #b9b2a1; line-height: 1.25; }
 #pet { position: absolute; left: 0; top: 0; white-space: nowrap; }
+/* The cabinet reaches down to the left corner, so its notes stand on the right. */
+#hud.factory #deadline { left: auto; right: 12px; } #hud.factory #watch { left: auto; right: 12px; top: 4.4rem; }
+/* Places to walk to: a sign with a pin under it. */
+#spots { position: absolute; inset: 0; } #spots .btn { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 0.95rem; border-bottom: 3px solid var(--amber); }
 #fuse { position: absolute; left: 0; top: 0; background: var(--red); color: #fff; }
 #fuse:hover { background: #bb4b36; }
 #bubble { position: absolute; left: 0; top: 0; max-width: min(25rem, 46vw); padding: 0.55em 0.85em 0.6em; background: var(--paper); border-radius: 3px; font-size: 1.04rem; pointer-events: auto; cursor: pointer; box-shadow: 0 5px 18px rgba(0, 0, 0, 0.55); }

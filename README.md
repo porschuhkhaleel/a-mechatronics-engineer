@@ -3,9 +3,10 @@
 A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
-**Status:** milestone 4. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
-fuses, relays, flyback diodes, an H-bridge, belts and bearings) and Junior engineer rank (eight jobs on 24 V: sensors,
-PWM, a PLC with a ladder editor, compressed air, a pick-and-place station), with pay, experience and a tool shop.
+**Status:** milestone 5. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
+fuses, relays, flyback diodes, an H-bridge, belts and bearings), Junior engineer rank (eight jobs on 24 V: sensors,
+PWM, a PLC with a ladder editor, compressed air, a pick-and-place station) and Engineer rank (eight jobs in a pickle
+factory on 400 V: contactors, overload relays, three-phase motors, stop chains, lockout, a conveyor, a packaging machine and a press), with pay, experience and a tool shop.
 Since then: the mouse does everything, and players can give a key to whatever they like (`src/ui/keys.ts`), "Solve it for me"
 (`src/sim/moves.ts` works out the steps, `src/game/demo.ts` performs them on the real bench), a picture for the wall and
 things for the desk (`src/content/decor.ts`), and a test page (in the menu) that tries out the main functions without saving anything.
@@ -16,6 +17,11 @@ Hints read the bench as it stands (`src/sim/hints.ts`); a second click offers th
 from `src/content/jobs.ts`. Notes and progress are kept in this
 browser only; Settings can save them to a file and load them again (`src/save`).
 
+In the factory you stand in front of the machine and walk between a few places (`src/content/viewpoints.ts`, `src/game/floor.ts`).
+The safety rules are off, lock, test, then touch (`src/game/safety.ts`), and every minute the line stands costs a little of the
+fee, never in relaxed mode (`DOWNTIME` in `src/game/wallet.ts`). Three-phase power is `src/sim/threePhase.ts` and
+`src/sim/plant.ts`, with values in `src/content/plantData.ts`. Esc goes back one step from anything (`src/ui/back.ts`).
+
 Control-lab jobs are judged by a test run: a script in the job that works the buttons on the real bench and checks what
 happens (`src/sim/labJudge.ts`). The PLC is `src/sim/plc.ts`, the air `src/sim/air.ts`, their values `src/content/labData.ts`.
 
@@ -23,7 +29,7 @@ A job solved for the player counts as done but gives no stars and no pay. "Check
 job with each of its faults out of sight (`src/sim/selfCheck.ts`); the same check runs in `tests/checks.test.ts`. The
 player's picture stays in this browser and is not part of the save file.
 
-A job is one entry in `src/content/jobs.ts`, `internJobs.ts` or `juniorJobs.ts`, a machine one in `machines.ts`, a
+A job is one entry in `src/content/jobs.ts`, `internJobs.ts`, `juniorJobs.ts` or `engineerJobs.ts`, a machine one in `machines.ts`, a
 tutorial one in `lessons.ts`, a shop item one in `shop.ts`. Faults are data in `src/content/faults.ts`: each names the
 measurement that proves it, and the tests check that the claim is true on the simulated board.
 

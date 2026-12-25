@@ -3,6 +3,7 @@ import { BELT } from '../content/labData';
 import type { Go, LampColour, Part, PartSpec } from '../sim/parts';
 import { INPUTS, OUTPUTS } from '../sim/plc';
 import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL, solidMaterial, type Finish } from './look';
+import { site } from './site';
 import { Sculpt, age, card, dress, ease, paint, type Drawing } from './sculpt';
 
 const v = (x: number, y: number, z = 0) => new THREE.Vector3(x, y, z);
@@ -142,7 +143,7 @@ export class LabView {
     const c = cap(colour); this.domeColour = c.colour;
     this.dome = solidMaterial({ color: c.colour, emissive: LIT[colour] ?? 0xffc040, emissiveIntensity: 0, transparent: true, opacity: 0.92 });
     this.group.add(dress(new THREE.Mesh(new Sculpt().lathe([[0, 0.54], [0.3, 0.54], [0.31, 0.78], [0.26, 0.98], [0.14, 1.08], [0, 1.1]], c, {}, 24).geometry(), this.dome)));
-    this.print(label, 0.8, 0.22, 0, 0.24, 0.436, { stand: true });
+    if (site.wall) this.print(label, 1.5, 0.32, 0, 0.03, 0.68); else this.print(label, 0.8, 0.22, 0, 0.24, 0.436, { stand: true });
   }
   private horn(s: Sculpt) {
     s.box(0.86, 0.3, 0.86, PAINT.hammertone, { p: [0, 0.18, 0] }, 0.05).cyl(0.12, 0.12, 0.3, PAINT.steel, { p: [0, 0.46, 0] }, 12)
@@ -158,6 +159,7 @@ export class LabView {
     if (spec.stays) head.cyl(0.24, 0.25, 0.1, PAINT.black, { p: [0, 0.06, 0] }, 20).box(0.12, 0.16, 0.46, cap(spec.colour), { p: [0, 0.16, 0] }, 0.03).box(0.05, 0.02, 0.16, PAINT.ivory, { p: [0, 0.245, -0.13] }, 0.005);
     else head.lathe([[0, 0.2], [0.17, 0.2], [0.23, 0.16], [0.24, 0], [0, 0]], cap(spec.colour), {}, 24);
     this.plunger = this.moving(head, 0, 0.55, -0.04);
+    if (site.wall) { this.print(spec.label, 1.6, 0.34, 0, 0.03, 0.72); if (spec.nc) this.print('closed at rest', 1.3, 0.22, 0, 0.03, 1.02, { bg: '#c7b259' }); return; }
     this.print(spec.label, 0.84, 0.24, 0, 0.27, 0.468, { stand: true });
     if (spec.nc) this.print('closed at rest', 0.7, 0.12, 0, 0.1, 0.468, { stand: true, bg: '#c7b259' });
   }
@@ -281,7 +283,7 @@ export class LabView {
   update(dt: number, p: Part, amps: number, time: number, calm: boolean) {
     const go: Go | undefined = p.go;
     switch (this.spec.kind) {
-      case 'psu': this.shine(0, !p.tripped); break;
+      case 'psu': this.shine(0, !p.tripped && this.powered[0] !== false); break;
       case 'lamp': case 'horn': {
         if (this.dome) { this.glow = ease(this.glow, Math.min(1.1, amps / 0.02), 30, dt); this.dome.emissiveIntensity = this.glow * 0.95; this.dome.color.setHex(this.domeColour).multiplyScalar(0.6 + 0.3 * this.glow); }
         if (this.waves) { this.waves.visible = amps > 0.05; this.waves.scale.setScalar(calm ? 1 : 1 + 0.04 * Math.sin(time * 50)); }

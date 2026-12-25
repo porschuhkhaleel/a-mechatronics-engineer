@@ -4,6 +4,7 @@ import { attached, forLab, forMachine, judge, type AnyGoal, type MeasureTask, ty
 import type { LabGoal } from './labJudge';
 import type { Plan } from './layout';
 import { partName, type Part } from './parts';
+import { isMain } from './plant';
 
 /** The first two steps of help. The third is the job's written solution. */
 export interface Help { nudge: string; look: string }
@@ -60,13 +61,13 @@ export function hintFor(bench: Bench, goal: Exclude<AnyGoal, LabGoal>): string {
   // What is really wrong, even on jobs where the professor only talks about symptoms.
   const verdict = judge(bench, { ...goal, symptomsOnly: false });
   if (verdict.passed) {
-    const off = bench.parts.some((p) => p.spec.kind === 'switch' && !p.closed);
+    const off = bench.parts.some((p) => isMain(p) && !p.closed);
     return off ? 'Nothing left to fix. Flip the switch.' : 'It works. Flip the switch off and on again to show it.';
   }
   const loose = (p: Part) => attached(bench, p).filter((x) => !x).length;
   const wired = bench.parts.filter((p) => loose(p) < 2);
   const dead = wired.find((p) => p.failed);
-  if (dead?.spec.kind === 'motor') return 'The motor is burnt out. Click it to fit a new one, and find out what it was fighting before you switch on again.';
+  if (dead?.spec.kind === 'motor' || dead?.spec.kind === 'motor3') return 'The motor is burnt out. Click it to fit a new one, and find out what it was fighting before you switch on again.';
   if (dead) return `The ${partName(dead.spec)} is burnt out and blocks the current. ${forMachine(goal) ? 'Set a fresh one down on top of it: it takes over the leads.' : 'Bin it with a right-click and take a fresh one.'}`;
   if (forMachine(goal)) {
     const known = verdict.problem && MACHINE_NUDGE[verdict.problem];

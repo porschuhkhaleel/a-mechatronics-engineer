@@ -1,3 +1,4 @@
+import { isMain } from '../sim/plant';
 import type { Bench } from '../sim/bench';
 import type { Plan, Tags } from '../sim/layout';
 import { page } from './notebook';
@@ -20,7 +21,7 @@ export interface Lesson { id: string; title: string; about: string; page: string
 export class See {
   constructor(readonly bench: Bench, private tags: Tags) {}
   get mode() { return this.bench.meter.mode; }
-  get on() { return this.bench.parts.some((p) => p.spec.kind === 'switch' && p.closed); }
+  get on() { return this.bench.parts.some((p) => isMain(p) && p.closed); }
   at(end: string) { const [tag, pin] = end.split('.'); return `${this.tags[tag]}.${pin}`; }
   /** Same metal counts as the same place, so either end of a good lead will do. */
   private touches(probe: 'red' | 'black', end: string) {

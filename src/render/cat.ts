@@ -177,7 +177,7 @@ export class Mozi {
       (o as THREE.Group).updateWorldMatrix(true, false);
       return { inverse: (o as THREE.Group).matrixWorld.clone().invert(), clay: clay as Clay };
     });
-    const q = new THREE.Vector3(), scale = this.group.scale.y;
+    const q = new THREE.Vector3(), scale = this.group.getWorldScale(new THREE.Vector3()).y;
     return { distance: (p) => Math.min(...parts.map(({ inverse, clay }) => { q.copy(p).applyMatrix4(inverse); return clay.distance(q.x, q.y, q.z); })) * scale };
   }
 

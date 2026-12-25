@@ -1,4 +1,5 @@
 import { PICTURES } from './diagrams';
+import { PLANT_PICTURES as PLANT } from './plantDiagrams';
 
 /** A page that writes itself the first time its idea comes up. Two sentences at most. */
 export interface Page { id: string; title: string; text: string; picture: string }
@@ -50,5 +51,14 @@ export const PAGES: Page[] = [
   { id: 'pressure', title: 'Bar times area', picture: PICTURES.pressure, text: 'One bar on one square centimetre pushes with 10 N, about the weight of a litre of milk. Too little pressure, and the rod does not even start.' },
   { id: 'flowScrew', title: 'Speed is a matter of flow', picture: PICTURES.flowScrew, text: 'The screw on a cylinder narrows the way out for the air in front of the piston. The rod gets slower and keeps its strength.' },
   { id: 'leak', title: 'Leaks and kinks', picture: PICTURES.leak, text: 'A leak hisses and pulls the pressure down everywhere behind it. A kink is silent: full pressure on one side, nothing on the other.' },
+  { id: 'phases', title: 'Three phases, 400 V', picture: PLANT.phases, text: 'Three wires, each a third of a turn after the one before: 400 V between any two of them, 230 V from each to the neutral. This is not a harmless battery any more.' },
+  { id: 'lockout', title: 'Off, lock, test', picture: PLANT.lockout, text: 'Switch off, hang your own padlock on it, and measure that it is dead before you touch anything. The side where the supply comes in stays live, lock or no lock.' },
+  { id: 'contactor', title: 'The contactor', picture: PLANT.contactor, text: 'A relay for motors: 24 V on A1 and A2 pull three big contacts shut at once. A small helper contact, 13 to 14, can keep its own coil on after Start is let go.' },
+  { id: 'overloadRelay', title: 'The overload relay', picture: PLANT.overloadRelay, text: 'It warms up with the motor and opens 95 to 96 when the current stays too high for too long. Its dial belongs on the current from the motor plate, neither above nor below.' },
+  { id: 'lostPhase', title: 'It hums and does not turn', picture: PLANT.lostPhase, text: 'With one phase missing there is no turning field, only a shaking one: the motor hums, stands still and heats up. Check fuses, contacts and leads, one phase after the other.' },
+  { id: 'rotation', title: 'Which way round', picture: PLANT.rotation, text: 'The order of the three phases decides which way a motor turns. Swap any two of them and it turns the other way.' },
+  { id: 'stopChain', title: 'The stop chain', picture: PLANT.stopChain, text: 'Emergency stops, doors and the overload relay stand in one line, all closed at rest, so any gap stops the machine. Walk along it with the meter against 0 V, and never bridge a link.' },
+  { id: 'interlock', title: 'Never both at once', picture: PLANT.interlock, text: 'Two contactors that swap phases would short them if both were in. So each coil gets its current through a contact of the other one that opens as soon as that one pulls in.' },
+  { id: 'twoHand', title: 'Two hands', picture: PLANT.twoHand, text: 'A press that needs both buttons cannot catch a hand. If one button alone is enough, that is a fault, however well it runs.' },
 ];
 export const page = (id: string) => PAGES.find((p) => p.id === id);

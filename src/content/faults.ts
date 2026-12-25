@@ -4,7 +4,7 @@ import type { PartSpec } from '../sim/parts';
 import type { Rung } from '../sim/plc';
 
 /** What a fault does to the thing it sits on. Handled in src/sim/faults.ts. */
-export type Effect = 'broken' | 'moved' | 'open' | 'short' | 'flat' | 'swapped' | 'times100' | 'stuck' | 'slack' | 'tight' | 'worn' | 'jam' | 'leak' | 'blocked' | 'silent' | 'program';
+export type Effect = 'broken' | 'moved' | 'open' | 'short' | 'flat' | 'swapped' | 'times100' | 'stuck' | 'slack' | 'tight' | 'worn' | 'jam' | 'leak' | 'blocked' | 'silent' | 'program' | 'pole' | 'low';
 
 export interface FaultData {
   id: string;
@@ -12,9 +12,12 @@ export interface FaultData {
   on: 'wire' | 'hose' | PartSpec['kind'];
   effect: Effect;
   /** The answer in the job report. name is the part or wire as the job calls it. */
-  what: (name: string) => string;
+  /** Only in this area of a plan, and only in buttons that are closed at rest. */
+  zone?: string; atRest?: true;
+  what: (name: string, phase?: string) => string;
   /** One measurement that proves it, taken across the two ends of the thing, plus how to put it into words. */
-  proof: { mode: MeterMode | 'bar' | 'program'; on: boolean; /** What has to happen before it is measured. */ after?: Act[]; /** Where it is read, when that is not the thing itself: a part of the plan by kind, and its pin. */ at?: [string, string]; /** Other pins than the first two. */ pins?: [string, string]; /** The motor's running current is the evidence, together with trying it by hand. */ motor?: boolean; text: (name: string, read: string, good: string) => string };
+  proof: { mode: MeterMode | 'bar' | 'program'; on: boolean; /** What has to happen before it is measured. */ after?: Act[]; /** Where it is read, when that is not the thing itself: a part of the plan by kind, and its pin. */ at?: [string, string]; /** Other pins than the first two. */ pins?: [string, string]; /** The motor's running current is the evidence, together with trying it by hand. */ motor?: boolean;
+    /** The far end of the thing against 0 V, and a contactor pushed in by hand. */ to0?: boolean; push?: boolean; text: (name: string, read: string, good: string, phase: string) => string };
   /** plugged: it sits in the breadboard, not between clip leads. */
   fix: (name: string, plugged: boolean) => string;
   /** Something in the program: how it is spoilt, and whether it still is. */
@@ -182,3 +185,96 @@ export const FAULTS: FaultData[] = [
     help: { nudge: 'Turn Auto on and see which output lamp is lit. Then ask whether the air has heard about it.', look: 'Look at the valve block: with a coil lit, the port that belongs to it should have pressure.' },
   },
 ];
+
+// ---- the factory ----
+const RUNNING: Act[] = [{ tap: 'Start', say: '' }, { wait: 1.6 }];
+const twin = (id: string, more: Partial<FaultData>): FaultData => { const f = FAULTS.find((x) => x.id === id)!; return { ...f, id: `${id}3`, on: 'motor3', ...more, proof: { ...f.proof, after: RUNNING, ...more.proof } }; };
+const BY_CLAMP = { nudge: 'Put the clamp around one of the three leads to the motor and compare with 1.8 A. Then isolate, lock, and turn things by hand.', look: 'Go to the drive: belt, bearing, and whatever could be stuck in between.' };
+FAULTS.push(
+  {
+    id: 'blownPole', on: 'fuses', effect: 'pole', page: 'lostPhase',
+    what: (_n, l) => `The fuse for ${l} has blown`,
+    proof: { mode: 'cont', on: false, text: (_n, read, good, l) => `With the power off and locked, the fuse for ${l} measures ${read}. The other two beep at ${good}.` },
+    fix: (n) => `Isolate and lock, then set a new set of fuses down on ${n}. It takes over the leads.`,
+    help: { nudge: 'It hums and does not turn: ask the meter whether all three phases really arrive. Phase against N is 230 V, wherever you look.', look: 'Look at the three fuses with the meter on V~: before each one, and after each one.' },
+  },
+  {
+    id: 'burntPole', on: 'contactor', effect: 'pole', page: 'contactor',
+    what: (_n, l) => `The contactor pulls in, but its contact for ${l} is burnt away`,
+    proof: { mode: 'cont', on: false, push: true, text: (_n, read, good, l) => `With the power off and locked and the contactor pushed in by hand, its contact for ${l} measures ${read}. A good one beeps at ${good}.` },
+    fix: (n) => `Isolate and lock, then set a new contactor down on ${n}. It takes over the leads.`,
+    help: { nudge: 'You can hear it pull in. That says nothing about each of its three contacts.', look: 'Lock the power off, click the contactor to push it in by hand, and beep through 1 to 2, 3 to 4 and 5 to 6.' },
+  },
+  {
+    id: 'brokenPhase', on: 'wire', zone: 'power side', effect: 'broken', page: 'lostPhase',
+    what: (n) => `${cap(n)} is broken inside its insulation`,
+    proof: { mode: 'cont', on: false, text: (n, read, good) => `With the power off and locked, ${n} measures ${read} from end to end. A good one beeps at ${good}.` },
+    fix: (n) => `Isolate and lock, take out ${n} and put a new one in the same two places.`,
+    help: { nudge: 'Follow one phase after the other from top to bottom. The meter on V~ against N tells you how far each of them gets.', look: 'Lock the power off and beep through the thick leads, from one end to the other.' },
+  },
+  {
+    id: 'openChain', on: 'wire', zone: 'stop chain', effect: 'broken', page: 'stopChain',
+    what: (n) => `${cap(n)} is broken inside its insulation`,
+    proof: { mode: 'dcv', on: true, to0: true, text: (n, read, good) => `With the power on, ${n} has 24 V at its near end and ${read} at its far end. A good one has ${good} at both.` },
+    fix: (n) => `Isolate and lock, take out ${n} and put a new one in the same two places.`,
+    help: { nudge: 'Black probe on 0 V of the supply, red probe along the stop chain. Every closed contact passes on the full 24 V.', look: 'Look at the last place that still has 24 V, and at the first that does not. The trouble sits between the two.' },
+  },
+  {
+    id: 'deadStop', on: 'button', atRest: true, effect: 'open', page: 'stopChain',
+    what: (n) => `The contact inside ${n} no longer closes`,
+    proof: { mode: 'dcv', on: true, to0: true, text: (n, read, good) => `With the power on and nobody pressing it, ${n} gets 24 V and passes on ${read}. A good one passes on ${good}.` },
+    fix: (n) => `Isolate and lock, then set a new one down on ${n}. Never bridge it.`,
+    help: { nudge: 'Black probe on 0 V of the supply, red probe along the stop chain. Every closed contact passes on the full 24 V.', look: 'Look at the last place that still has 24 V, and at the first that does not. The trouble sits between the two.' },
+  },
+  {
+    id: 'deadTrip', on: 'overload', effect: 'silent', dead: '95', page: 'overloadRelay',
+    what: () => 'The trip contact 95 to 96 of the overload relay stays open, although the relay has not tripped',
+    proof: { mode: 'dcv', on: true, pins: ['95', '96'], to0: true, text: (_n, read, good) => `With the power on and the relay not tripped, 24 V arrive at 95, and 96 has ${read}. It should have ${good}.` },
+    fix: (n) => `Isolate and lock, then set a new overload relay down on ${n}. It takes over the leads and the setting.`,
+    help: { nudge: 'The overload relay is part of the stop chain too. Black probe on 0 V of the supply, red probe along the chain.', look: 'Look at 95 and 96 on the overload relay. At rest that contact is closed.' },
+  },
+  {
+    id: 'lowRelay', on: 'overload', effect: 'low', page: 'overloadRelay',
+    what: () => 'The overload relay is set far below the current on the motor plate',
+    proof: { mode: 'amp', on: true, text: (_n, read, good) => `The motor takes a healthy 1.8 A by the clamp, and the dial of the relay stands at ${read}. The motor plate says ${good}.` },
+    fix: () => 'Turn the dial of the overload relay to the 2.6 A on the motor plate.',
+    help: { nudge: 'Before you blame the machine, compare three numbers: the clamp, the motor plate, and the dial.', look: 'Look at the little dial on the overload relay. Click it for more, right-click for less.' },
+  },
+  twin('slackBelt', { fix: () => 'Isolate and lock, then click the tensioning screw until the belt is just right.', help: { nudge: 'You can hear the motor run, so its electrics are fine. Something between motor and conveyor is not holding on.', look: 'Go to the drive and push on the belt.' } }),
+  twin('tightBelt', { fix: () => 'Isolate and lock, then right-click the tensioning screw until the belt is just right.', help: BY_CLAMP }),
+  twin('wornBearing', { fix: () => 'Isolate and lock, take the new bearing from the shelf and set it on the old one.', help: BY_CLAMP }),
+  twin('jam', { fix: () => 'Isolate and lock, find the bolt that is stuck in there and click it to pull it out.', help: { nudge: 'It tries, very hard, and does not move. Isolate, lock, and turn it by hand.', look: 'Go to the drive and look for something that does not belong there.' } }),
+  {
+    id: 'stuckSpool', on: 'valve', effect: 'stuck', page: 'valve52',
+    what: () => 'The valve is stuck: its coil gets power, and it does not switch',
+    proof: { mode: 'bar', on: true, at: ['valve', 'A'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 0.8 }], text: (_n, read, good) => `Output Q0 is lit and the coil gets its 24 V, and port A of the valve shows ${read} instead of ${good}.` },
+    fix: (n) => `Isolate and lock, then set a new valve down on ${n}. It takes over the leads and hoses.`,
+    help: { nudge: 'Hold both buttons and see whether output Q0 is lit. Then ask whether the air has heard about it.', look: 'Look at the valve: with the coil on, port A should have pressure.' },
+  },
+  {
+    id: 'deadEye', on: 'press', effect: 'silent', dead: 'down', page: 'twoHand',
+    what: () => 'The sensor for "press is down" is dead',
+    proof: { mode: 'dcv', on: true, pins: ['down', '-'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 1.2 }], text: (_n, read, good) => `The press stands all the way down, and its terminal "press is down" gives ${read} instead of ${good}.` },
+    fix: () => 'Isolate and lock, take a new position sensor from the shelf and set it on the press.',
+    help: { nudge: 'It comes down and then waits for something. What does the program want to hear before it lets go?', look: 'Hold both buttons and look at the lamps of the inputs while the press is down. Which one should be on?' },
+  },
+  {
+    id: 'shortPress', on: 'plc', effect: 'program', page: 'timer',
+    what: () => 'Timer T0 is far too short: the press lets go before the lid holds',
+    program: { spoil: (p) => p.map((r) => (r.out.bit === 'T0' && r.out.kind === 'ton' ? { ...r, out: { ...r.out, preset: 0.1 } } : r)), still: (p) => p.some((r) => r.out.bit === 'T0' && r.out.kind === 'ton' && (r.out.preset ?? 1) < 0.5) },
+    proof: { mode: 'program', on: true, text: () => 'The program holds the lid down for 0.1 s on timer T0, and a lid needs at least half a second.' },
+    fix: () => 'Open the PLC, set T0 to about 0.8 s, and load the program.',
+    help: { nudge: 'Watch how long it stays down. Would you trust a lid that was only tapped?', look: 'Look at the timer in the program, and ask what it is waiting for.' },
+  },
+  {
+    id: 'oneHand', on: 'plc', effect: 'program', page: 'twoHand',
+    what: () => 'The contact for the right hand in the first rung is normally closed, so one hand is enough',
+    program: {
+      spoil: (p) => p.map((r) => (r.out.bit === 'Q0' ? { ...r, blocks: r.blocks.map((b) => b.map((c) => (c.bit === 'I1' ? { ...c, kind: 'nc' as const } : c))) } : r)),
+      still: (p) => p.some((r) => r.out.bit === 'Q0' && r.blocks.some((b) => b.some((c) => c.bit === 'I1' && c.kind === 'nc'))),
+    },
+    proof: { mode: 'program', on: true, text: () => 'With the left button alone, output Q0 is lit. In the first rung the contact I1 conducts while nobody presses the right button.' },
+    fix: () => 'Open the PLC, make the contact I1 in the first rung normally open, and load the program.',
+    help: { nudge: 'Two buttons, so that two hands are far away from it. Try what one hand can do.', look: 'Look at the first rung with nobody touching anything. Which contact conducts that should not?' },
+  },
+);

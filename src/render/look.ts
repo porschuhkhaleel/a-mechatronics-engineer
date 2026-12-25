@@ -60,6 +60,9 @@ export const PAINT = {
   scarf: f(0x8a3b34, 'cloth'), scarfDark: f(0x6b2c29, 'cloth'), checked: f(0xa9573f, 'cloth'), overall: f(0x3d5068, 'cloth'), overallDark: f(0x31425a, 'cloth'),
   // Tilo: polo shirt, lanyard, sticky notes
   tiloSkin: f(0xd2a183, 'skin'), tiloShade: f(0x9c705a, 'skin'), tiloLip: f(0x94594d, 'skin'), tiloHair: f(0x4a3a2e, 'fur'), tiloHairLight: f(0x6b5540, 'fur'), polo: f(0x3f6f72, 'cloth'), poloDark: f(0x2f5558, 'cloth'),
+  // Rosalinde: silk dress, hi-vis vest, pearls and a dented hard hat
+  roseSkin: f(0xd8ab92, 'skin'), roseShade: f(0xa27766, 'skin'), roseLip: f(0x9a3a3c, 'skin'), roseHair: f(0x8c8a88, 'fur'), roseHairLight: f(0xb9b6b2, 'fur'), helmet: f(0xe0ddd0, 'plastic'), pearl: f(0xe6e0d4, 'plastic'),
+  hivis: f(0xd88a26, 'cloth'), reflector: f(0xc9ccc4, 'metal'), dress: f(0x4a2f45, 'cloth'),
   gloveLeather: f(0xa8763f, 'cloth'), gloveBlue: f(0x4478b8, 'rubber'), duck: f(0xe2b62a, 'plastic'), beak: f(0xc9642a, 'plastic'), tin: f(0x8d9a9c, 'metal'),
   shirt: f(0x5f7080, 'cloth'), shirtDark: f(0x4c5b69, 'cloth'), coat: f(0xb9b5a6, 'cloth'), coatShade: f(0x98947f, 'cloth'), tie: f(0x5b2a2c, 'cloth'), collar: f(0x8b9aa6, 'cloth'),
   // Mozi: charcoal grey, not black, with soft tabby shading

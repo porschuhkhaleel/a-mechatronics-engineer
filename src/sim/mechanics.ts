@@ -34,8 +34,8 @@ function move(w: number, inertia: number, push: number, friction: number, dampin
  * Everything is counted at the motor shaft. Two bodies, motor and load, joined by gears or by a belt that can slip.
  */
 export function stepMachine(machine: string, fit: Fit, run: Run, torque: number, damping: number, powered: boolean, dt: number): Run {
-  const m = MACHINES[machine], n = reduction(m, fit), a = MOTOR.inertia, b = m.inertiaOut / n ** 2;
-  const frA = MOTOR.friction + MOTOR.drag * Math.abs(run.omega);
+  const m = MACHINES[machine], n = reduction(m, fit), rotor = m.rotor ?? MOTOR, a = rotor.inertia, b = m.inertiaOut / n ** 2;
+  const frA = rotor.friction + rotor.drag * Math.abs(run.omega);
   const frB = fit.jam || (m.hoist && !powered) ? LOCKED : (bearingDrag(m, fit) + (m.drag ?? 0) + (m.fan ?? 0) * run.out ** 2) / (n * m.efficiency);
   const pull = m.hoist ? ((fit.kg ?? 0) * 9.81 * m.hoist.radius) / (n * m.efficiency) : 0;
   const grip = m.belt ? m.belt[fit.tension ?? TENSION.good] : Infinity;

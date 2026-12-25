@@ -1,18 +1,15 @@
+import { checkRank } from './rankCheck';
 import { describe, expect, test } from 'vitest';
-import { ALL_JOBS, jobFor } from '../src/content/jobs';
-import { jobChecks, tryJob, type Check } from '../src/sim/selfCheck';
+import { jobFor } from '../src/content/jobs';
+import { tryJob } from '../src/sim/selfCheck';
 import { burnSteps } from '../src/sim/moves';
 import { Bench } from '../src/sim/bench';
 import { layOut } from '../src/sim/layout';
 import { carryOut } from '../src/sim/moves';
 
 describe('the self check behind the test button', () => {
-  test('looks at every job, and all of them can be finished', () => {
-    const seen = [...jobChecks()].filter((c): c is Check => c !== null);
-    expect(seen).toHaveLength(ALL_JOBS.length);
-    expect(seen.filter((c) => !c.ok)).toEqual([]);
-    expect(new Set(seen.map((c) => c.name)).size).toBe(ALL_JOBS.length);
-  });
+  // One rank at a time here, the rest in checks2, so that they run side by side.
+  test.each(['student', 'intern'])('finishes every job of the %s', (rank) => { checkRank(rank); }, 60000);
   test('notices a job whose solution does not work', () => {
     const job = jobFor('student-4');
     expect(tryJob(job, [])).toBeNull();

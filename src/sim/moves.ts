@@ -1,5 +1,6 @@
 import type { JobData, Move } from '../content/jobs';
 import { TENSION } from '../content/machines';
+import { MOTOR3 } from '../content/plantData';
 import type { Bench, WireColour } from './bench';
 import { proofText, type Applied } from './faults';
 import { forLab, forMachine, type MeasureTask } from './judge';
@@ -7,6 +8,7 @@ import { layOut, terminalOf, type Plan, type Tags } from './layout';
 import { fitFor, type Fit } from './mechanics';
 import { formatMode, type MeterMode } from './multimeter';
 import { TERMINALS, partName, type Kind, type PartSpec } from './parts';
+import { PHASE_PINS, mainPower } from './plant';
 
 /** Everything a pair of hands does while solving a job, on top of the moves a solution is written in. */
 export type Act = Move
@@ -15,6 +17,7 @@ export type Act = Move
   /** Probes on two ends to show something, probes put back, the can slid in front of a sensor. */
   | { probe: MeterMode; red: string; black: string } | { lift: true } | { can: string }
   /** Tension screw, a bolt that does not belong there, and a part that is only pointed at. */
+  | { lock: boolean } | { push: string; in: boolean }
   | { tension: string; to: number } | { jam: string } | { look: string };
 export interface Step { act: Act; words: string }
 
@@ -28,19 +31,22 @@ export function repairActs(plan: Plan, f: Applied): Act[] {
   if (effect === 'worn') return [{ fit: f.tag, spare: { kind: 'bearing' } }];
   if (effect === 'jam') return [{ jam: f.tag }];
   if (effect === 'program') return [{ load: f.tag, program: part!.program! }];
+  if (effect === 'low') return [{ knob: f.tag, to: MOTOR3.ratedAmps }];
   if (part!.at) return [{ remove: f.tag }, { part: part!.spec, tag: f.tag, at: part!.at }];
   if (effect === 'swapped') {
     const own = plan.wires.filter((w) => [w.a, w.b].some((e) => e.startsWith(`${f.tag}.`)));
     return [...own.map((w) => ({ remove: w.tag })), ...own.map((w): Act => ({ wire: [w.a, w.b], tag: w.tag, colour: w.colour }))];
   }
-  if (part!.spec.kind === 'gantry') return [{ fit: f.tag, spare: { kind: 'reed' } }];
+  if (effect === 'silent' && (part!.spec.kind === 'gantry' || part!.spec.kind === 'press')) return [{ fit: f.tag, spare: { kind: 'reed' } }];
   return [{ swap: f.tag, part: part!.spec }];
 }
 
 /** The measurement that gives a fault away, where two probes can show it. */
 function proofAct(plan: Plan, f: Applied): { act: Act; on: boolean } {
   const { proof } = f.fault, wire = plan.wires.find((w) => w.tag === f.tag), part = plan.parts.find((p) => p.tag === f.tag);
-  if (proof.mode === 'bar' || proof.mode === 'program' || proof.motor || proof.after || proof.at) return { act: { look: f.tag }, on: false };
+  if (proof.mode === 'bar' || proof.mode === 'program' || proof.motor || proof.after || proof.at || f.fault.effect === 'low') return { act: { look: f.tag }, on: false };
+  if (proof.to0) return { act: { probe: 'dcv', red: wire ? wire.b : `${f.tag}.${proof.pins?.[1] ?? '2'}`, black: `${plan.parts.find((p) => p.spec.kind === 'psu')!.tag}.-` }, on: true };
+  if (f.pole !== undefined) { const [a, b] = PHASE_PINS[part!.spec.kind]![f.pole]; return { act: { probe: proof.mode, red: `${f.tag}.${a}`, black: `${f.tag}.${b}` }, on: false }; }
   const [red, black] = wire ? [wire.a, wire.b] : part!.at ?? (proof.pins ?? TERMINALS[part!.spec.kind].map((t) => t.pin)).map((pin) => `${f.tag}.${pin}`);
   return { act: { probe: proof.mode, red, black }, on: proof.on };
 }
@@ -53,16 +59,30 @@ const isWork = (a: Act) => 'wire' in a || 'part' in a || 'remove' in a || 'swap'
 export function stepsFor(job: JobData, faults: Applied[]): Step[] {
   const plan = job.start, steps: Step[] = [], parts = new Map(plan.parts.map((p) => [p.tag, p.spec])), leads = new Map(plan.wires.map((w) => [w.tag, w as { a: string; b: string; hose?: true }]));
   const say = wordsFor(job, parts, leads);
-  let on = false, probes = false;
+  // In the factory the isolator gets a padlock, and nobody believes it until the meter agrees.
+  const cabinet = plan.parts.some((p) => p.spec.kind === 'isolator'), proves = job.tasks?.some((t) => t.dead);
+  let on = plan.parts.some((p) => p.closed), probes = false;
   const add = (act: Act, words = say(act)) => {
     if ('part' in act && 'tag' in act) parts.set(act.tag, act.part);
     if ('wire' in act && act.tag) leads.set(act.tag, { a: act.wire[0], b: act.wire[1] });
     steps.push({ act, words });
   };
-  const power = (want: boolean) => { if (on !== want) { on = want; add({ power: want }); } };
+  const power = (want: boolean) => {
+    if (on === want) return;
+    on = want;
+    if (cabinet && want) add({ lock: false });
+    add({ power: want });
+    if (!cabinet || want) return;
+    add({ lock: true });
+    if (proves) return;
+    if (probes) { probes = false; add({ lift: true }); }
+    add({ probe: 'acv', red: 'F.1', black: 'F.3' }, 'Meter on V~, from phase to phase below the isolator: nothing. Now it is safe to touch.'); add({ lift: true });
+  };
   const work = (act: Act, words?: string) => {
     if (isWork(act)) { power(false); if (probes) { probes = false; add({ lift: true }); } }
     if (isMeasuring(act)) {
+      const task = job.tasks!.find((t) => t.id === act.task)!;
+      if (cabinet) { if (probes) add({ lift: true }); probes = true; power(!task.dead); add(act); return; }
       if (act.red) probes = true;
       const sensor = plan.parts.find((p) => p.spec.kind === 'sensor');
       if (sensor) add({ can: sensor.tag });
@@ -75,9 +95,14 @@ export function stepsFor(job: JobData, faults: Applied[]): Step[] {
   };
   for (const f of faults) {
     const proof = proofAct(plan, f);
-    if ('probe' in proof.act) { if (probes) add({ lift: true }); probes = true; power(proof.on); }
+    if ('probe' in proof.act) { if (probes) add({ lift: true }); probes = false; power(proof.on); probes = true; }
+    if (f.fault.proof.push) add({ push: f.tag, in: true });
     add(proof.act, proofText(plan, f));
-    repairActs(plan, f).forEach((a, i) => work(a, i ? undefined : `${f.what[0].toUpperCase()}${f.what.slice(1)}. ${say(a)}`));
+    if (f.fault.proof.push) add({ push: f.tag, in: false });
+    repairActs(plan, f).forEach((a, i) => {
+      if (cabinet && !i && isWork(a)) { if (probes) { probes = false; add({ lift: true }); } power(false); }
+      work(a, i ? undefined : `${f.what[0].toUpperCase()}${f.what.slice(1)}. ${say(a)}`);
+    });
   }
   for (const m of job.solution?.do ?? []) work(m);
   if (faults.length && probes) add({ lift: true });
@@ -94,6 +119,7 @@ const PIN: Partial<Record<Kind, Record<string, string>>> = {
   motor: { '+': 'the red terminal of the motor', '-': 'the black terminal of the motor' }, relay: { a1: 'A1 of the relay', a2: 'A2 of the relay', com: 'COM of the relay', no: 'NO of the relay', nc: 'NC of the relay' },
   hbridge: { '+': 'plus of the bridge', '-': 'minus of the bridge', m1: 'M1 of the bridge', m2: 'M2 of the bridge' }, sensor: { '+': 'the brown terminal of the sensor', '-': 'the blue terminal of the sensor', s: 'the black terminal of the sensor' },
   pwm: { '+': 'the plus input of the controller', '-': 'the minus input of the controller', 'm+': 'the plus motor output', 'm-': 'the minus motor output' }, air: { out: 'the air outlet of the compressor' },
+  press: { A: 'the upper port of the press', B: 'the lower port of the press' }, grid: { N: 'the neutral N', PE: 'the earth PE' },
   cylinder: { A: 'the back port of the cylinder', B: 'the front port of the cylinder' }, transistor: { c: 'the collector', e: 'the emitter', b: 'the base' }, plc: { '24V': '24 V of the PLC', '0V': '0 V of the PLC' },
 };
 const WHOLE: Kind[] = ['resistor', 'lamp', 'button', 'fuse'];
@@ -101,6 +127,7 @@ const lower = (s: string) => (/^[A-Z][a-z ]/.test(s) ? s[0].toLowerCase() + s.sl
 export const plainName = (s: PartSpec) => (s.kind === 'gear' ? `${s.teeth}-tooth gear` : lower(partName(s)));
 const a = (name: string) => `${/^([aeiou]|8)/i.test(name) || /^(LED|H-)/.test(name) ? 'an' : 'a'} ${name}`;
 
+const cabinet = (job: JobData) => job.start.parts.some((p) => p.spec.kind === 'isolator');
 function wordsFor(job: JobData, parts: Map<string, PartSpec>, leads: Map<string, { a: string; b: string }>) {
   const named = (tag: string) => job.start.parts.find((p) => p.tag === tag)?.name ?? `the ${plainName(parts.get(tag)!)}`;
   const end = (e: string): string => {
@@ -125,10 +152,12 @@ function wordsFor(job: JobData, parts: Map<string, PartSpec>, leads: Map<string,
     if ('fit' in act) return `Take ${a(plainName(act.spare)).replace(/^a new/, 'the new')} from the shelf and set it on ${named(act.fit)}.`;
     if ('gates' in act) { const shut = GATES.filter((_, i) => act.on[i]); return shut.length ? `On the bridge, close ${shut.join(' and ')}.` : 'Open all four switches of the bridge again.'; }
     if ('remove' in act) { const w = leads.get(act.remove); return w ? `Take out the ${air(w.a) ? 'hose' : job.start.board ? 'wire' : 'lead'} from ${end(w.a)} to ${end(w.b)}.` : `Take out ${named(act.remove)}.`; }
-    if ('knob' in act) { const k = parts.get(act.knob)!.kind; return k === 'air' ? `Turn the regulator up to ${act.to} bar.` : k === 'pwm' ? `Turn the speed knob to ${Math.round(act.to * 100)} %.` : `Set the flow screw to ${Math.round(act.to * 100)} % open.`; }
+    if ('knob' in act) { const k = parts.get(act.knob)!.kind; return k === 'overload' ? `Turn the dial of the overload relay to ${act.to} A, as the motor plate says.` : k === 'air' ? `Turn the regulator up to ${act.to} bar.` : k === 'pwm' ? `Turn the speed knob to ${Math.round(act.to * 100)} %.` : `Set the flow screw to ${Math.round(act.to * 100)} % open.`; }
     if ('load' in act) return job.solution ? job.solution.steps.join(' ') : 'Open the PLC, put the rung right and load the program.';
-    if ('task' in act) { const t = job.tasks!.find((x) => x.id === act.task)!; return act.red ? `${t.text}. Meter on ${formatMode(t.mode as MeterMode)}, red probe on ${end(act.red)}, black probe on ${end(act.black!)}, then switch on.` : `Switch on and watch. ${t.text}.`; }
-    if ('power' in act) return act.power ? 'Flip the switch.' : 'Switch off before changing anything.';
+    if ('task' in act) { const t = job.tasks!.find((x) => x.id === act.task)!; return t.dead ? `${t.text}. Meter on V~, red probe on ${end(act.red!)}, black probe on ${end(act.black!)}: nothing, so now it is safe to touch.` : cabinet(job) && act.red ? `${t.text}. Meter on ${formatMode(t.mode as MeterMode)}, red probe on ${end(act.red)}, black probe on ${end(act.black!)}.` : act.red ? `${t.text}. Meter on ${formatMode(t.mode as MeterMode)}, red probe on ${end(act.red)}, black probe on ${end(act.black!)}, then switch on.` : `Switch on and watch. ${t.text}.`; }
+    if ('power' in act) return cabinet(job) ? (act.power ? 'Turn the isolator back to ON.' : 'Turn the isolator to OFF.') : act.power ? 'Flip the switch.' : 'Switch off before changing anything.';
+    if ('lock' in act) return act.lock ? 'Hang your padlock and tag on it, so nobody else can switch it on.' : 'All hands away? Then take your padlock off again.';
+    if ('push' in act) return act.in ? 'Push the contactor in by hand, so its contacts close without power.' : 'Let the contactor go again.';
     if ('test' in act) return 'Press Test run and watch it work.';
     if ('lift' in act) return 'Put the two probes back.';
     if ('can' in act) return 'Slide the can in front of the sensor.';
@@ -142,18 +171,20 @@ function wordsFor(job: JobData, parts: Map<string, PartSpec>, leads: Map<string,
 
 /** Carries out one step on a bench, without any pictures. New parts and leads are entered in tags. */
 export function carryOut(b: Bench, tags: Tags, act: Act, job: JobData): void {
-  const at = (e: string) => terminalOf(tags, e), power = (on: boolean) => { for (const p of b.parts) if (p.spec.kind === 'switch') b.setSwitch(p.id, on); };
+  const at = (e: string) => terminalOf(tags, e), power = (on: boolean) => mainPower(b, on);
   if ('wire' in act) { const id = b.addWire(at(act.wire[0]), at(act.wire[1]), 'red'); if (!id) throw new Error(`no lead from ${act.wire.join(' to ')}`); if (act.tag) tags[act.tag] = id; }
   else if ('swap' in act) tags[act.swap] = b.swapPart(tags[act.swap], act.part)!;
   else if ('part' in act) layOut(b, { parts: [{ tag: act.tag, spec: act.part, at: act.at, x: 0, z: 0 }], wires: [] }, tags);
   else if ('fit' in act) {
     const p = b.part(tags[act.fit])!;
-    if (p.spec.kind === 'motor') b.fit(p.id, fitFor(p.spec.machine, p.fit!, act.spare as { kind: 'bearing' })!); else b.tamperPart(p.id, { dead: undefined });
+    if (p.spec.kind === 'motor' || p.spec.kind === 'motor3') b.fit(p.id, fitFor(p.spec.machine, p.fit!, act.spare as { kind: 'bearing' })!); else b.tamperPart(p.id, { dead: undefined });
   } else if ('gates' in act) act.on.forEach((on, i) => b.setGate(tags[act.gates], i, on));
   else if ('remove' in act) { const id = tags[act.remove]; if (b.part(id)) b.removePart(id); else b.removeWire(id); }
   else if ('knob' in act) b.setKnob(tags[act.knob], act.to);
   else if ('load' in act) b.load(tags[act.load], act.program);
   else if ('power' in act) power(act.power);
+  else if ('lock' in act) { for (const p of b.parts) if (p.spec.kind === 'isolator') b.setLock(p.id, act.lock); }
+  else if ('push' in act) b.tamperPart(tags[act.push], { pressed: act.in, closed: act.in });
   else if ('lift' in act) { b.placeProbe('red', null); b.placeProbe('black', null); }
   else if ('can' in act) b.tamperPart(tags[act.can], { near: true });
   else if ('tension' in act) b.fit(tags[act.tension], { tension: act.to });
@@ -162,6 +193,7 @@ export function carryOut(b: Bench, tags: Tags, act: Act, job: JobData): void {
   else if ('task' in act) {
     const task: MeasureTask = job.tasks!.find((t) => t.id === act.task)!;
     if (act.red) { b.meter.mode = task.mode as MeterMode; b.placeProbe('red', at(act.red)); b.placeProbe('black', at(act.black!)); }
+    if (task.dead) return;
     power(true);
     const seconds = forLab(job.goal) ? 5 : forMachine(job.goal) ? (task.way === -1 ? 0.8 : 1.5) : 0;
     for (let t = 0; t < seconds; t += 0.02) b.tick(0.02);

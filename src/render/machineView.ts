@@ -4,8 +4,11 @@ import type { Part } from '../sim/parts';
 import type { Spot } from '../sim/machineJudge';
 import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL, solid, solidMaterial, surfaceId, type Finish } from './look';
 import { Sculpt, age, card, dress, paint, setHot } from './sculpt';
+import { jarShape } from './plantViews';
 
 type V3 = [number, number, number];
+/** U, V, W and earth of a three-phase motor, before it is stood up against the wall: y up, z towards the player. */
+export const MOTOR_ENDS: V3[] = [[-5.05, -0.62, 1.25], [-4.45, -0.62, 1.25], [-3.85, -0.62, 1.25], [-3.2, -0.62, 1.25]];
 const unseen = new THREE.MeshBasicMaterial({ visible: false });
 const TOOTH = 0.0125; // radius for each tooth
 export const gearRadius = (teeth: number) => teeth * TOOTH;
@@ -58,22 +61,22 @@ class Belt {
   private tension = -1;
   private length = 1;
   private at = 0;
-  constructor(private a: { x: number; y: number; r: number }, private b: { x: number; y: number; r: number }, private z: number, parent: THREE.Object3D) {
-    this.mesh.scale.z = 1.9; this.mesh.position.z = z;
+  constructor(private a: { x: number; y: number; r: number }, private b: { x: number; y: number; r: number }, private z: number, parent: THREE.Object3D, private size = 1) {
+    this.mark.scale.setScalar(size); this.mesh.scale.z = 1.9; this.mesh.position.z = z;
     parent.add(dress(this.mesh), this.mark);
   }
   set(tension: number) {
     if (tension === this.tension) return;
     this.tension = tension;
-    const { a, b } = this, d = Math.hypot(b.x - a.x, b.y - a.y), base = Math.atan2(b.y - a.y, b.x - a.x), phi = Math.acos((a.r - b.r) / d), sag = [0.3, 0.13, 0.02, 0, 0][tension];
-    const on = (c: typeof a, angle: number) => new THREE.Vector3(c.x + Math.cos(angle) * (c.r + 0.03), c.y + Math.sin(angle) * (c.r + 0.03), 0);
+    const { a, b } = this, d = Math.hypot(b.x - a.x, b.y - a.y), base = Math.atan2(b.y - a.y, b.x - a.x), phi = Math.acos((a.r - b.r) / d), sag = [0.3, 0.13, 0.02, 0, 0][tension] * this.size;
+    const on = (c: typeof a, angle: number) => new THREE.Vector3(c.x + Math.cos(angle) * (c.r + 0.03 * this.size), c.y + Math.sin(angle) * (c.r + 0.03 * this.size), 0);
     const points: THREE.Vector3[] = [], span = (p: THREE.Vector3, q: THREE.Vector3) => { for (let i = 1; i < 9; i++) { const f = i / 9, v = p.clone().lerp(q, f); v.y -= sag * 4 * f * (1 - f); points.push(v); } };
     const arc = (c: typeof a, from: number, to: number) => { for (let i = 0; i <= 8; i++) points.push(on(c, from + ((to - from) * i) / 8)); };
     arc(a, base - phi + Math.PI * 2, base + phi); span(on(a, base + phi), on(b, base + phi));
     arc(b, base + phi, base - phi); span(on(b, base - phi), on(a, base - phi));
     this.curve = new THREE.CatmullRomCurve3(points, true, 'centripetal');
     this.length = this.curve.getLength();
-    const geo = new THREE.TubeGeometry(this.curve, 90, 0.042, 5, true), n = geo.attributes.position.count, c = new THREE.Color(PAINT.rubber.colour);
+    const geo = new THREE.TubeGeometry(this.curve, 90, 0.042 * this.size, 5, true), n = geo.attributes.position.count, c = new THREE.Color(PAINT.rubber.colour);
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).map((_, i) => c.toArray()[i % 3]), 3));
     geo.setAttribute('surface', new THREE.BufferAttribute(new Float32Array(n).fill(surfaceId('rubber')), 1));
     geo.setAttribute('smoothNormal', geo.attributes.normal);
@@ -104,6 +107,7 @@ export class MachineView {
   private burnt = false;
 
   constructor(readonly machine: string) {
+    if (machine === 'crates' || machine === 'packer') { this.buildPlant(machine === 'packer'); return; }
     const base = new Sculpt()
       .box(3.05, 0.14, 2.3, PAINT.walnut, { p: [0, 0.09, 0], r: [0, 0.01, 0] }, 0.03);
     for (const x of [-1.38, 1.38]) for (const z of [-1.0, 0.95]) base.screw(x, 0.17, z, [0, 0, 0], 0.08, PAINT.brass);
@@ -267,16 +271,16 @@ export class MachineView {
     this.bolt([f[0] - 0.62, f[1] + 0.66, -0.02], [0.5, 0, 0.75]);
   }
   /** Belt, bearing block and how they show their condition: shared by the two belt machines. */
-  private bearing(p: V3, beltZ: number, a: { x: number; y: number; r: number }, b: { x: number; y: number; r: number }) {
-    const holder = new THREE.Group(), belt = new Belt(a, b, beltZ, holder);
+  private bearing(p: V3, beltZ: number, a: { x: number; y: number; r: number }, b: { x: number; y: number; r: number }, size = 1) {
+    const holder = new THREE.Group(), belt = new Belt(a, b, beltZ, holder, size);
     belt.set(2);
-    this.spot('belt', holder, [(a.x + b.x) / 2, (a.y + b.y) / 2, beltZ], [Math.abs(b.x - a.x) - b.r, 0.5, 0.3]);
+    this.spot('belt', holder, [(a.x + b.x) / 2, (a.y + b.y) / 2, beltZ], [(size > 1 ? Math.hypot(b.x - a.x, b.y - a.y) - b.r - a.r : Math.abs(b.x - a.x) - b.r), 0.5 * size, 0.3 * size]);
     this.touch.get('belt')!.children[1].rotation.z = Math.atan2(b.y - a.y, b.x - a.x);
-    const block = new Sculpt().ring(0.27, 0.05, PAINT.ochre, { p }, 24); bearingShape(block, [p[0], p[1], p[2] + 0.02]).cyl(0.065, 0.065, 0.2, PAINT.steel, { p: [p[0], p[1], p[2] + 0.05], r: [Math.PI / 2, 0, 0] }, 10);
-    const mesh = block.mesh(), rust = new Sculpt().ring(0.155, 0.075, { colour: 0x6b3f22, surface: 'matte' }, { p: [p[0], p[1], p[2] + 0.03] }, 20).mesh({ rim: false }), both = new THREE.Group();
-    for (const [x, y, r] of [[-0.12, -0.33, 0.05], [0.04, -0.42, 0.035], [0.02, -0.3, 0.06]]) rust.add(new Sculpt().ball(r, { colour: 0x4a2c18, surface: 'matte' }, { p: [p[0] + x, p[1] + y, p[2] + 0.05], s: [1, 1.6, 0.4] }).mesh({ rim: false }));
+    const block = new Sculpt().ring(0.27 * size, 0.05 * size, PAINT.ochre, { p }, 24); bearingShape(block, [p[0], p[1], p[2] + 0.02], size).cyl(0.065 * size, 0.065 * size, 0.2, PAINT.steel, { p: [p[0], p[1], p[2] + 0.05], r: [Math.PI / 2, 0, 0] }, 10);
+    const mesh = block.mesh(), rust = new Sculpt().ring(0.155 * size, 0.075 * size, { colour: 0x6b3f22, surface: 'matte' }, { p: [p[0], p[1], p[2] + 0.03] }, 20).mesh({ rim: false }), both = new THREE.Group();
+    for (const [x, y, r] of [[-0.12, -0.33, 0.05], [0.04, -0.42, 0.035], [0.02, -0.3, 0.06]]) rust.add(new Sculpt().ball(r * size, { colour: 0x4a2c18, surface: 'matte' }, { p: [p[0] + x * size, p[1] + y * size, p[2] + 0.05], s: [1, 1.6, 0.4] }).mesh({ rim: false }));
     both.add(mesh, rust);
-    this.spot('bearing', both, p, [0.72, 0.72, 0.4]);
+    this.spot('bearing', both, p, [0.72 * size, 0.72 * size, 0.4 * size]);
     this.extra = (dt, part, out, time, calm) => {
       const slip = !!part.run?.slipping, worn = part.fit?.bearing === 'worn';
       belt.set(part.fit?.tension ?? 2);
@@ -322,6 +326,108 @@ export class MachineView {
     };
   }
 
+  // ---- the factory ----
+
+  /**
+   * A three-phase motor under a machine as tall as a person. y = 0 is where the part hangs in the layout, the floor is at -4.6.
+   * Left the motor and its belt, right what it drives.
+   */
+  private buildPlant(packer: boolean) {
+    const floor = -4.6, a = { x: -4.2, y: -2.6, r: 0.4 }, b = { x: -0.6, y: 0.6, r: 0.78 }, beltZ = 1.15, k = 2.1;
+    const fixed = new Sculpt().box(4.4, 0.3, 2.2, PAINT.rackGreen, { p: [a.x, floor + 0.55, -0.4] }, 0.05).box(0.4, 0.5, 2.2, PAINT.rackGreen, { p: [a.x - 1.8, floor + 0.25, -0.4] }, 0.04).box(0.4, 0.5, 2.2, PAINT.rackGreen, { p: [a.x + 1.8, floor + 0.25, -0.4] }, 0.04);
+    // the motor, seen from the end its shaft comes out of
+    const m = new Sculpt().cyl(1.12, 1.12, 2.2, { colour: 0x3f5f76, surface: 'paint' }, { p: [0, 0, -0.5], r: [Math.PI / 2, 0, 0] }, 30);
+    for (let i = 0; i < 26; i++) { const t = (i / 26) * Math.PI * 2; if (Math.abs(t - Math.PI / 2) > 0.42) m.box(0.2, 0.05, 1.9, { colour: 0x3f5f76, surface: 'paint' }, { p: [Math.cos(t) * 1.18, Math.sin(t) * 1.18, -0.55], r: [0, 0, t] }, 0.01); }
+    m.cyl(1.22, 1.22, 0.16, { colour: 0x36546a, surface: 'paint' }, { p: [0, 0, 0.6], r: [Math.PI / 2, 0, 0] }, 30).cyl(0.5, 0.56, 0.16, PAINT.darkSteel, { p: [0, 0, 0.74], r: [Math.PI / 2, 0, 0] }, 22).cyl(0.13, 0.13, 0.9, PAINT.steel, { p: [0, 0, 1.1], r: [Math.PI / 2, 0, 0] }, 12)
+      .box(2.4, 0.3, 1.8, { colour: 0x36546a, surface: 'paint' }, { p: [0, -1.2, -0.5] }, 0.04);
+    for (let i = 0; i < 4; i++) { const t = 0.78 + (i * Math.PI) / 2; m.cyl(0.1, 0.1, 0.1, PAINT.steel, { p: [Math.cos(t) * 0.98, Math.sin(t) * 0.98, 0.72], r: [Math.PI / 2, 0, 0] }, 6); }
+    this.can = m.mesh(); this.can.position.set(a.x, a.y, 0);
+    this.spot('motor', this.can, [a.x, a.y, 0.1], [2.3, 2.1, 1.7]);
+    // terminal box on top, its cover off
+    const box = new Sculpt().box(2.75, 1.05, 1.5, { colour: 0x36546a, surface: 'paint' }, { p: [a.x + 0.05, -0.86, -0.1] }, 0.06).box(2.5, 0.82, 0.06, PAINT.black, { p: [a.x + 0.05, -0.86, 0.66] }, 0.02);
+    MOTOR_ENDS.forEach(([x, y, z], i) => box.cyl(0.13, 0.15, 0.3, i === 3 ? { colour: 0x4c8a3a, surface: 'plastic' } : PAINT.charcoal, { p: [x, y, 0.8], r: [Math.PI / 2, 0, 0] }, 12).cyl(0.045, 0.045, z - 0.85, PAINT.brass, { p: [x, y, (z + 0.85) / 2], r: [Math.PI / 2, 0, 0] }, 8).ring(0.1, 0.034, PAINT.brass, { p: [x, y, z] }, 14));
+    this.group.add(box.mesh({ rim: false }));
+    ['U', 'V', 'W', 'PE'].forEach((t, i) => { const l = sticker(t, 0.3, 0.24); l.position.set(MOTOR_ENDS[i][0], MOTOR_ENDS[i][1] - 0.4, 0.7); this.group.add(l); });
+    const plate = card(1.5, 0.44, paint(300, 88, (g) => { g.fillStyle = '#a9aba3'; g.fillRect(0, 0, 300, 88); g.fillStyle = PRINT.ink; g.font = `700 30px ${FONT}`; g.fillText('3~ motor   1.1 kW', 14, 34); g.font = `600 27px ${FONT}`; g.fillText('400 V  2.6 A  1415/min', 14, 70, 274); age(g); }).texture);
+    plate.position.set(a.x, floor + 0.55, 0.72); this.group.add(plate);
+
+    if (packer) this.packer(fixed, floor); else this.crates(fixed, floor, b);
+    fixed.cyl(0.14, 0.14, 1.9, PAINT.steel, { p: [b.x, b.y, 0.7], r: [Math.PI / 2, 0, 0] }, 12).box(0.34, 4.0, 0.2, PAINT.darkSteel, { p: [b.x, -1.7, 1.72] }, 0.04).box(1.2, 0.2, 1.6, PAINT.darkSteel, { p: [b.x, floor + 0.1, 1.1] }, 0.04);
+    this.group.add(fixed.mesh({ rim: false }));
+    const wheel = (c: typeof a) => new Sculpt().lathe([[0, -0.24], [c.r + 0.1, -0.24], [c.r + 0.1, -0.14], [c.r, -0.1], [c.r, 0.1], [c.r + 0.1, 0.14], [c.r + 0.1, 0.24], [0, 0.24]], PAINT.darkSteel, { r: [Math.PI / 2, 0, 0] }, 30).box(0.1, c.r * 0.62, 0.02, PAINT.ivory, { p: [0, c.r * 0.55, 0.25] }, 0.004).mesh();
+    this.wheel(wheel(a), [a.x, a.y, beltZ], (w) => w); this.wheel(wheel(b), [b.x, b.y, beltZ], (_, o) => o);
+    this.bearing([b.x, b.y, 1.78], beltZ, a, b, k);
+    // the motor slides on its rails: one screw pulls the belt tight
+    const x = a.x - 2.35, y = floor + 0.85, s = new Sculpt().cyl(0.09, 0.09, 1.1, PAINT.steel, { p: [x + 0.45, y, 0.9], r: [0, 0, Math.PI / 2] }, 10).cyl(0.3, 0.3, 0.26, PAINT.brass, { p: [x, y, 0.9], r: [0, 0, Math.PI / 2] }, 6);
+    for (let i = 0; i < 6; i++) s.ring(0.1, 0.024, PAINT.darkSteel, { p: [x + 0.25 + i * 0.11, y, 0.9], r: [0, Math.PI / 2, 0] }, 10);
+    this.spot('screw', s.mesh(), [x + 0.1, y, 0.9], [1.0, 0.8, 0.8]);
+    this.group.add(new Sculpt().box(0.24, 0.7, 0.5, PAINT.darkSteel, { p: [x + 0.95, y - 0.05, 0.85] }, 0.03).mesh({ rim: false }));
+    this.bolt([2.6, 0.75, 0.75], [1.1, 0, 0.6]);
+    this.jam!.children[0].scale.setScalar(2);
+  }
+
+  /** Crates of gherkins, on their way from one rubber curtain to the next. */
+  private crates(fixed: Sculpt, floor: number, b: { x: number; y: number }) {
+    const top = 0.5, from = b.x, to = 10.9, y = b.y, mid = (from + to) / 2, long = to - from, z = -0.55;
+    for (const side of [-1.65, 0.55]) fixed.box(long + 0.4, 0.5, 0.14, PAINT.binGrey, { p: [mid, y, side] }, 0.03);
+    for (const x of [1.4, 5.2, 9.0]) for (const side of [-1.5, 0.4]) fixed.box(0.26, y - floor, 0.24, PAINT.binGrey, { p: [x, (y + floor) / 2, side] }, 0.03).box(0.6, 0.1, 0.5, PAINT.darkSteel, { p: [x, floor + 0.05, side] }, 0.02);
+    fixed.box(7.6, 0.16, 0.16, PAINT.binGrey, { p: [5.2, floor + 1.3, 0.4] }, 0.03);
+    const riding = new THREE.Group(), loop = new Sculpt().box(long, 0.1, 2.0, PAINT.rubber, { p: [mid, y + top, z] }, 0.02).box(long, 0.1, 2.0, PAINT.rubber, { p: [mid, y - top, z] }, 0.02);
+    for (const x of [from, to]) loop.add(new THREE.CylinderGeometry(top + 0.05, top + 0.05, 2.0, 22, 1, false, x > mid ? 0 : Math.PI, Math.PI), PAINT.rubber, { p: [x, y, z], r: [Math.PI / 2, 0, 0] });
+    riding.add(loop.mesh());
+    const seam = new Sculpt().box(0.1, 0.02, 1.9, PAINT.putty, {}, 0.004).geometry(), seams = Array.from({ length: 9 }, () => { const m = new THREE.Mesh(seam, solid); riding.add(m); return m; });
+    const c = new Sculpt(), wood = PAINT.rawWood;
+    for (const side of [-0.72, 0.72]) for (const h of [0.2, 0.62]) c.box(1.9, 0.3, 0.08, wood, { p: [0, h, side] }, 0.015);
+    for (const side of [-0.92, 0.92]) c.box(0.1, 0.8, 1.5, PAINT.walnut, { p: [side, 0.42, 0] }, 0.02);
+    c.box(1.8, 0.08, 1.4, wood, { p: [0, 0.08, 0] }, 0.01);
+    for (const x of [-0.56, 0, 0.56]) for (const d of [-0.34, 0.34]) jarShape(c, [x, 0.14, d], 0.82, true);
+    const crate = c.geometry(), stamp = paint(200, 52, (g) => { g.fillStyle = '#b08b62'; g.fillRect(0, 0, 200, 52); g.fillStyle = '#5a2f22'; g.textAlign = 'center'; g.font = `700 34px ${FONT}`; g.fillText('Schicht & Sons', 100, 37, 184); age(g); }).texture;
+    const boxes = [0, 1, 2].map((i) => { const g = new THREE.Group(), l = card(1.1, 0.27, stamp); l.position.set(0, 0.62, 0.77); g.add(dress(new THREE.Mesh(crate, solid)), l); g.rotation.y = [0.05, -0.07, 0.02][i]; riding.add(g); return g; });
+    this.spot('load', riding, [mid + 0.4, y + 1.2, z], [long - 3.4, 1.7, 2.0]);
+    // what they come out of and go into
+    const curtains = new Sculpt(), hood: Finish = { colour: 0x59645f, surface: 'paint' };
+    for (const [x, w, open] of [[from + 0.55, 2.2, 1], [to - 0.1, 2.2, -1]] as const) {
+      fixed.box(w, 0.2, 2.6, hood, { p: [x, y + 2.75, z] }, 0.05).box(w, 2.3, 0.14, hood, { p: [x, y + 1.6, z + 1.2] }, 0.04).box(w, 2.3, 0.14, hood, { p: [x, y + 1.6, z - 1.2] }, 0.04);
+      for (let i = 0; i < 8; i++) curtains.box(0.04, 2.0, 0.27, PAINT.rubber, { p: [x + open * (w / 2 - 0.05), y + 1.68, z - 1.0 + i * 0.285], r: [0, 0, 0.03 * ((i % 3) - 1)] }, 0.01);
+    }
+    this.group.add(curtains.mesh({ rim: false }));
+    const sign = card(1.7, 0.5, paint(260, 76, (g) => { g.fillStyle = '#c9a32e'; g.fillRect(0, 0, 260, 76); g.fillStyle = PRINT.ink; g.textAlign = 'center'; g.font = `700 44px ${FONT}`; g.fillText('To the lorry', 130, 54, 236); age(g); }).texture); sign.position.set(to - 0.1, y + 2.1, z + 1.28); this.group.add(sign);
+    let way = 0;
+    this.more = (dt, out) => {
+      way += out * top * dt;
+      const at = (offset: number) => (((way + offset) % long) + long) % long + from;
+      seams.forEach((m, i) => m.position.set(at((i * long) / 9), y + top + 0.06, z));
+      boxes.forEach((g, i) => { const x = at(1.2 + (i * long) / 3); g.position.set(x, y + top + 0.06, z); g.visible = x > from + 0.7 && x < to - 0.3; });
+    };
+  }
+
+  /** Jars go round on a star wheel behind glass and come out in boxes of six. */
+  private packer(fixed: Sculpt, floor: number) {
+    const hull: Finish = { colour: 0x7f8f86, surface: 'paint' }, c: V3 = [4.4, 0.5, 0.0], r = 2.1, right = 8.6;
+    // a body with a round hole: four slabs and a ring
+    fixed.box(8.2, 0.3, 2.6, hull, { p: [4.5, 3.75, -0.7] }, 0.06).box(8.2, 2.9, 2.6, hull, { p: [4.5, floor + 1.55, -0.7] }, 0.06).box(1.9, 5.5, 2.6, hull, { p: [1.35, 0.9, -0.7] }, 0.06).box(1.9, 5.5, 2.6, hull, { p: [7.65, 0.9, -0.7] }, 0.06).box(8.0, 6, 0.2, PAINT.darkSteel, { p: [4.5, 0.6, -1.9] }, 0.03)
+      .ring(r + 0.16, 0.2, PAINT.darkSteel, { p: [c[0], c[1], 0.62] }, 44).box(1.6, 1.9, 1.6, hull, { p: [-0.1, 0.5, -0.6] }, 0.08).box(0.5, 0.4, 0.4, PAINT.black, { p: [7.5, 2.9, 0.7] }, 0.04);
+    for (const [x, y] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) fixed.box(1.5, 0.5, 0.3, hull, { p: [c[0] + x * 1.95, c[1] + y * 1.95, 0.5], r: [0, 0, -x * y * 0.785] }, 0.05);
+    fixed.box(2.9, 0.16, 1.7, PAINT.steel, { p: [right + 1.3, -1.3, -0.4], r: [0, 0, -0.16] }, 0.03).box(0.2, 3.0, 0.2, PAINT.binGrey, { p: [right + 2.3, floor + 1.5, 0.2] }, 0.03);
+    const wheel = new Sculpt().cyl(0.4, 0.4, 0.5, PAINT.ochre, { r: [Math.PI / 2, 0, 0] }, 20).ring(1.72, 0.06, PAINT.steel, { p: [0, 0, 0.1] }, 40);
+    for (let i = 0; i < 6; i++) { const t = (i / 6) * Math.PI * 2; wheel.box(0.2, 1.5, 0.12, i ? PAINT.steel : PAINT.ivory, { p: [Math.sin(t) * 0.95, Math.cos(t) * 0.95, -0.1], r: [0, 0, -t] }, 0.02); }
+    const holder = new THREE.Group(), jars = new THREE.Group(), jar = jarShape(new Sculpt(), [0, -0.45, 0], 0.95, true).geometry();
+    holder.add(wheel.mesh()); holder.position.set(c[0], c[1], -0.3); jars.position.copy(holder.position);
+    const six = Array.from({ length: 6 }, () => { const m = new THREE.Mesh(jar, solid); jars.add(m); return m; }), both = new THREE.Group(); both.add(holder, jars);
+    this.spot('load', both, [c[0], c[1], 0.1], [3.8, 3.8, 1.0]);
+    this.turning.push({ o: holder, by: (_, o) => o * 0.3 });
+    const done = new Sculpt().box(1.3, 0.8, 1.1, PAINT.card, { p: [0, 0.4, 0] }, 0.03).box(0.2, 0.81, 1.12, PAINT.paper, { p: [0, 0.405, 0] }, 0.01).mesh({ rim: false }); this.group.add(done);
+    const sign = card(4.2, 0.62, paint(560, 84, (g) => { g.fillStyle = '#2f4a3e'; g.fillRect(0, 0, 560, 84); g.fillStyle = '#dccfa6'; g.textAlign = 'center'; g.font = `700 52px ${FONT}`; g.fillText('Packaging machine', 280, 61, 520); age(g); }).texture); sign.position.set(4.2, -2.4, 0.62); this.group.add(sign);
+    let way = 0;
+    this.more = (dt, out) => {
+      way += out * dt * 0.3;
+      six.forEach((m, i) => { const t = -way + (i / 6) * Math.PI * 2; m.position.set(Math.sin(-t) * -1.72, Math.cos(t) * 1.72, 0.12); });
+      const f = (((way / Math.PI) % 1) + 1) % 1; // one box for every half turn
+      done.position.set(right - 0.4 + f * 2.6, -1.1 - f * 0.42, -0.4); done.rotation.z = -0.16; done.visible = f > 0.12;
+    };
+  }
+  private more: (dt: number, out: number) => void = () => {};
+
   setSpot(spot: Spot | null) {
     if (spot === this.hot) return;
     if (this.hot) setHot(this.touch.get(this.hot)!, false);
@@ -336,7 +442,7 @@ export class MachineView {
     const motor = MACHINES[this.machine].hoist ? run.out * (part.fit?.gears ? part.fit.gears[1] / part.fit.gears[0] : 1) : MACHINES[this.machine].ratio > 4 ? run.omega / 4 : run.omega;
     const slow = 24 / (24 + Math.max(Math.abs(motor), Math.abs(run.out)));
     for (const t of this.turning) t.o.rotation.z -= t.by(motor, run.out) * slow * dt;
-    this.extra(dt, part, run.out * (MACHINES[this.machine].hoist ? 1 : slow), time, calm);
+    this.extra(dt, part, run.out * (MACHINES[this.machine].hoist ? 1 : slow), time, calm); this.more(dt, run.out * slow);
     if (this.jam) this.jam.visible = !!part.fit?.jam;
     if (this.blur) this.blur.opacity = Math.min(0.32, Math.max(0, Math.abs(run.out) - 12) / 160);
     if (part.failed !== this.burnt && this.can) { this.burnt = part.failed; this.can.material = part.failed ? solidMaterial({ color: 0x3a322c }) : solid; }

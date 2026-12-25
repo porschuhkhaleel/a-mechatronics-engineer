@@ -47,7 +47,7 @@ export interface Trick { id: string; name: string }
 export interface HudEvents {
   check(): void; checkAll(): void; watchAll(): void; trick(id: string): void; testJob(id: string, solve: boolean): void; untest(): void;
   decorate(): void; hangPicture(file: Blob): void; takePictureDown(): void; put(place: string, what: string | null): void; dress(change: { mat?: string; frame?: string; lights?: boolean }): void;
-  test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void;
+  test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void; stepBack(): void; visit(place: string): void;
   pet(): void; flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
  
   pickColour(): void; tool(t: Tool): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; askSolve(): void; solve(): void; pause(): void; nextStep(): void; stopDemo(): void; keepDemo(): void; notes(text: string): void; settings(s: Settings): void;
@@ -75,7 +75,7 @@ export class Hud {
     // Choosing something from the menu folds it up again, and so does a click anywhere else.
     addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest?.('#btn-menu')) this.menu(false); });
     addEventListener('pointerdown', (e) => { if (!(e.target as HTMLElement).closest?.('#btn-menu, #menu')) this.menu(false); }, true);
-    $('btn-keys').onclick = () => { this.close('settings-box'); this.showKeys(); };
+    $('btn-keys').onclick = () => { this.close('settings-box'); this.showKeys('Back to settings', () => this.open('settings-box')); };
     this.listenForPictures();
     $('btn-check').onclick = () => on.check(); $('btn-untest').onclick = () => on.untest();
     $('btn-decorate').onclick = () => on.decorate();
@@ -98,6 +98,7 @@ export class Hud {
     $('btn-shop').onclick = () => on.shop();
     $('btn-test').onclick = () => on.test();
     $('btn-plc').onclick = () => on.program();
+    $('btn-back').onclick = () => on.stepBack(); $('spots').onclick = (e) => { const b = (e.target as Element).closest('button'); if (b) on.visit(b.dataset.place!); };
     $('btn-thermal').onclick = () => on.thermal();
     $('btn-scope').onclick = () => on.scope();
     $('new-page').onclick = () => { this.pageTime = 0; $('new-page').hidden = true; this.slipRun(); };
@@ -118,7 +119,7 @@ export class Hud {
       const outside = (e: MouseEvent) => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
       let began = false;
       d.addEventListener('pointerdown', (e) => { began = outside(e); });
-      d.addEventListener('cancel', (e) => { if (d.dataset.must !== undefined) e.preventDefault(); });
+      d.addEventListener('cancel', (e) => { if (d.dataset.must === undefined) return; e.preventDefault(); d.querySelector<HTMLButtonElement>('.row button')?.click(); }); // Esc takes the first way on
       d.addEventListener('close', () => delete d.dataset.must);
       d.addEventListener('click', (e) => { if ((began && outside(e) && d.dataset.must === undefined) || (e.target as HTMLElement).dataset.close !== undefined) d.close(); });
     }
@@ -169,7 +170,9 @@ export class Hud {
     b.click();
     return true;
   }
-  private menu(open: boolean) { $('menu').hidden = !open; $('btn-menu').setAttribute('aria-expanded', String(open)); }
+  get menuOpen() { return !$('menu').hidden; }
+  get speaking() { return !$('bubble').hidden; }
+  menu(open: boolean) { $('menu').hidden = !open; $('btn-menu').setAttribute('aria-expanded', String(open)); }
   /** Every button that has a key shows it. */
   private keycaps() {
     for (const b of document.querySelectorAll<HTMLElement>('#hud [data-act]')) {
@@ -190,7 +193,7 @@ export class Hud {
     const draw = () => {
       const at = box.scrollTop, keys = this.keys;
       const mouse = document.createElement('ul'); mouse.className = 'mouse';
-      for (const [how, what] of [['Click', 'Connect a wire, pick up a part, flip a switch, press a button.'], ['Right-click', 'Remove something, or let go of what you hold.'], ['Scroll', 'Look closer. With a part in your hand, turn it.']]) { const li = node('li', ''); li.append(node('b', how), node('span', what)); mouse.append(li); }
+      for (const [how, what] of [['Click', 'Connect a wire, pick up a part, flip a switch, press a button.'], ['Right-click', 'Remove something, or let go of what you hold.'], ['Scroll', 'Look closer. With a part in your hand, turn it.'], ['Esc', 'Go back one step, from anything. With nothing open, it opens the menu.']]) { const li = node('li', ''); li.append(node('b', how), node('span', what)); mouse.append(li); }
       const foot = document.createElement('footer'), state = node('p', said); state.id = 'keys-state'; state.setAttribute('role', 'status');
       box.replaceChildren(node('h2', 'Mouse and keys'), node('p', 'The mouse does everything. If you want a key for something too, click its box and press the key.'), mouse,
         ...ACTION_GROUPS.flatMap((g) => {
@@ -321,7 +324,7 @@ export class Hud {
     }
     const li = document.createElement('li'), words = document.createElement('div');
     words.append(node('strong', 'Mouse and keys'), node('small', 'How your hands work, and a key for whatever you like.'));
-    li.append(node('b', this.settings.keys ? '✓' : ''), words, button(this.settings.keys ? 'Again' : 'Start', () => this.showKeys())); list.prepend(li);
+    li.append(node('b', this.settings.keys ? '✓' : ''), words, button(this.settings.keys ? 'Again' : 'Start', () => this.showKeys('Back to the tutorials', () => this.on.lessons()))); list.prepend(li);
     $('lessons-box').replaceChildren(node('h2', 'Tutorial'), node('p', started ? 'A minute or two each, as often as you like. Your job waits exactly as you left it.' : 'A minute or two each, as often as you like.'), list, row(...(started ? [button('Read the notebook pages', () => this.openNotes('pages'), true)] : []), button('Close', undefined, true)));
     this.open('lessons-box');
   }
@@ -341,6 +344,20 @@ export class Hud {
     $('lessons-box').dataset.must = ''; // one of the buttons says where to go next
   }
   /** Bouncing arrows at the things a tutorial talks about. */
+  /** Factory or desk: what the buttons are for. */
+  atFactory(on: boolean) { $('hud').classList.toggle('factory', on); $('btn-decorate').hidden = on; if (!on) this.spots([], false); }
+  /** Signs over the places one can walk to. near: standing at one of them, so there is a way back. */
+  spots(list: { id: string; name: string; x: number; y: number }[], near: boolean) {
+    const box = $('spots'); box.hidden = !list.length; $('btn-back').hidden = !near;
+    while (box.children.length > list.length) box.lastChild!.remove();
+    list.forEach((s, i) => {
+      const b = (box.children[i] ?? box.appendChild(document.createElement('button'))) as HTMLButtonElement;
+      if (b.dataset.place !== s.id) { b.className = 'btn'; b.dataset.place = s.id; b.textContent = s.name; }
+      // What lies outside the picture, or under the panels, has no sign.
+      b.hidden = s.x < 40 || s.x > innerWidth - 40 || s.y < 56 || s.y > innerHeight - 110;
+      b.style.transform = `translate(-50%, -50%) translate(${Math.round(s.x)}px, ${Math.round(s.y)}px)`;
+    });
+  }
   pointers(at: { x: number; y: number }[]) {
     const box = $('pointers');
     while (box.children.length < at.length) box.append(document.createElement('i'));

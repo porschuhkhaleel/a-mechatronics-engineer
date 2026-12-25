@@ -6,6 +6,7 @@ import { AMMETER, IN_SERIES, LED_LOOP, TWO_BRANCHES, ohmLoop } from './diagrams'
 import type { Rung } from '../sim/plc';
 import { INTERN } from './internJobs';
 import { JUNIOR } from './juniorJobs';
+import { ENGINEER } from './engineerJobs';
 import type { LedColour } from './partsData';
 
 /** One move of a written solution. A test carries them out and judges the result. */
@@ -409,12 +410,13 @@ export const JOBS: JobData[] = [
 for (const j of JOBS) if (j.variants) Object.assign(j, j.variants[0]);
 
 /** The whole career so far, in order. */
-export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN, ...JUNIOR];
+export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN, ...JUNIOR, ...ENGINEER];
 export interface Rank { id: string; title: string; heading: string; place: string; setBy: string; due: string; jobs: JobData[]; /** What the promotion at the end of it says. */ promotion: { to: string; words: string } }
 export const RANKS: Rank[] = [
   { id: 'student', title: 'Student', heading: 'Student year', place: 'Dept. of Electrical Engineering', setBy: 'Wattnot', due: 'before I retire', jobs: JOBS, promotion: { to: 'Intern', words: 'You have learned everything I know about nine volts. The workshop is waiting.  Wattnot' } },
   { id: 'intern', title: 'Intern', heading: 'Intern at the workshop', place: 'Knopf & Daughter, repairs', setBy: 'Berta', due: 'yesterday', jobs: INTERN, promotion: { to: 'Junior engineer', words: 'You listen before you swap things. Keep doing that, and keep the badge, I already paid for it.  Berta' } },
   { id: 'junior', title: 'Junior engineer', heading: 'Junior engineer in the control lab', place: 'Nordwind Automation, control lab', setBy: 'Tilo', due: 'Friday, more or less', jobs: JUNIOR, promotion: { to: 'Mechatronics engineer', words: 'I had a longer text for this, but it is stuck to something. Well done, really.  Tilo' } },
+  { id: 'engineer', title: 'Mechatronics engineer', heading: 'Mechatronics engineer on the factory floor', place: 'Schicht & Sons, pickles since 1911', setBy: 'Rosalinde Schicht', due: 'forty jars ago', jobs: ENGINEER, promotion: { to: 'Lead engineer', words: 'Forty thousand jars, and not one of them on the floor. I counted. The whole hall is yours now.  R. Schicht' } },
 ];
 export const rankOf = (id: string) => RANKS.find((r) => r.jobs.some((j) => j.id === id))!;
 

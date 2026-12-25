@@ -67,6 +67,8 @@ export class MeterView {
   private bodyHot = false;
   private jacks = { red: new THREE.Vector3(1.6, 0.3, 3.72), black: new THREE.Vector3(1.18, 0.3, 3.72) };
   private tilted = new THREE.Group();
+  /** Where the meter's corner of the desk is now. */
+  readonly frame = new THREE.Matrix4();
 
   constructor(scene: THREE.Object3D) {
     this.group.position.set(6.4, 0, 1.2);
@@ -149,13 +151,14 @@ export class MeterView {
     this.drawLcd('off', { value: 0, text: '', unit: '', live: false, beep: false });
   }
 
-  parkSpot(colour: 'red' | 'black') { return new THREE.Vector3(colour === 'red' ? 5.35 : 5.0, 0.16, colour === 'red' ? 4.25 : 4.75); }
+  parkSpot(colour: 'red' | 'black') { return new THREE.Vector3(colour === 'red' ? 5.35 : 5.0, 0.16, colour === 'red' ? 4.25 : 4.75).applyMatrix4(this.frame); }
 
   private jackWorld(colour: 'red' | 'black') {
     const j = this.jacks[colour];
-    return this.tilted.localToWorld(new THREE.Vector3(j.x - FACE_W / 2, 0.16, j.z - FACE_H / 2));
+    return this.world().localToWorld(new THREE.Vector3(j.x - FACE_W / 2, 0.16, j.z - FACE_H / 2));
   }
-  get screenCentre() { return this.tilted.localToWorld(new THREE.Vector3(0, 0, -0.3)); }
+  private world() { this.tilted.updateWorldMatrix(true, false); return this.tilted; }
+  get screenCentre() { return this.world().localToWorld(new THREE.Vector3(0, 0, -0.3)); }
 
   /** Where a dial position is, for pointing at it. */
   dialSpot(mode: MeterMode) { const { angle } = STOPS.find((s) => s.mode === mode)!; return this.tilted.localToWorld(new THREE.Vector3(DIAL.x - FACE_W / 2 + Math.sin(angle) * DIAL.labels, 0.12, DIAL.y - FACE_H / 2 - Math.cos(angle) * DIAL.labels)); }
@@ -168,6 +171,12 @@ export class MeterView {
     const angle = Math.atan2(x, -y);
     return STOPS.reduce((best, s) => (Math.abs(s.angle - angle) < Math.abs(best.angle - angle) ? s : best)).mode;
   }
+
+  /** Angle by which the desk is stood up against the wall. */
+  stood = 0;
+  /** How large the probes are drawn. */
+  size = 1;
+  set shown3d(on: boolean) { this.group.visible = on; for (const p of [this.probes.red, this.probes.black]) p.model.visible = p.rope.mesh.visible = on; }
 
   hover(body: boolean, probe: 'red' | 'black' | null) {
     if (body !== this.bodyHot) { this.bodyHot = body; setHot(this.tilted, body); }
@@ -208,11 +217,12 @@ export class MeterView {
     for (const c of ['red', 'black'] as const) {
       const p = this.probes[c], tip = tips[c];
       const to = tip?.at ?? this.parkSpot(c);
-      easeVec(p.model.position, to, tip?.held ? 40 : 18, dt);
-      const lean = tip ? [0.45, 0, c === 'red' ? -0.5 : -0.75] : [Math.PI / 2 - 0.06, 0, -1.1];
+      easeVec(p.model.position, to, tip?.held ? 40 : 18, dt); p.model.scale.setScalar(this.size);
+      const lean = tip ? [0.45, 0, c === 'red' ? -0.5 : -0.75] : [Math.PI / 2 - 0.06 - this.stood, 0, -1.1];
       p.model.rotation.x = ease(p.model.rotation.x, lean[0], 16, dt);
       p.model.rotation.z = ease(p.model.rotation.z, lean[2], 16, dt);
       p.model.updateMatrixWorld(true);
+      p.rope.pull = this.stood ? 0.8 : 0;
       p.rope.update(dt, this.jackWorld(c), p.tail.getWorldPosition(new THREE.Vector3()));
     }
   }

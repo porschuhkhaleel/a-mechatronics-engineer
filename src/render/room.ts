@@ -223,6 +223,9 @@ export class Room {
   private desk!: THREE.MeshPhongMaterial;
   private matId = 'green';
   readonly group = new THREE.Group();
+  /** The drawers. In the factory they come along and everything else stays behind. */
+  readonly rack = new THREE.Group();
+  private scenery: THREE.Object3D[] = [];
   readonly bins: Bin[] = [];
   readonly ticket = new THREE.Group();
   private clockHands: THREE.Mesh[] = [];
@@ -233,11 +236,11 @@ export class Room {
   private sheet = paint(436, 560, () => {});
   /** The breadboard, on the desk only for jobs that use it. */
   readonly board = boardModel();
-  get clickable() { return this.board.visible ? [this.ticket, this.notebook, this.board] : [this.ticket, this.notebook]; }
+  get clickable() { return !this.ticket.visible ? [] : this.board.visible ? [this.ticket, this.notebook, this.board] : [this.ticket, this.notebook]; }
 
   constructor(shadow: THREE.Texture) {
     this.buildShell(shadow);
-    this.buildRack(SLOTS);
+    const before = this.group.children.length; this.buildRack(SLOTS); this.rack.add(...this.group.children.slice(before));
     this.buildSupply();
     this.buildLamp();
     this.buildClutter();
@@ -247,11 +250,15 @@ export class Room {
     this.buildTrinkets();
     this.board.visible = false;
     this.group.add(this.board);
+    this.scenery = [...this.group.children].filter((o) => o !== this.board && o !== this.decor.group);
   }
 
   /** Fills the drawers, writes the ticket and sets out the breadboard for a job. */
   setJob(shelf: PartSpec[], title: string, stamp: string, place: Place, options: { board: boolean; blankLabels: boolean }) {
-    this.wall.map = this.walls[place.id] ??= place.id === 'student' ? wallTexture() : place.id === 'intern' ? workshopTexture() : controlLabTexture();
+    const away = place.id === 'engineer';
+    for (const o of this.scenery) o.visible = !away;
+    this.decor.group.visible = !away;
+    if (!away) this.wall.map = this.walls[place.id] ??= place.id === 'student' ? wallTexture() : place.id === 'intern' ? workshopTexture() : controlLabTexture();
     this.supplyNote.visible = place.id === 'student'; this.decor.setRoom(place.id);
     for (const b of this.bins.splice(0)) {
       b.group.removeFromParent();
@@ -454,7 +461,7 @@ export class Room {
     group.rotation.set(0.14, (i % 2 ? 1 : -1) * 0.025, (i % 3 - 1) * 0.008);
     group.traverse((o) => { o.userData.bin = i; });
     this.bins.push({ spec, group, lift: 0, hot: false });
-    this.group.add(group);
+    this.rack.add(group);
   }
 
   /** Hard-backed lab notebook with a pencil on it. Click it to write. */

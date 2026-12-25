@@ -14,7 +14,7 @@ export const mat = (x, z) => at(x, 0.35, z);
 export const terminal = (id) => g.project(g.terminalAt(id));
 export const part = (kind) => g.bench.parts.filter((p) => p.spec.kind === kind).at(-1);
 export const body = (p) => at(p.x, 0.5, p.z);
-export const bin = (i) => { const p = g.room.bins[i].group.position; return at(p.x, 0.75, p.z); };
+export const bin = (i) => g.project(g.floor.drawer(i, 0.75));
 export const take = (i, x, z) => { click(bin(i)); click(mat(x, z)); step(0.3); return g.bench.parts.at(-1).id; };
 export const join = (a, b) => { click(terminal(a)); click(terminal(b)); };
 export const state = () => ({
@@ -28,7 +28,7 @@ export const reset = () => { document.querySelector('dialog[open]')?.close(); g.
 /** Opens all jobs in this page only (nothing is saved until a report is filed) and starts one. variant 0 is what a new player gets. */
 export const job = (n) => {
   document.querySelector('dialog[open]')?.close();
-  const id = typeof n === 'string' ? n : `student-${n}`, all = [...Array(8)].map((_, i) => `student-${i + 1}`).concat([...Array(8)].map((_, i) => `intern-${i + 1}`), [...Array(8)].map((_, i) => `junior-${i + 1}`));
+  const id = typeof n === 'string' ? n : `student-${n}`, all = [...Array(8)].map((_, i) => `student-${i + 1}`).concat([...Array(8)].map((_, i) => `intern-${i + 1}`), [...Array(8)].map((_, i) => `junior-${i + 1}`), [...Array(8)].map((_, i) => `engineer-${i + 1}`));
   for (const x of all.slice(0, all.indexOf(id))) g.progress.jobs[x] ??= { stars: [false, false, false], plays: 1 };
   if (!g.started) g.begin(id); else g.startJob(id);
   document.querySelector('dialog[open]')?.close();
@@ -48,9 +48,9 @@ const press = (q, button = 0) => { fire('pointerdown', q, button); fire('pointer
 export const spot = (id, name, button = 0) => { const q = aim(spotPoint(id, name), (h) => h.kind === 'spot' && h.spot === name); if (!q) return `cannot reach ${name}`; press(q, button); return said(); };
 export const gate = (id, i) => { let q = null; g.views.get(id).group.traverse((o) => { if (!q && o.userData.gate === i) { const at = o.getWorldPosition(new g.onBench.constructor()); q = aim(g.project(at), (h) => h.kind === 'gate' && h.gate === i, 40); } }); if (!q) return 'cannot reach'; press(q); return g.bench.part(id).gates.join(); };
 export const onto = (want, id) => { click(bin(drawerOf(want))); const at = pointOf(g.bench.part(id)), q = aim(at, (h) => h.kind === 'onto', 90); if (!q) { key('Escape'); return 'cannot drop'; } press(q); return 'ok'; };
-export const mainSwitch = (on, wait = 2.4) => { const p = g.bench.parts.find((x) => x.spec.kind === 'switch'); if (p.closed !== on) { const q = aim(body(p), (h) => h.kind === 'part' && h.id === p.id); press(q); step(wait); } };
+export const mainSwitch = (on, wait = 2.4) => { const p = g.bench.parts.find((x) => x.spec.kind === 'switch' || x.spec.kind === 'isolator'); if (p.closed !== on) { const q = aim(body(p), (h) => h.kind === 'part' && h.id === p.id); press(q); step(wait); } };
 /** Dial by clicking it. */
-export const dial = (mode) => { click(g.project(g.meter.dialSpot(mode))); step(0.9); if (g.bench.meter.mode !== mode) { click(g.project(g.meter.dialSpot(mode))); step(0.6); } key('Escape'); g.stage.zoom = 0; step(0.8); return g.bench.meter.mode; };
+export const dial = (mode) => { click(g.project(g.meter.dialSpot(mode))); step(0.9); if (g.bench.meter.mode !== mode) { click(g.project(g.meter.dialSpot(mode))); step(0.6); } if (!g.floor.open || g.flipping) key('Escape'); g.stage.zoom = 0; step(0.8); return g.bench.meter.mode; };
 /** Carries out the written solution of the job with real clicks. Returns what went wrong and what the meter said. */
 export const solve = () => {
   const tags = tagsNow(), leads = {}, log = [];
@@ -115,7 +115,7 @@ export const watch = (n, until = Infinity) => {
   return { job: g.job.id, seconds: Math.round(t), done: !!g.demo?.done, works: g.works, celebrated: g.celebrated, lost, readings: [...g.readings.keys()].length, tasks: g.job.tasks?.length ?? 0, words };
 };
 // ---- control lab ----
-const handle = (id) => { const v = g.views.get(id); return g.project(v.lab.handle.clone().applyMatrix4(v.group.matrixWorld)); };
+const handle = (id) => { const v = g.views.get(id); return g.project(v.handleAt()); };
 export const knob = (id, to) => { const q = aim(handle(id), (h) => h.kind === 'knob' && h.id === id, 70); if (!q) return 'cannot reach the knob'; for (let i = 0; i < 40 && Math.abs(g.bench.part(id).set - to) > 0.001; i++) press(q, g.bench.part(id).set < to ? 0 : 2); return Math.abs(g.bench.part(id).set - to) < 0.001 ? 'ok' : `stuck at ${g.bench.part(id).set}`; };
 export const can = () => { const p = part('sensor'), was = !!p.near, q = aim(handle(p.id), (h) => h.kind === 'can', 60); if (!q) return 'cannot reach the can'; press(q); step(0.5); return !!g.bench.part(p.id).near !== was ? 'ok' : 'the can did not move'; };
 export const hold = (label, seconds = 0.3) => { const p = g.bench.parts.find((x) => x.spec.label === label), q = aim(handle(p.id), (h) => h.kind === 'part' && h.id === p.id, 60); if (!q) return `cannot reach ${label}`; fire('pointerdown', q); step(seconds); fire('pointerup', q); step(0.1); return 'ok'; };
@@ -263,4 +263,51 @@ export const catSheet = async (moments = [0, 0.08, 0.15, 0.22, 0.3, 0.5, 0.76, 0
     const c = document.createElement('canvas'); c.width = 480; c.height = 270; c.getContext('2d').drawImage(r.domElement, 0, 0, 480, 270); c.style.cssText = 'width:100%;height:100%;object-fit:contain'; box.append(c);
   }
   g.mood.stretching = null; document.body.append(box);
+};
+// ---- factory ----
+const { stepsFor } = await import('/src/sim/moves.ts');
+/** Walks to a place with the buttons a player has: back to the hall, then the sign. */
+export const walk = (place) => {
+  if (g.floor.place === place) return 'ok';
+  if (!g.floor.far) { document.getElementById('btn-back').click(); step(1.2); }
+  if (place !== 'hall') { const b = document.querySelector(`#spots [data-place="${place}"]`); if (!b || b.hidden) return `no sign for ${place}`; b.click(); step(1.4); }
+  return g.floor.place === place ? 'ok' : `still at ${g.floor.place}`;
+};
+const walkTo = (x) => { const v = g.floor.view, want = g.floor.placeOf(x, 'any'); return g.floor.far || want !== g.floor.place ? walk(want) : 'ok'; };
+const lockAt = () => { const p = part('isolator'); return aim(g.project(g.views.get(p.id).lockAt()), (h) => h.kind === 'lock', 60); };
+/** Solves the job on the bench, or a fresh one, with real clicks and nothing else. Says what could not be done. */
+export const byHand = (n, stopAt = Infinity) => {
+  if (n) job(n);
+  g.hud.hush(); step(1);
+  const tags = tagsNow(), leads = {}, log = [], bad = (s) => { if (s !== 'ok' && s !== true) log.push(`${s} <- ${now}`); };
+  g.job.start.wires.forEach((w) => { leads[w.tag] = g.bench.wires.find((q) => q.a === end(w.a) && q.b === end(w.b))?.id; });
+  function end(t) { const [k, pin] = t.split('.'); return `${tags[k]}.${pin}`; }
+  let now = '', i = 0;
+  const dud = new Set(g.bench.parts.filter((p) => p.failed).map((p) => p.id));
+  for (const { act: m, words } of stepsFor(g.job, g.faults)) {
+    if (i++ >= stopAt) break;
+    now = `${i} ${words.slice(0, 50)}`;
+    const reach = (t) => bad(walkTo(g.terminalAt(end(t)).x));
+    const touch = (t) => { reach(t); const q = aim(terminal(end(t)), (h) => h.kind === 'terminal' && h.id === end(t), 24); if (!q) { log.push(`cannot point at ${t} <- ${now}`); return; } press(q); };
+    if ('power' in m) { bad(walk('panel')); mainSwitch(m.power, 1); if (part('isolator').closed !== m.power) log.push(`isolator would not turn <- ${now}`); }
+    else if ('lock' in m) { bad(walk('panel')); const q = lockAt(); if (!q) log.push(`cannot reach the lock <- ${now}`); else press(q); step(0.6); if (!!part('isolator').locked !== m.lock) log.push(`lock did not move <- ${now}`); }
+    else if ('push' in m) { bad(walk('panel')); const id = tags[m.push], q = aim(handle(id), (h) => h.kind === 'part' && h.id === id, 70); if (!q) log.push(`cannot push <- ${now}`); else if (m.in) { fire('pointerdown', q); step(0.5); if (!g.bench.part(id).pressed) log.push(`not pushed in <- ${now}`); fire('pointerup', q); step(0.2); } }
+    else if ('probe' in m || 'task' in m) {
+      const t = 'task' in m ? g.job.tasks.find((q) => q.id === m.task) : null, mode = t ? t.mode : m.probe;
+      if (m.red) { reach(m.red); if (g.bench.meter.mode !== mode && dial(mode) !== mode) log.push(`dial <- ${now}`); key('2'); touch(m.red); key('3'); touch(m.black); key('1'); step(1.2); log.push(`${mode} ${m.red} ${m.black}: ${g.bench.reading().text} ${g.bench.reading().unit}`); }
+      if (t && !g.readings.has(t.id)) log.push(`task ${t.id} not taken`);
+    }
+    else if ('lift' in m) { for (const c of ['red', 'black']) { const t = g.bench.meter[c]; if (t) { bad(walkTo(g.terminalAt(t).x)); key(c === 'red' ? '2' : '3'); step(0.1); if (g.bench.meter[c]) click(terminal(t), 2); key('1'); } } if (g.bench.meter.red || g.bench.meter.black) log.push(`probes still on <- ${now}`); }
+    else if ('remove' in m) { const w = g.bench.wires.find((q) => q.id === leads[m.remove]); if (w) { bad(walkTo(Math.min(g.terminalAt(w.a).x, g.terminalAt(w.b).x))); if (pull(w.a) !== true && g.bench.wires.some((q) => q.id === w.id)) log.push(`could not pull ${m.remove}`); } }
+    else if ('wire' in m) { const n0 = g.bench.wires.length; touch(m.wire[0]); touch(m.wire[1]); if (g.bench.wires.length !== n0 + 1) log.push(`no wire ${m.wire}: ${said()}`); else if (m.tag) leads[m.tag] = g.bench.wires.at(-1).id; }
+    else if ('swap' in m) { bad(walkTo(g.bench.part(tags[m.swap]).x)); const old = tags[m.swap], how = onto(m.part, old); if (how !== 'ok') log.push(`${how} ${m.swap}`); tags[m.swap] = g.bench.parts.at(-1).id; if (g.bench.part(old)) log.push(`old ${m.swap} is still there: ${said()}`); }
+    else if ('fit' in m) { bad(walkTo(m.spare.kind === 'bearing' ? 26 : g.bench.part(tags[m.fit]).x)); const how = onto(m.spare, tags[m.fit]); if (how !== 'ok') log.push(`${how} ${JSON.stringify(m.spare)}`); }
+    else if ('knob' in m) { bad(walkTo(g.bench.part(tags[m.knob]).x)); bad(knob(tags[m.knob], m.to)); }
+    else if ('load' in m) { bad(walk('plc')); bad(program(m.program)); }
+    else if ('jam' in m) { bad(walk('drive')); log.push(spot(tags[m.jam], 'jam')); }
+    else if ('tension' in m) { bad(walk('motor')); const p = () => g.bench.part(tags[m.tension]); for (let k = 0; k < 12 && Math.abs((p().fit?.tension ?? 0) - m.to) > 0.001; k++) spot(p().id, 'screw', (p().fit?.tension ?? 0) < m.to ? 0 : 2); if (Math.abs((p().fit?.tension ?? 0) - m.to) > 0.001) log.push(`tension ${p().fit?.tension}`); }
+    else if ('test' in m) { log.push(JSON.stringify(test())); }
+    if (g.bench.parts.some((p) => p.failed && !dud.has(p.id))) { log.push(`something failed <- ${now}`); break; }
+  }
+  return { job: g.job.id, faults: g.faults.map((f) => f.fault.id), log, stars: g.attempt.stars?.(), clock: Math.round(g.clock) };
 };
