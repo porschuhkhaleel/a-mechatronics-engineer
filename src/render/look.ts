@@ -51,6 +51,8 @@ export const PAINT = {
   charcoal: f(0x34353a, 'plastic'), black: f(0x1e1d1f, 'plastic'), ochre: f(0xa57a2c, 'rubber'), ivory: f(0xc9bd9f, 'plastic'),
   rubber: f(0x26262a, 'rubber'), paper: f(0xd8ceb4, 'paper'), card: f(0xa48a62, 'paper'), book: f(0x34485a, 'cloth'),
   mug: f(0xb9b2a0, 'plastic'),
+  // things to decorate the desk with
+  cactus: f(0x4d7a48, 'rubber'), clayPot: f(0x9a5638, 'matte'), moss: f(0x3f5a40, 'cloth'), snow: f(0xd9dde0, 'matte'), gold: f(0xd2a03c, 'metal'),
   skin: f(0xb07d5d, 'skin'), knuckle: f(0x9a6349, 'skin'), nail: f(0xcfa68c, 'plastic'),
   profSkin: f(0xd6a688, 'skin'), profShade: f(0xa2735d, 'skin'), profLip: f(0x8a5548, 'skin'), hair: f(0x857d74, 'fur'), hairLight: f(0xb3ada3, 'fur'),
   // Berta: headscarf, checked shirt, dungarees
@@ -61,7 +63,7 @@ export const PAINT = {
   gloveLeather: f(0xa8763f, 'cloth'), gloveBlue: f(0x4478b8, 'rubber'), duck: f(0xe2b62a, 'plastic'), beak: f(0xc9642a, 'plastic'), tin: f(0x8d9a9c, 'metal'),
   shirt: f(0x5f7080, 'cloth'), shirtDark: f(0x4c5b69, 'cloth'), coat: f(0xb9b5a6, 'cloth'), coatShade: f(0x98947f, 'cloth'), tie: f(0x5b2a2c, 'cloth'), collar: f(0x8b9aa6, 'cloth'),
   // Mozi: charcoal grey, not black, with soft tabby shading
-  catCoat: f(0x5b5b62, 'fur'), catDark: f(0x3b3b42, 'fur'), catWhite: f(0xe4dfd4, 'fur'), catPink: f(0xd08a86, 'skin'), catEar: f(0x9a736e, 'skin'), catEye: f(0xbccb4a, 'plastic'), tongue: f(0xd4736f, 'skin'),
+  catCoat: f(0x5b5b62, 'fur'), catDark: f(0x3b3b42, 'fur'), catWhite: f(0xe4dfd4, 'fur'), catPink: f(0xd08a86, 'skin'), catEar: f(0x9a736e, 'skin'), catEye: f(0xbccb4a, 'plastic'), tongue: f(0xd4736f, 'skin'), catMouth: f(0x4a1f22, 'matte'),
   biscuit: f(0xa9743c, 'matte'), jarRim: f(0x8fa39d, 'plastic'),
 } satisfies Record<string, Finish>;
 

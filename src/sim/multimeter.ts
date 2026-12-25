@@ -2,6 +2,8 @@ import { MULTIMETER as M, TEN_AMP } from '../content/partsData';
 import { solve, type Element, type Solution } from './solver';
 
 export type MeterMode = 'off' | 'dcv' | 'acv' | 'ohm' | 'cont' | 'ma' | 'amp';
+/** What is printed on the dial. */
+export const formatMode = (mode: MeterMode) => ({ off: 'OFF', dcv: 'V=', acv: 'V~', ohm: 'Ω', cont: 'the beeper', ma: 'mA=', amp: '10A=' })[mode];
 export const METER_MODES: MeterMode[] = ['off', 'dcv', 'acv', 'ohm', 'cont', 'ma', 'amp'];
 
 export interface Meter {

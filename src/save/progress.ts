@@ -1,3 +1,6 @@
+import type { Decor } from '../content/decor';
+import { cleanDecor } from './decor';
+
 /** What the player has done so far. Kept in this browser, and in a file if they ask for one. */
 export type Stars = [diagnosis: boolean, parts: boolean, safety: boolean];
 export interface JobRecord { stars: Stars; plays: number; /** Fault ids of the last round, so a replay brings something else. */ faults?: string[] }
@@ -73,12 +76,12 @@ export function use(p: Progress, item: { id: string; kind: string }, all: { id: 
 }
 export const starCount = (p: Progress) => Object.values(p.jobs).reduce((n, j) => n + j.stars.filter(Boolean).length, 0);
 
-export const exportSave = (progress: Progress, notes: string) => JSON.stringify({ game: GAME, version: 1, ...progress, notes }, null, 2);
+export const exportSave = (progress: Progress, notes: string, decor?: Decor) => JSON.stringify({ game: GAME, version: 1, ...progress, notes, decor }, null, 2);
 /** Null when the text is not one of our save files. */
-export function importSave(text: string): { progress: Progress; notes: string } | null {
+export function importSave(text: string): { progress: Progress; notes: string; decor: Decor | null } | null {
   try {
     const raw: unknown = JSON.parse(text);
     if (!isObject(raw) || raw.game !== GAME) return null;
-    return { progress: clean(raw), notes: typeof raw.notes === 'string' ? raw.notes : '' };
+    return { progress: clean(raw), notes: typeof raw.notes === 'string' ? raw.notes : '', decor: isObject(raw.decor) ? cleanDecor(raw.decor) : null };
   } catch { return null; }
 }

@@ -116,3 +116,5 @@ places where the simulation is simpler than real life. It grows with each milest
 - Parts are drawn far larger than life. Leads drape over the battery and the switch, but pass
   through small parts and each other.
 - A lit LED throws light on its surroundings, but only the desk lamp casts shadows.
+- "Solve it for me" knows which fault the board has. It shows the readings that prove it, but it does not search the way
+  a technician would.

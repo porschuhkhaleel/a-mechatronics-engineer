@@ -38,6 +38,8 @@ export class Ladder {
   close() { if (!this.isOpen) return; this.isOpen = false; this.box.hidden = true; this.on.close(); }
   /** Another program is in the PLC now, for instance after an undo. */
   follow(program: Rung[]) { if (!this.isOpen || same(program, this.loaded)) return; const untouched = !this.changed; this.loaded = program; if (untouched) this.draft = copy(program); this.draw(); }
+  /** Shows a program being written, before it is loaded. */
+  preview(program: Rung[]) { this.draft = copy(program); this.pick = null; this.draw(); const list = this.box.querySelector('.rungs'); if (list) list.scrollTop = list.scrollHeight; }
   get width() { return this.isOpen ? this.box.offsetWidth : 0; }
   get changed() { return !same(this.draft, this.loaded); }
 

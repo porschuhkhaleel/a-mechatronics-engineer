@@ -22,6 +22,7 @@ export class Sound {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     this.apply();
   }
+  get ready() { return this.ctx?.state === 'running'; }
   setVolume(volume: number, muted: boolean) { this.volume = volume; this.muted = muted; this.apply(); }
   private apply() { if (this.out && this.ctx) this.out.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.02); }
 

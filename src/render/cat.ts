@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import type { CatMood } from '../game/catMood';
+import type { CatMood, Stretch } from '../game/catMood';
 import { TREAT_SECONDS } from '../game/catMood';
 import { Clay } from './clay';
 import { normalAt, type Hand, type Surface } from './hands';
-import { HAND_FONT, PAINT, PRINT } from './look';
-import { Sculpt, age, card, dress, ease, paint, setHot } from './sculpt';
+import { HAND_FONT, PAINT, PRINT, solid } from './look';
+import { SHADOW_LAYER, Sculpt, age, card, dress, ease, paint, setHot } from './sculpt';
 
 /** Back corner by the lamp: clear of the shelf, the mat and the meter. */
 export const CAT_AT = { x: 6.75, z: -3.6 };
@@ -18,6 +18,12 @@ const tabby = (colour: THREE.Color, band: number, amount: number) => {
   if (colour.r > 0.25) return; // white fur
   colour.lerp(stripe, soft(Math.sin(band), 0.1, 0.9) * amount);
 };
+
+/** Her joints, for the rare occasions on which she uses them: the hips, the back, and both front legs down to the paw. */
+const HIPS = new THREE.Vector3(0, 0.75, -0.3), SHOULDER = new THREE.Vector3(0.2, 1.25, 0.15), PAW = new THREE.Vector3(0.19, 0.1, 0.62);
+const LEG = PAW.clone().sub(SHOULDER).setX(0).length(), LEAN = Math.atan2(PAW.z - SHOULDER.z, SHOULDER.y - PAW.y);
+/** In, hold, out again. */
+const swell = (done: number) => soft(done, 0, 0.28) * (1 - soft(done, 0.72, 1));
 
 /** One fish-shaped biscuit. */
 export function treatModel(): THREE.Mesh {
@@ -34,6 +40,11 @@ export class Mozi {
   private lids: THREE.Mesh[] = [];
   private tail = new THREE.Group();
   private tongue: THREE.Mesh;
+  /** Open wide, for a yawn. */
+  private mouth: THREE.Mesh;
+  private hips = new THREE.Bone();
+  private back = new THREE.Bone();
+  private legs = [new THREE.Bone(), new THREE.Bone()];
   private open = 0.5;
   private blink = 4;
   private twitch = 3;
@@ -48,7 +59,9 @@ export class Mozi {
     this.group.add(this.body);
     this.body.add(this.buildBody());
     this.head.position.set(0, 2.02, 0.2);
-    this.body.add(this.head);
+    const neck = new THREE.Group(); // the head keeps its own coordinates and goes wherever the back goes
+    neck.position.copy(HIPS).negate(); neck.add(this.head);
+    this.back.add(neck);
     this.head.add(this.buildHead());
 
     for (const side of [-1, 1]) {
@@ -79,7 +92,9 @@ export class Mozi {
 
     this.tongue = new Sculpt().ball(0.06, PAINT.tongue, { s: [0.85, 1.1, 0.4] }).mesh({ shadow: false, rim: false });
     this.tongue.visible = false;
-    this.head.add(this.tongue, this.buildWhiskers());
+    this.mouth = new Sculpt().ball(0.1, PAINT.catMouth, { s: [0.95, 1, 0.55] }).ball(0.055, PAINT.tongue, { p: [0, -0.045, 0.03], s: [0.95, 0.7, 0.6] }).mesh({ shadow: false, rim: false });
+    this.mouth.visible = false;
+    this.head.add(this.tongue, this.mouth, this.buildWhiskers());
 
     this.tail.position.set(0.5, 0.17, 0.72);
     this.tail.add(new Clay().limb([0, 0, 0], [-0.3, 0.0, 0.14], 0.135, 0.125, coat).limb([-0.3, 0, 0.14], [-0.56, 0.03, 0.12], 0.125, 0.07, dark, { blend: 0.08 }).mesh(0.045, { rim: false }));
@@ -107,12 +122,53 @@ export class Mozi {
       // tail, coming round her right side
       .limb([0.1, 0.18, -0.95], [0.62, 0.16, -0.62], 0.17, 0.155, coat, { blend: 0.08 }).limb([0.62, 0.16, -0.62], [0.82, 0.15, 0.1], 0.155, 0.145, coat, { blend: 0.08 }).limb([0.82, 0.15, 0.1], [0.5, 0.17, 0.72], 0.145, 0.135, coat, { blend: 0.08 });
     for (const [x, y, dx] of [[-0.12, 1.66, -0.05], [0.1, 1.62, 0.05], [-0.02, 1.5, 0.01], [-0.1, 1.32, -0.04], [0.1, 1.28, 0.03], [0, 1.12, 0]]) c.limb([x, y, 0.45], [x + dx, y - 0.2, 0.55], 0.075, 0.012, white, { blend: 0.05 }); // chest tufts
-    return c.mesh(0.062, { rim: false }, (p, colour) => {
+    return this.rig(c.geometry(0.062, (p, colour) => {
       if (p.z > 0.3 && p.y > 0.85 && p.y < 1.95) colour.lerp(chalk, 1 - soft(Math.abs(p.x), 0.17, 0.25)); // one clean bib
       tabby(colour, p.y * 9 + Math.abs(p.x) * 5 - p.z * 3 + Math.sin(p.z * 6) * 0.6, 0.75);
       // toes
       if (p.y < 0.16 && p.z > 0.74) for (const x of [-0.245, -0.19, -0.135, 0.135, 0.19, 0.245]) colour.multiplyScalar(1 - 0.4 * Math.max(0, 1 - Math.abs(p.x - x) / 0.016));
-    });
+    }));
+  }
+
+  /** Puts the joints into her body: feet and tail stay, everything else follows its nearest bone. */
+  private rig(geo: THREE.BufferGeometry) {
+    const pos = geo.attributes.position, index = new Uint16Array(pos.count * 4), weight = new Float32Array(pos.count * 4), p = new THREE.Vector3();
+    const line = new THREE.Line3(), near = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i);
+      const side = p.x < 0 ? 0 : 1, s = side ? 1 : -1;
+      line.start.set(s * SHOULDER.x, SHOULDER.y, SHOULDER.z); line.end.set(s * PAW.x, PAW.y, PAW.z);
+      const leg = (1 - soft(line.closestPointToPoint(p, true, near).distanceTo(p), 0.2, 0.34)) * (1 - soft(p.y, 0.8, 1.3));
+      const back = soft(p.y, 0.5, 1.25) * (1 - leg), hips = soft(p.y, 0.12, 0.6) * (1 - leg - back);
+      index.set([0, 1, 2, 3 + side], i * 4);
+      weight.set([1 - leg - back - hips, hips, back, leg], i * 4);
+    }
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(index, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weight, 4));
+    const root = new THREE.Bone(), skin = new THREE.SkinnedMesh(geo, solid);
+    this.hips.position.copy(HIPS);
+    this.legs.forEach((l, i) => l.position.set(i ? SHOULDER.x : -SHOULDER.x, SHOULDER.y, SHOULDER.z).sub(HIPS));
+    root.add(this.hips); this.hips.add(this.back); this.back.add(...this.legs);
+    skin.add(root); skin.updateMatrixWorld(true);
+    skin.bind(new THREE.Skeleton([root, this.hips, this.back, ...this.legs]));
+    skin.frustumCulled = false; skin.layers.enable(SHADOW_LAYER);
+    // The pointer feels her sitting shape, which is much cheaper than the bent one.
+    skin.raycast = () => {};
+    const shape = new THREE.Mesh(geo, solid); shape.visible = false;
+    const both = new THREE.Group(); both.add(skin, shape);
+    return both;
+  }
+
+  /** Bends her for a stretch. Her front paws stay on the desk, except the one she reaches out with. */
+  private pose(stretch: { kind: Stretch; done: number } | null, time: number, calm: boolean) {
+    const s = stretch ? swell(stretch.done) * (calm ? 0.45 : 1) : 0, bow = stretch?.kind === 'bow' ? s : 0, reach = stretch?.kind === 'reach' ? s : 0;
+    const shiver = calm ? 0 : Math.max(0, s - 0.9) * 10 * Math.sin(time * 34) * 0.008;
+    this.hips.position.set(0, HIPS.y + bow * 0.42, HIPS.z - bow * 0.16);
+    this.back.rotation.x = bow * 1.22 - reach * 0.2 + shiver;
+    const shoulder = SHOULDER.clone().sub(HIPS).applyAxisAngle(new THREE.Vector3(1, 0, 0), this.back.rotation.x).y + this.hips.position.y;
+    const down = LEAN - Math.acos(THREE.MathUtils.clamp((shoulder - PAW.y) / LEG, 0, 1)) - this.back.rotation.x;
+    this.legs.forEach((l, i) => { l.rotation.x = down - (i ? 0 : reach * 0.95); l.rotation.z = i ? 0 : reach * 0.1; });
+    return { bow, reach };
   }
 
   private buildHead() {
@@ -198,12 +254,19 @@ export class Mozi {
     for (let i = 0; i < 6; i++) { const d = surface.distance(p); if (Math.abs(d) < 0.01) break; p.addScaledVector(normalAt(surface, p, n), -d); }
     return p;
   }
+  /** Where the hand is during a stroke that starts on her crown and ends low on her side. True while it touches her. */
+  petSpot(along: number, lift: number, surface: Surface, out: THREE.Vector3) {
+    this.group.localToWorld(out.set(THREE.MathUtils.lerp(-0.05, 0.3, along), THREE.MathUtils.lerp(2.75, 0.75, along), 0));
+    this.strokeSpot(out, surface);
+    out.y += lift * 0.75; out.x += lift * 0.35; out.z += lift * 0.3;
+    return lift < 0.03;
+  }
   above(out: THREE.Vector3) { return this.head.localToWorld(out.set(0, 1.25, 0)); }
   hoverJar(hot: boolean) { if (hot !== this.jarHot) { this.jarHot = hot; setHot(this.jar, hot); } }
 
   /** @param hand the hand touching her, or null */
   update(dt: number, time: number, mood: CatMood, touching: Hand | null, look: THREE.Vector3, calm: boolean) {
-    const { comfort, phase } = mood, move = calm ? 0 : 1;
+    const { comfort, phase, stretch } = mood, move = calm ? 0 : 1, { bow, reach: out } = this.pose(stretch, time, calm), yawn = stretch ? soft(stretch.done, 0.3, 0.45) * (1 - soft(stretch.done, 0.6, 0.74)) : 0;
     const breath = Math.sin(time * (1.5 - comfort * 0.4));
     this.body.scale.set(1 + breath * 0.006 * move, 1 + breath * 0.004 * move, 1 + breath * 0.009 * move);
 
@@ -217,8 +280,9 @@ export class Mozi {
     if (phase === 'sniff') { forward = 0.1; pitch = 0.05 + Math.sin(time * 24) * 0.022 * move; }
     if (phase === 'eat') { forward = 0.04; pitch = 0.16 + Math.sin(time * 15) * 0.05 * (move || 0.3); }
     if (phase === 'lick') pitch = -0.1;
+    pitch += -bow * 1.45 - out * 0.3;
     const slow = phase === 'calm' ? 3 : 9;
-    this.head.rotation.y = ease(this.head.rotation.y, phase === 'calm' ? yaw : 0, slow, dt);
+    this.head.rotation.y = ease(this.head.rotation.y, phase === 'calm' && !stretch ? yaw : 0, slow, dt);
     this.head.rotation.x = ease(this.head.rotation.x, pitch, slow + 5, dt);
     this.head.rotation.z = ease(this.head.rotation.z, hand ? -reach * 0.2 : comfort * 0.06, 4, dt);
     this.head.position.z = ease(this.head.position.z, 0.2 + forward, 8, dt);
@@ -228,7 +292,7 @@ export class Mozi {
     if (this.blink < 0) this.blink = 3.5 + Math.random() * 5;
     if (this.twitch < 0) this.twitch = 2.5 + Math.random() * 6;
     if (this.flick < 0) this.flick = 4 + Math.random() * 5;
-    const want = this.blink < 0.5 ? 0 : phase === 'sniff' ? 0.75 : phase === 'eat' ? 0.25 : mood.eyes; // a slow blink, because she trusts you
+    const want = this.blink < 0.5 || bow + out > 0.3 ? 0 : phase === 'sniff' ? 0.75 : phase === 'eat' ? 0.25 : mood.eyes; // a slow blink, because she trusts you
     this.open = ease(this.open, want, 8, dt);
     for (const l of this.lids) l.rotation.x = 0.5 - this.open * 1.14;
     this.ears.forEach((e, i) => {
@@ -236,12 +300,14 @@ export class Mozi {
       // An ear under a hand folds down and out, measured from where it would stand.
       const near = touching ? touching.reach(this.head.localToWorld(new THREE.Vector3(side * 0.36, 0.95, 0.02))) : 1;
       const fold = this.folded[i] = ease(this.folded[i], 1 - soft(near, 0.02, 0.3), 12, dt);
-      e.rotation.x = -0.06 - fold * 0.35;
+      e.rotation.x = -0.06 - fold * 0.35 - (bow + out) * 0.5;
       e.rotation.y = side * (0.25 + comfort * 0.35) + tw;
       e.rotation.z = -side * (0.24 + comfort * 0.16 + fold * 0.95);
     });
     this.tail.rotation.y = calm ? 0 : Math.sin(Math.min(Math.max(1.4 - this.flick, 0), 1.4) / 1.4 * Math.PI * 2) * -0.22;
 
+    this.mouth.visible = yawn > 0.02;
+    this.mouth.position.set(0, 0.105 - yawn * 0.03, 0.47); this.mouth.scale.set(0.6 + yawn * 0.4, Math.max(0.05, yawn), 1);
     this.tongue.visible = phase === 'lick';
     if (phase === 'lick') {
       const lap = Math.abs(Math.sin(done * Math.PI * 2)); // two laps, up over the nose

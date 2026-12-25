@@ -67,7 +67,7 @@ describe('damaged or foreign save data does no harm', () => {
 describe('export and import', () => {
   test('a save file brings back progress and notes', () => {
     const p = recordJob(freshProgress(), 'student-1', [true, false, true]);
-    expect(importSave(exportSave(p, 'my "notes"\nمرحبا'))).toEqual({ progress: p, notes: 'my "notes"\nمرحبا' });
+    expect(importSave(exportSave(p, 'my "notes"\nمرحبا'))).toEqual({ progress: p, notes: 'my "notes"\nمرحبا', decor: null });
   });
   test.each(['', 'hello', '{}', '{"game":"something else","jobs":{}}', '[1,2]'])('refuses %j', (text) => expect(importSave(text)).toBeNull());
 });

@@ -5,6 +5,7 @@ import { boardModel } from './boardView';
 import { FONT, HAND_FONT, LIGHT, PAINT, PRINT, deskMaterial } from './look';
 import { CAT_AT, JAR_AT } from './cat';
 import { FOOTPRINT, PartView } from './partViews';
+import { DecorView } from './decor';
 import { DESK, Sculpt, age, card, ease, paint, setHot } from './sculpt';
 
 /** The area where parts may be placed. */
@@ -21,7 +22,7 @@ const RESTING: [number, number, number, number][] = [
   [CAT_AT.x + 0.05, CAT_AT.z - 0.05, 1.3, 1.35], [JAR_AT.x, JAR_AT.z, 0.65, 0.6],
 ];
 
-function deskTexture() {
+function deskTexture(mat: { base: string; worn: string } = { base: PRINT.mat, worn: 'rgba(43,68,55,0.4)' }) {
   const w = 1960, h = Math.round((w * (DESK.maxZ - DESK.minZ)) / (DESK.maxX - DESK.minX));
   return paint(w, h, (g) => {
     const U = w / (DESK.maxX - DESK.minX);
@@ -67,14 +68,14 @@ function deskTexture() {
     const x0 = px(MAT.minX - 0.25), x1 = px(MAT.maxX + 0.25), y0 = pz(MAT.minZ - 0.2), y1 = pz(MAT.maxZ + 0.2);
     const quad = (o: number) => { g.beginPath(); g.moveTo(x0 + 7 - o, y0 - o); g.lineTo(x1 - 3 + o, y0 + 6 - o); g.lineTo(x1 + 6 + o, y1 - 4 + o); g.lineTo(x0 - 5 - o, y1 + o); g.closePath(); };
     g.save(); g.shadowColor = 'rgba(0,0,0,0.75)'; g.shadowBlur = 16; g.shadowOffsetX = -5; g.shadowOffsetY = 7;
-    quad(0); g.fillStyle = PRINT.mat; g.fill(); g.restore();
+    quad(0); g.fillStyle = mat.base; g.fill(); g.restore();
     g.save(); quad(0); g.clip();
     for (let i = 0; i < 26; i++) blot(rnd(MAT.minX, MAT.maxX), rnd(MAT.minZ, MAT.maxZ), rnd(60, 230), rnd() > 0.45 ? 'rgba(128,150,120,0.05)' : 'rgba(10,18,12,0.09)');
     g.strokeStyle = PRINT.matLine;
     for (let i = 0, x = x0; x < x1; x += U / 2, i++) { g.lineWidth = i % 2 ? 0.8 : 1.6; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
     for (let i = 0, y = y0; y < y1; y += U / 2, i++) { g.lineWidth = i % 2 ? 0.8 : 1.6; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); }
     // rubbed-out patches where everybody works, knife cuts, solder splashes
-    for (let i = 0; i < 9; i++) blot(rnd(-3, 3), rnd(-0.5, 3), rnd(40, 110), 'rgba(43,68,55,0.4)');
+    for (let i = 0; i < 9; i++) blot(rnd(-3, 3), rnd(-0.5, 3), rnd(40, 110), mat.worn);
     for (let i = 0; i < 48; i++) { const x = rnd(x0, x1), y = rnd(y0, y1), a = rnd(-0.5, 0.5) + (i % 3 ? 0 : 1.5), n = rnd(20, 170); g.strokeStyle = i % 4 ? 'rgba(8,14,10,0.42)' : 'rgba(170,190,164,0.2)'; g.lineWidth = rnd(0.6, 1.6); g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * n, y + Math.sin(a) * n); g.stroke(); }
     for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(176,178,172,0.55)'; g.beginPath(); g.ellipse(rnd(x0, x1), rnd(y0, y1), rnd(1.5, 4), rnd(1.5, 3), rnd(0, 3), 0, 7); g.fill(); }
     blot(3.7, 3.3, 20, 'rgba(10,8,6,0.75)'); blot(-1.9, -1.5, 13, 'rgba(10,8,6,0.65)');
@@ -217,8 +218,10 @@ export class Room {
   private wall!: THREE.MeshBasicMaterial;
   private walls: Record<string, THREE.Texture> = {};
   private supplyNote!: THREE.Mesh;
-  /** Things bought for the desk. */
-  readonly trinkets: Record<string, THREE.Object3D> = {};
+  /** What the player has put on the wall and on the desk. */
+  decor!: DecorView;
+  private desk!: THREE.MeshPhongMaterial;
+  private matId = 'green';
   readonly group = new THREE.Group();
   readonly bins: Bin[] = [];
   readonly ticket = new THREE.Group();
@@ -249,7 +252,7 @@ export class Room {
   /** Fills the drawers, writes the ticket and sets out the breadboard for a job. */
   setJob(shelf: PartSpec[], title: string, stamp: string, place: Place, options: { board: boolean; blankLabels: boolean }) {
     this.wall.map = this.walls[place.id] ??= place.id === 'student' ? wallTexture() : place.id === 'intern' ? workshopTexture() : controlLabTexture();
-    this.supplyNote.visible = place.id === 'student';
+    this.supplyNote.visible = place.id === 'student'; this.decor.setRoom(place.id);
     for (const b of this.bins.splice(0)) {
       b.group.removeFromParent();
       b.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.name !== 'rim') { m.geometry.dispose(); (m.material as THREE.MeshLambertMaterial).map?.dispose(); } });
@@ -259,16 +262,19 @@ export class Room {
     this.drawTicket(title, stamp, place);
   }
 
+  setMat(mat: { id: string; base: string; worn: string }) {
+    if (mat.id === this.matId) return;
+    this.matId = mat.id; this.desk.map?.dispose(); this.desk.map = deskTexture(mat);
+  }
   /** Only for looks: a duck and a tin robot. */
   private buildTrinkets() {
     const duck = new Clay().ball([0, 0.3, 0], [0.42, 0.28, 0.34], PAINT.duck).ball([-0.34, 0.44, 0], [0.16, 0.13, 0.12], PAINT.duck, { blend: 0.1 }).ball([0.22, 0.68, 0], 0.23, PAINT.duck, { blend: 0.06 }).limb([0.4, 0.66, 0], [0.55, 0.64, 0], 0.075, 0.05, PAINT.beak, { blend: 0.02 }).ball([0.0, 0.36, 0.3], [0.22, 0.13, 0.07], PAINT.duck, { blend: 0.03 }).mesh(0.045);
     const eyes = new Sculpt().ball(0.035, PAINT.black, { p: [0.33, 0.76, 0.17] }).ball(0.035, PAINT.black, { p: [0.33, 0.76, -0.17] }).mesh({ rim: false });
-    duck.add(eyes); duck.position.set(-5.72, 0, -2.35); duck.rotation.y = -0.75; duck.scale.setScalar(0.95);
+    duck.add(eyes); duck.scale.setScalar(0.95);
     const s = new Sculpt().box(0.56, 0.62, 0.36, PAINT.tin, { p: [0, 0.72, 0] }, 0.05).box(0.44, 0.34, 0.32, PAINT.tin, { p: [0.02, 1.24, 0], r: [0, 0, 0.05] }, 0.04).box(0.3, 0.2, 0.02, PAINT.oxblood, { p: [0, 0.76, 0.185] }, 0.01).cyl(0.02, 0.02, 0.22, PAINT.steel, { p: [0.06, 1.5, 0], r: [0, 0, -0.2] }, 6).ball(0.05, PAINT.duck, { p: [0.09, 1.62, 0] });
     for (const x of [-1, 1]) s.box(0.17, 0.4, 0.2, PAINT.darkSteel, { p: [x * 0.15, 0.24, 0] }, 0.03).box(0.21, 0.1, 0.32, PAINT.oxblood, { p: [x * 0.15, 0.06, 0.04] }, 0.03).rod([[x * 0.3, 0.92, 0], [x * 0.44, 0.76, 0.06], [x * 0.42, 0.56, 0.16]], 0.05, PAINT.steel).cyl(0.055, 0.055, 0.04, PAINT.duck, { p: [x * 0.1 + 0.02, 1.28, 0.17], r: [1.57, 0, 0] }, 12).cyl(0.022, 0.022, 0.05, PAINT.black, { p: [x * 0.1 + 0.02, 1.28, 0.18], r: [1.57, 0, 0] }, 8);
-    const robot = s.mesh(); robot.position.set(-9.05, 0, 0.85); robot.rotation.y = 0.55;
-    Object.assign(this.trinkets, { duck, robot });
-    for (const o of [duck, robot]) { o.visible = false; this.group.add(o); }
+    const robot = s.mesh();
+    this.decor = new DecorView({ duck, robot }); this.group.add(this.decor.group);
   }
 
   private label(w: number, h: number, pos: [number, number, number], rot: [number, number, number], pw: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, opts = {}) {
@@ -280,7 +286,7 @@ export class Room {
   }
 
   private buildShell(shadow: THREE.Texture) {
-    const desk = new THREE.Mesh(new THREE.PlaneGeometry(DESK.maxX - DESK.minX, DESK.maxZ - DESK.minZ), deskMaterial(deskTexture(), shadow));
+    const desk = new THREE.Mesh(new THREE.PlaneGeometry(DESK.maxX - DESK.minX, DESK.maxZ - DESK.minZ), (this.desk = deskMaterial(deskTexture(), shadow)));
     desk.rotation.x = -Math.PI / 2;
     desk.position.set((DESK.minX + DESK.maxX) / 2, 0, (DESK.minZ + DESK.maxZ) / 2);
     const wall = card(46, 14.4, (this.walls.student = wallTexture()), { unlit: true });

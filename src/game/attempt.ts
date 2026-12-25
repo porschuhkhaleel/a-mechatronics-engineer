@@ -8,6 +8,8 @@ export class Attempt {
   private lost = 0;
   private live = 0;
   private toldAnswer = false;
+  /** Somebody else's hands did the work, while the player watched. */
+  watched = false;
 
   get partsLost() { return this.lost; }
   /** What has to be paid for: burnt parts, and spares built into a machine. */
@@ -22,5 +24,5 @@ export class Attempt {
   /** The first report is the one that counts. */
   reported(allRight: boolean) { this.diagnosis ??= allRight && !this.toldAnswer; }
 
-  stars(): Stars { return [this.diagnosis === true, this.lost === 0, this.live === 0]; }
+  stars(): Stars { return this.watched ? [false, false, false] : [this.diagnosis === true, this.lost === 0, this.live === 0]; }
 }

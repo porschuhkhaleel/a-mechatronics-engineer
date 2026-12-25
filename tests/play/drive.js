@@ -100,6 +100,19 @@ export const lesson = () => {
   step(4);
   return { seen, dialog: dialog(), box: document.querySelector('dialog[open]')?.textContent.slice(0, 260) };
 };
+/** Lets "Solve it for me" do the job and reports how it went. Stops at a step if asked to. */
+export const watch = (n, until = Infinity) => {
+  if (n) job(n);
+  g.solveForMe();
+  const words = [], lost = [];
+  let t = 0, shown = -2;
+  while (g.demo && !g.demo.done && t < 400 && g.demo.index < until) {
+    step(0.25); t += 0.25;
+    if (g.demo && g.demo.index !== shown) { shown = g.demo.index; words.push(`${Math.round(t)}s ${g.demo.step?.words.slice(0, 60) ?? 'end'}`); }
+  }
+  for (const p of g.bench.parts) if (p.failed) lost.push(p.spec.kind);
+  return { job: g.job.id, seconds: Math.round(t), done: !!g.demo?.done, works: g.works, celebrated: g.celebrated, lost, readings: [...g.readings.keys()].length, tasks: g.job.tasks?.length ?? 0, words };
+};
 // ---- control lab ----
 const handle = (id) => { const v = g.views.get(id); return g.project(v.lab.handle.clone().applyMatrix4(v.group.matrixWorld)); };
 export const knob = (id, to) => { const q = aim(handle(id), (h) => h.kind === 'knob' && h.id === id, 70); if (!q) return 'cannot reach the knob'; for (let i = 0; i < 40 && Math.abs(g.bench.part(id).set - to) > 0.001; i++) press(q, g.bench.part(id).set < to ? 0 : 2); return Math.abs(g.bench.part(id).set - to) < 0.001 ? 'ok' : `stuck at ${g.bench.part(id).set}`; };
@@ -165,7 +178,7 @@ export const list = () => [...document.querySelectorAll('#tasks li')].map((l) =>
 export const file = (right = true) => {
   const box = document.getElementById('report-box');
   g.report.questions.forEach((q, i) => { const k = q.options.findIndex((o) => !!o.right === right); box.querySelectorAll('fieldset')[i].querySelectorAll('input')[k].click(); });
-  [...box.querySelectorAll('button')].find((b) => b.textContent === 'File the report').click(); step(0.2);
+  [...box.querySelectorAll('button')].find((b) => b.textContent.endsWith('File the report')).click(); step(0.2);
 };
 /** Wires battery, switch, optional resistor (bin number) and LED into a loop, by clicking. */
 export const build = (resistorBin, ledBin = 0, reversed = false) => {
@@ -193,11 +206,11 @@ export const stroke = (seconds, release = true) => {
   for (let t = 0; t < seconds; t += 1 / 60) { fire('pointermove', { x: c.x + Math.sin(t * 5) * 20, y: c.y + Math.cos(t * 5) * 12 }); step(1 / 60); }
   if (release) fire('pointerup', c);
 };
-/** Strokes Mozi by moving over her at height y without pressing anything; returns the deepest and widest gap seen. */
-export const pet = (seconds, y = 2.2, dx = 0, settle = 0.8) => {
-  const p = g.mozi.group.position, c = at(p.x + dx, y, p.z + 0.35), gaps = [];
-  for (let t = 0; t < seconds; t += 1 / 60) { fire('pointermove', { x: c.x + Math.sin(t * 4) * 16, y: c.y + Math.cos(t * 4) * 10 }); step(1 / 60); if (t > settle) gaps.push(g.right.gap(g.mozi.feel())); }
-  return { min: Math.min(...gaps).toFixed(3), max: Math.max(...gaps).toFixed(3) };
+/** Pets Mozi the way a player does: pointer on her, then F. Returns how close the hand kept to the fur. */
+export const petKey = (seconds = 5) => {
+  move(cat()); const offer = document.getElementById('pet').textContent; key('f'); const gaps = [];
+  for (let t = 0; t < seconds && g.petting; t += 1 / 60) { step(1 / 60); if (g.petting?.on) gaps.push(g.right.gap(g.mozi.feel())); }
+  return { offer, min: Math.min(...gaps).toFixed(3), max: Math.max(...gaps).toFixed(3) };
 };
 /** Right-clicks a wire that ends at this terminal. Returns whether it came out. */
 export const pull = (end) => {

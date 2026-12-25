@@ -6,6 +6,9 @@ full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs fro
 **Status:** milestone 4. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
 fuses, relays, flyback diodes, an H-bridge, belts and bearings) and Junior engineer rank (eight jobs on 24 V: sensors,
 PWM, a PLC with a ladder editor, compressed air, a pick-and-place station), with pay, experience and a tool shop.
+Since then: hotkeys for everything on screen (`src/ui/keys.ts`; every button shows its key), "Solve it for me"
+(`src/sim/moves.ts` works out the steps, `src/game/demo.ts` performs them on the real bench), a picture for the wall and
+things for the desk (`src/content/decor.ts`), and a test page (K) that tries out the main functions without saving anything.
 A first launch starts with two short multimeter tutorials; the Tutorial button brings them back at any time. Mozi the cat is
 pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`).
 
@@ -15,6 +18,10 @@ browser only; Settings can save them to a file and load them again (`src/save`).
 
 Control-lab jobs are judged by a test run: a script in the job that works the buttons on the real bench and checks what
 happens (`src/sim/labJudge.ts`). The PLC is `src/sim/plc.ts`, the air `src/sim/air.ts`, their values `src/content/labData.ts`.
+
+A job solved for the player counts as done but gives no stars and no pay. "Check everything" on the test page solves each
+job with each of its faults out of sight (`src/sim/selfCheck.ts`); the same check runs in `tests/checks.test.ts`. The
+player's picture stays in this browser and is not part of the save file.
 
 A job is one entry in `src/content/jobs.ts`, `internJobs.ts` or `juniorJobs.ts`, a machine one in `machines.ts`, a
 tutorial one in `lessons.ts`, a shop item one in `shop.ts`. Faults are data in `src/content/faults.ts`: each names the

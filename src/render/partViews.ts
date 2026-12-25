@@ -349,6 +349,8 @@ export class PartView {
 
   /** One piece of a machine, or null for all of it. */
   setSpot(spot: Spot | null) { this.machine?.setSpot(spot); }
+  /** One of the four switches of an H-bridge. */
+  gateAt(gate: number, out = new THREE.Vector3()) { const r = this.rockers[gate]; return r ? r.getWorldPosition(out) : out.copy(this.group.position); }
   spotAt(spot: Spot, out = new THREE.Vector3()) {
     this.group.updateWorldMatrix(true, false);
     return out.copy(this.machine?.places.get(spot) ?? new THREE.Vector3(0, GRIP_HEIGHT[this.spec.kind] * 0.8, 0)).applyMatrix4(this.group.matrixWorld);
