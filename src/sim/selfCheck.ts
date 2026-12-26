@@ -1,8 +1,9 @@
-import { ALL_JOBS, JOBS, jobFor, type JobData } from '../content/jobs';
+import { ALL_JOBS, JOBS, jobFor, type JobData, type Ticket } from '../content/jobs';
 import { Bench } from './bench';
 import { applyFault, candidates, present, type Candidate } from './faults';
 import { judge, measured } from './judge';
 import { layOut } from './layout';
+import { starve } from './links';
 import { carryOut, stepsFor } from './moves';
 
 export interface Check { name: string; ok: boolean; note: string }
@@ -23,10 +24,32 @@ export function tryJob(job: JobData, faults: Candidate[], seed = 3): string | nu
   } catch (e) { return `Stopped: ${e instanceof Error ? e.message : String(e)}`; }
 }
 
+/** A ticket with nothing wrong of its own: it stands still without what it waits for, and works as soon as that is back. */
+function tryWaiting({ job, needs }: Ticket): string | null {
+  const b = new Bench({ seed: 3 }); layOut(b, job.start);
+  for (const n of needs ?? []) for (const cut of [true, false]) {
+    starve(b, n.what === 'air' ? { what: 'air' } : { what: 'phase', pole: 1 }, cut);
+    if (judge(b, job.goal).passed === cut) return cut ? `It works without ${n.what}.` : `It does not come back with the ${n.what}.`;
+  }
+  return null;
+}
+
 /** Solves every job, with every version of it and every kind of fault. Null means: still busy with one, a good moment to draw the page. */
 export function* jobChecks(which: (id: string) => boolean = () => true): Generator<Check | null> {
-  for (const [i, { id, title, faults }] of ALL_JOBS.entries()) {
+  for (const [i, { id, title, faults, tickets }] of ALL_JOBS.entries()) {
     if (!which(id)) continue;
+    if (tickets) {
+      let wrong: string | null = null;
+      for (const t of tickets) {
+        wrong ??= tryWaiting(t); yield null;
+        // One of each kind that can really come up here.
+        const f = t.job.faults, seen = f ? (f.groups?.flat() ?? f.pool) : [];
+        for (const kind of seen) { const c = candidates(t.job.start, [kind]).find((x) => !f!.tags || f!.tags.includes(x.tag)); if (c) wrong ??= tryJob(t.job, [c]); yield null; }
+        if (wrong) { wrong = `${t.job.title}: ${wrong}`; break; }
+      }
+      yield { name: `Job ${i + 1}, ${title}`, ok: !wrong, note: wrong ?? `${tickets.length} tickets, all solved` };
+      continue;
+    }
     const rounds: [JobData, Candidate[]][] = [];
     if (faults) for (const kind of faults.pool) { const job = jobFor(id), c = candidates(job.start, [kind])[0]; if (c) rounds.push([job, [c]]); }
     else (JOBS.find((j) => j.id === id)?.variants ?? [null]).forEach((_, v) => rounds.push([jobFor(id, v), []]));

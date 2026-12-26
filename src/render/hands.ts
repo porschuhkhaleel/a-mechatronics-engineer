@@ -39,9 +39,9 @@ let handGeometry: THREE.BufferGeometry | null = null;
 let sleeveGeometry: THREE.BufferGeometry | null = null;
 const SLEEVE_FROM = 2.15, SLEEVE_LENGTH = 7.4;
 
-export type Glove = 'gloveLeather' | 'gloveBlue' | null;
+export type Glove = 'gloveLeather' | 'gloveBlue' | 'gloveGold' | null;
 /** How thick the material is, in the hand's own units. */
-const PADDING: Record<NonNullable<Glove>, number> = { gloveLeather: 0.085, gloveBlue: 0.06 };
+const PADDING: Record<NonNullable<Glove>, number> = { gloveLeather: 0.085, gloveBlue: 0.06, gloveGold: 0.085 };
 const gloves = new Map<NonNullable<Glove>, THREE.BufferGeometry>(), skins = new Set<THREE.SkinnedMesh>();
 let padding = 0;
 /** Puts gloves on both hands, up to the wrist, or takes them off. */

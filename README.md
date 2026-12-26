@@ -3,11 +3,12 @@
 A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
-**Status:** milestone 5. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
+**Status:** 1.0.0, milestone 6: the whole career is in. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
 fuses, relays, flyback diodes, an H-bridge, belts and bearings), Junior engineer rank (eight jobs on 24 V: sensors,
 PWM, a PLC programmed in ladder or instruction list, compressed air, a pick-and-place station) and Engineer rank (twelve jobs in a pickle
 factory: eight on the 400 V line with contactors, overload relays, three-phase motors, stop chains and lockout, and four
-on the delivery vans, with a four-cylinder engine and a V8), with pay, experience and a tool shop.
+on the delivery vans, with a four-cylinder engine and a V8) and Lead engineer rank (eight shifts with several tickets at once, and
+an endless night shift after the last one), with pay, experience and a tool shop.
 In the factory there is no bench: spares come out of a bag, and the player walks from place to place (`src/content/viewpoints.ts`).
 Since then: the mouse does everything, and players can give a key to whatever they like (`src/ui/keys.ts`), "Solve it for me"
 (`src/sim/moves.ts` works out the steps, `src/game/demo.ts` performs them on the real bench), a picture for the wall and
@@ -31,11 +32,17 @@ happens (`src/sim/labJudge.ts`). The PLC is `src/sim/plc.ts`; its instruction li
 is read and written in `src/sim/instructions.ts`, the drawing on the grid is `src/sim/ladderGrid.ts`, and the programming
 screen `src/ui/ladder.ts` keeps the two in step (symbols in `src/content/ladderSvg.ts`, for the screen and for paper). the air `src/sim/air.ts`, their values `src/content/labData.ts`.
 
+A shift is a job with `tickets` (`src/content/leadJobs.ts`). Each ticket is an ordinary job on a machine from `src/content/tickets.ts`,
+with a price per minute, and `needs` when its air or its power comes from the machine of another ticket. While that one is down,
+the terminals here are really empty (`src/sim/links.ts`). The clock, the costs and the cheapest order are `src/game/shift.ts`;
+`src/content/nightShift.ts` makes up the nights from a seed. A fault can have a `knock`: something it broke before you came.
+The design is written down in [docs/lead-design.md](docs/lead-design.md).
+
 A job solved for the player counts as done but gives no stars and no pay. "Check everything" on the test page solves each
 job with each of its faults out of sight (`src/sim/selfCheck.ts`); the same check runs in `tests/checks.test.ts`. The
 player's picture stays in this browser and is not part of the save file.
 
-A job is one entry in `src/content/jobs.ts`, `internJobs.ts`, `juniorJobs.ts`, `engineerJobs.ts` or `engineJobs.ts`, a machine one in `machines.ts`, a
+A job is one entry in `src/content/jobs.ts`, `internJobs.ts`, `juniorJobs.ts`, `engineerJobs.ts`, `engineJobs.ts` or `leadJobs.ts`, a machine one in `machines.ts`, a
 tutorial one in `lessons.ts`, a shop item one in `shop.ts`. Faults are data in `src/content/faults.ts`: each names the
 measurement that proves it, and the tests check that the claim is true on the simulated board.
 

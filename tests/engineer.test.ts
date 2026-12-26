@@ -20,7 +20,7 @@ const healthy = (job: JobData) => { const s = start(job); if (job.solution) for 
 describe('the Engineer rank', () => {
   test('twelve jobs after the Junior rank, four of them on engines, the last one with three faults', () => {
     expect(ENGINEER.map((j) => j.id)).toEqual([1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 8].map((n) => `engineer-${n}`));
-    expect(ALL_JOBS.slice(24)).toEqual(ENGINEER); expect(RANKS[3].jobs).toBe(ENGINEER); expect(ENGINEER.at(-1)!.faults?.count).toBe(3);
+    expect(ALL_JOBS.slice(24, 36)).toEqual(ENGINEER); expect(RANKS[3].jobs).toBe(ENGINEER); expect(ENGINEER.at(-1)!.faults?.count).toBe(3);
   });
   test.each(ENGINEER)('$id lays out completely, fits the shelf, pays, and explains itself', (j) => {
     const { b, tags } = start(j);

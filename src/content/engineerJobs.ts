@@ -1,5 +1,6 @@
 import type { PartPlan, Plan, WirePlan } from '../sim/layout';
 import type { LampColour, PartSpec } from '../sim/parts';
+import type { Act } from '../sim/labJudge';
 import type { Rung } from '../sim/plc';
 import type { JobData } from './jobs';
 import { ENGINES } from './engineJobs';
@@ -8,9 +9,9 @@ import { LID_PRESS, REVERSER, STARTER } from './plantDiagrams';
 import { MOTOR3 } from './plantData';
 
 const BOSS = 'Rosalinde Schicht';
-const CONTACTOR: PartSpec = { kind: 'contactor' }, FUSES: PartSpec = { kind: 'fuses', amps: 10 }, OVERLOAD: PartSpec = { kind: 'overload' }, VALVE: PartSpec = { kind: 'valve' };
-const button = (label: string, colour: LampColour, more: { nc?: true; stays?: true } = {}): PartSpec => ({ kind: 'button', label, colour, ...more });
-const START = button('Start', 'green'), STOP = button('Stop', 'red', { nc: true }), ESTOP = button('E-stop', 'red', { nc: true, stays: true }), DOOR = button('Guard door', 'white', { nc: true, stays: true });
+export const CONTACTOR: PartSpec = { kind: 'contactor' }, FUSES: PartSpec = { kind: 'fuses', amps: 10 }, OVERLOAD: PartSpec = { kind: 'overload' }, VALVE: PartSpec = { kind: 'valve' };
+export const button = (label: string, colour: LampColour, more: { nc?: true; stays?: true } = {}): PartSpec => ({ kind: 'button', label, colour, ...more });
+export const START = button('Start', 'green'), STOP = button('Stop', 'red', { nc: true }), ESTOP = button('E-stop', 'red', { nc: true, stays: true }), DOOR = button('Guard door', 'white', { nc: true, stays: true });
 
 const IDLE = [
   'Every minute is forty jars. I am not saying it to be unkind, I am saying it because it is forty jars.',
@@ -32,7 +33,7 @@ const INCOMING: WirePlan[] = [
 const SUPPLY = at('T', { kind: 'psu' }, -6.6, 0.2, 'the 24 V supply', COIL);
 
 /** A direct-on-line starter: everything between the supply terminals and a turning machine. */
-function starter(machine: string, stops: [string, PartSpec, string][], more: { parts?: PartPlan[]; wires?: WirePlan[]; dead?: true; crossed?: true; buttonsAt?: number } = {}): Plan {
+export function starter(machine: string, stops: [string, PartSpec, string][], more: { parts?: PartPlan[]; wires?: WirePlan[]; dead?: true; crossed?: true; buttonsAt?: number } = {}): Plan {
   const from = more.buttonsAt ?? -6.6, chain = [...stops.map(([tag]) => [`${tag}.1`, `${tag}.2`]), ['O.95', 'O.96'], ['S1.1', '']], names = ['the 24 V supply', ...stops.map((s) => s[2]), 'the overload relay', 'the Start button'];
   return {
     parts: [
@@ -52,8 +53,8 @@ function starter(machine: string, stops: [string, PartSpec, string][], more: { p
     ],
   };
 }
-const FULL: [string, PartSpec, string][] = [['E', ESTOP, 'the emergency stop'], ['D', DOOR, 'the guard door switch'], ['S0', STOP, 'the Stop button']];
-const SHORT: [string, PartSpec, string][] = [['E', ESTOP, 'the emergency stop'], ['S0', STOP, 'the Stop button']];
+export const FULL: [string, PartSpec, string][] = [['E', ESTOP, 'the emergency stop'], ['D', DOOR, 'the guard door switch'], ['S0', STOP, 'the Stop button']];
+export const SHORT: [string, PartSpec, string][] = [['E', ESTOP, 'the emergency stop'], ['S0', STOP, 'the Stop button']];
 
 /** Two hands down, hold the lid, and up again. Nothing new until both hands have let go. */
 export const PRESS_PROGRAM: Rung[] = [
@@ -80,9 +81,17 @@ const pressWires: WirePlan[] = [
   hose('H1', 'A.out', 'V.P', 'the hose from the air supply to the valve'), hose('H2', 'V.A', 'P.A', 'the hose that pushes the press down'), hose('H3', 'V.B', 'P.B', 'the hose that lifts the press'),
 ];
 
-const START_IT = { tap: 'Start', say: 'Start.' } as const, UNHELPED = { hint: '', look: '' };
-const RUNS = (words: string, seconds = 1.2) => ({ see: 'forward', is: true, within: 1.6, for: seconds, else: words, ...UNHELPED }) as const;
-const STILL = (words: string, seconds = 0.6) => ({ see: 'moves', is: false, within: 4, for: seconds, else: words, ...UNHELPED }) as const;
+export const START_IT = { tap: 'Start', say: 'Start.' } as const, UNHELPED = { hint: '', look: '' };
+export const RUNS = (words: string, seconds = 1.2) => ({ see: 'forward', is: true, within: 1.6, for: seconds, else: words, ...UNHELPED }) as const;
+export const STILL = (words: string, seconds = 0.6) => ({ see: 'moves', is: false, within: 4, for: seconds, else: words, ...UNHELPED }) as const;
+
+/** Whether a machine on a plain starter does its job: it starts, keeps running without the relay letting go, and stops when told. */
+export const runScript = (name: string): Act[] => [
+  STILL(`${name} runs before anybody has pressed Start.`), START_IT, RUNS(`I press Start, and ${low(name)} does not get going.`, 1),
+  { see: 'tripped', is: false, within: 0, for: 14, else: `${name} ran for a moment, and then the relay let go again.`, ...UNHELPED }, RUNS(`The motor is on, and ${low(name)} does not turn as it should.`, 0.6),
+  { tap: 'Stop', say: 'And Stop.' }, STILL('I press Stop, and it carries on. That is not what the word means.'),
+];
+const low = (name: string) => name[0].toLowerCase() + name.slice(1);
 
 export const ENGINEER: JobData[] = [
   {

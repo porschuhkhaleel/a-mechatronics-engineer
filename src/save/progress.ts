@@ -12,12 +12,14 @@ export interface Progress {
   opened: string[];
   /** Finished tutorials. */
   lessons: string[];
+  /** Night shifts: how many, how many in a row before the lorry left, and the longest such run. */
+  nights: { worked: number; run: number; best: number };
 }
 
 const KEY = 'mechatronics.progress', GAME = 'A Mechatronics Engineer';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
-export const freshProgress = (): Progress => ({ jobs: {}, pages: [], money: 0, owned: [], using: [], opened: [], lessons: [] });
+export const freshProgress = (): Progress => ({ jobs: {}, pages: [], money: 0, owned: [], using: [], opened: [], lessons: [], nights: { worked: 0, run: 0, best: 0 } });
 
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const words = (x: unknown) => (Array.isArray(x) ? x.filter((w): w is string => typeof w === 'string') : []);
@@ -31,6 +33,7 @@ function clean(raw: unknown): Progress {
   if (typeof raw.money === 'number' && raw.money > 0 && Number.isFinite(raw.money)) p.money = Math.floor(raw.money);
   // The tin robot is not for sale any more: Antar moved in, and he costs nothing. Here is what it cost.
   if (p.owned.includes('robot')) { p.owned = p.owned.filter((id) => id !== 'robot'); p.using = p.using.filter((id) => id !== 'robot'); p.money += 35; }
+  if (isObject(raw.nights)) for (const k of ['worked', 'run', 'best'] as const) { const n = raw.nights[k]; if (typeof n === 'number' && n > 0 && Number.isFinite(n)) p.nights[k] = Math.floor(n); }
   if (isObject(raw.jobs)) for (const [id, r] of Object.entries(raw.jobs)) {
     if (!isObject(r) || !Array.isArray(r.stars)) continue;
     p.jobs[id] = { stars: [0, 1, 2].map((i) => (r.stars as unknown[])[i] === true) as Stars, plays: typeof r.plays === 'number' && r.plays > 0 ? Math.floor(r.plays) : 1 };
@@ -52,6 +55,11 @@ export function recordJob(p: Progress, id: string, stars: Stars, faults?: string
   const record: JobRecord = { stars: stars.map((s, i) => s || !!old?.stars[i]) as Stars, plays: (old?.plays ?? 0) + 1 };
   if (faults) record.faults = faults;
   return { ...p, jobs: { ...p.jobs, [id]: record } };
+}
+/** held: everything ran before the lorry left. */
+export function recordNight(p: Progress, held: boolean): Progress {
+  const run = held ? p.nights.run + 1 : 0;
+  return { ...p, nights: { worked: p.nights.worked + 1, run, best: Math.max(p.nights.best, run) } };
 }
 /** Order is the career order. The first job is always open, the rest open one by one. */
 export const isOpen = (p: Progress, order: string[], id: string) => { const i = order.indexOf(id); return i === 0 || !!p.jobs[id] || p.opened.includes(id) || !!p.jobs[order[i - 1]]; };

@@ -1,7 +1,7 @@
 import { CAR } from '../content/engineData';
 import { PSU } from '../content/labData';
 import { MACHINES } from '../content/machines';
-import { CABLE_AMPS, FUSES3, MOTOR3 } from '../content/plantData';
+import { CABLE_AMPS, CHAFED_OHMS, FUSES3, MOTOR3 } from '../content/plantData';
 import { CLIP_LEAD, LEAD_LIMIT, MOTOR, MULTIMETER, RELAY, TRANSISTOR } from '../content/partsData';
 import { holeAt, isHole, isRail, isRealHole, strip, stripHoles } from './board';
 import { newFit, newRun, stepMachine, type Fit } from './mechanics';
@@ -26,11 +26,15 @@ export interface Wire {
   cable?: boolean;
   /** Hoses only: a cut that hisses, or a kink nobody sees. */
   hose?: 'leak' | 'blocked';
+  /** Rubbed through to bare copper that touches the frame at its far end. */
+  chafed?: boolean;
 }
 
 /** Something was destroyed. Carries the real numbers so the game can explain why. */
 export interface FailureEvent extends Load {
   partId: string;
+  /** It went to earth, not to another phase. */
+  earth?: boolean;
   what: PartSpec | { kind: 'meterFuse' } | { kind: 'wire'; /** What it was made for, if that is not the usual. */ amps?: number };
 }
 
@@ -304,7 +308,7 @@ export class Bench {
     if (!c || c.revision !== this.revision || c.spin !== this.spin || c.probes !== probes) {
       const node = (t: string) => this.node(t);
       const solution = solveAc([
-        ...this.whole().map((w) => ({ kind: 'link' as const, id: w.id, a: node(w.a), b: node(w.b), ohms: CLIP_LEAD.ohms })),
+        ...this.whole().map((w) => ({ kind: 'link' as const, id: w.id, a: node(w.a), b: node(w.b), ohms: CLIP_LEAD.ohms })), ...this.bare().map((l) => ({ kind: 'link' as const, ...l })),
         ...this.parts.flatMap((p) => acElements(p, node)), ...(inLine ? [{ kind: 'link' as const, id: 'meter', a: node(red), b: node(black), ohms: meterOhms(mode) }] : []),
       ], node(`${grid.id}.N`));
       this.acCache = { revision: this.revision, spin: this.spin, probes, solution };
@@ -324,8 +328,10 @@ export class Bench {
   private get car() { return this.parts.some((p) => p.spec.kind === 'accu'); }
 
   private whole() { return this.wires.filter((w) => !w.broken && !this.burnt(w.id) && !this.isAir(w.a)); }
+  /** Where bare copper touches the frame, and with it the earth. */
+  private bare() { const { grid } = this; return grid ? this.whole().filter((w) => w.chafed).map((w) => ({ id: `${w.id}:earth`, a: this.node(w.b), b: this.node(`${grid.id}.PE`), ohms: CHAFED_OHMS })) : []; }
   private leads(): Element[] {
-    return this.whole().map((w) => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: this.ohms(w) }));
+    return [...this.whole().map((w): Element => ({ kind: 'resistor', id: w.id, a: this.node(w.a), b: this.node(w.b), ohms: this.ohms(w) })), ...this.bare().map((l): Element => ({ kind: 'resistor', ...l }))];
   }
 
   reading(): Reading {
@@ -448,9 +454,10 @@ export class Bench {
       if (p.stress >= 1) {
         p.stress = 1;
         p.failed = true;
+        const earth = p.spec.kind === 'fuses' && this.wires.some((w) => w.chafed && this.acAmps(`${w.id}:earth`) > 100);
         if (p.spec.kind === 'fuses') { const { amps } = p.spec; p.blown = [0, 1, 2].map((i) => !!p.blown?.[i] || this.acAmps(`${p.id}:${i}`) > amps * FUSES3.holds); }
         this.revision++;
-        events.push({ partId: p.id, what: p.spec, ...load });
+        events.push({ partId: p.id, what: p.spec, ...load, ...(earth ? { earth } : {}) });
       }
     }
     const { car } = this, usual = this.ac() ? CABLE_AMPS : car ? CAR.leadAmps : LEAD_LIMIT.maxAmps;

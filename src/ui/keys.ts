@@ -11,7 +11,7 @@ export const ACTION_GROUPS: { heading: string; actions: Action[] }[] = [
     { id: 'flow', name: 'Electricity view', suggested: 'e' }, { id: 'test', name: 'Test run', suggested: 'g' }, { id: 'program', name: 'PLC program', suggested: 'p' }, { id: 'fuse', name: 'Put in a new fuse', suggested: 'i' }, { id: 'pet', name: 'Pet Mozi', suggested: 'f' },
   ] },
   { heading: 'Pages and buttons', actions: [
-    { id: 'hint', name: 'Hint', suggested: 'h' }, { id: 'solve', name: 'Solve it for me', suggested: 'w' }, { id: 'ticket', name: 'Job ticket or report', suggested: 'j' }, { id: 'notes', name: 'Notebook', suggested: 'n' }, { id: 'jobs', name: 'All jobs', suggested: 'l' }, { id: 'lessons', name: 'Tutorial', suggested: 'u' },
+    { id: 'hint', name: 'Hint', suggested: 'h' }, { id: 'solve', name: 'Solve it for me', suggested: 'w' }, { id: 'ticket', name: 'Job ticket or report', suggested: 'j' }, { id: 'board', name: 'All tickets of a shift', suggested: '0' }, { id: 'notes', name: 'Notebook', suggested: 'n' }, { id: 'jobs', name: 'All jobs', suggested: 'l' }, { id: 'lessons', name: 'Tutorial', suggested: 'u' },
     { id: 'shop', name: 'Tool shop', suggested: 'b' }, { id: 'decorate', name: 'Decorate', suggested: 'd' }, { id: 'mute', name: 'Mute', suggested: 'm' }, { id: 'full', name: 'Full screen', suggested: 'k' }, { id: 'settings', name: 'Settings', suggested: 's' }, { id: 'menu', name: 'Menu', suggested: 'a' },
   ] },
 ];

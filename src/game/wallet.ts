@@ -30,7 +30,7 @@ export function payslip(job: JobData, stars: Stars, before: Progress['jobs'][str
   const lines: PayLine[] = [{ text: before ? 'Fee, repeat visit' : 'Fee', euros: before ? Math.round(job.fee * 0.4) : job.fee }];
   const fresh = stars.filter((s, i) => s && !before?.stars[i]).length;
   if (fresh) lines.push({ text: `${fresh} new ${fresh === 1 ? 'star' : 'stars'}`, euros: fresh * PER_STAR });
-  if (onTime && !before) lines.push({ text: 'Before the deadline', euros: ON_TIME });
+  if (onTime && !before) lines.push({ text: job.tickets ? 'Done before the lorry left' : 'Before the deadline', euros: job.bonus ?? ON_TIME });
   const lost = downtime(job, stood);
   if (lost) lines.push({ text: `Line standing still, ${Math.floor(stood / 60)} min`, euros: -lost });
   lines.push(...costs);

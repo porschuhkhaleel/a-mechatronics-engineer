@@ -27,7 +27,7 @@ const GOOD: Record<string, Fit> = { slack: { tension: TENSION.good }, tight: { t
 /** Puts one fault right, in moves that can be watched. */
 export function repairActs(plan: Plan, f: Applied): Act[] {
   const { effect } = f.fault, part = plan.parts.find((p) => p.tag === f.tag), wire = plan.wires.find((w) => w.tag === f.tag);
-  if (wire) return [{ remove: f.tag }, { wire: [wire.a, wire.b], tag: f.tag, colour: wire.colour }];
+  if (wire) return [{ remove: f.tag }, { wire: [wire.a, wire.b], tag: f.tag, colour: wire.colour }, ...(f.also ? [{ swap: f.also.tag, part: plan.parts.find((p) => p.tag === f.also!.tag)!.spec }] : [])];
   if (GOOD[effect]) return [{ tension: f.tag, to: GOOD[effect].tension! }];
   if (effect === 'worn') return [{ fit: f.tag, spare: { kind: 'bearing' } }];
   if (effect === 'jam') return [{ jam: f.tag }];
@@ -49,6 +49,7 @@ export function repairActs(plan: Plan, f: Applied): Act[] {
 function proofAct(plan: Plan, f: Applied): { act: Act; on: boolean } {
   const { proof } = f.fault, wire = plan.wires.find((w) => w.tag === f.tag), part = plan.parts.find((p) => p.tag === f.tag);
   if (proof.mode === 'bar' || proof.mode === 'program' || proof.motor || proof.after || proof.at || f.fault.effect === 'low') return { act: { look: f.tag, ...(f.fault.places ? { cyl: f.pole! + 1 } : {}) }, on: false };
+  if (proof.toEarth) return { act: { probe: proof.mode as MeterMode, red: wire!.b, black: `${wire!.b.split('.')[0]}.PE` }, on: false };
   if (proof.to0) return { act: { probe: 'dcv', red: wire ? wire.b : `${f.tag}.${proof.pins?.[1] ?? '2'}`, black: `${plan.parts.find((p) => p.spec.kind === 'psu')!.tag}.-` }, on: true };
   if (f.pole !== undefined && !f.fault.places) { const [a, b] = PHASE_PINS[part!.spec.kind]![f.pole]; return { act: { probe: proof.mode, red: `${f.tag}.${a}`, black: `${f.tag}.${b}` }, on: false }; }
   const [red, black] = wire ? [wire.a, wire.b] : part!.at ?? (proof.pinsAt?.(f.pole ?? 0) ?? proof.pins ?? TERMINALS[part!.spec.kind].map((t) => t.pin)).map((pin) => `${f.tag}.${pin}`);

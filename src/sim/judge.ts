@@ -270,6 +270,7 @@ export function explainFailure(e: FailureEvent): string {
       return e.amps > 12 ? `${ampsText(e.amps)} went through the ${e.what.amps} A fuse, so it opened. That much means a short circuit: find it before you put in a new fuse.`
         : `The motor took ${ampsText(e.amps)} for too long, so the ${e.what.amps} A fuse opened. Either the motor is working too hard, or the fuse is too small.`;
     case 'fuses':
+      if (e.earth) return `${(e.amps / 1000).toFixed(1)} kA went from a phase straight to the metal of the machine, and a fuse gave its life for you. The next one goes the same way, until you find where bare copper touches the frame.`;
       return e.amps > 100 ? `${(e.amps / 1000).toFixed(1)} kA went from phase to phase, and the fuses gave their lives for the cabinet. Two phases met: look for what can join them.`
         : `${ampsText(e.amps)} went through a ${e.what.amps} A fuse for too long, so it opened. Something is pulling far more than the motor plate says.`;
     case 'motor3':

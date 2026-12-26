@@ -30,6 +30,8 @@ export const OVERLOAD = {
 };
 /** A. Above this a 1.5 mm2 wire gets hot. */
 export const CABLE_AMPS = 16;
+/** ohm. Bare copper pressed against the frame of a machine. */
+export const CHAFED_OHMS = 0.08;
 /** V. More than this on a 24 V part and it is gone. */
 export const TOO_MUCH = 50;
 

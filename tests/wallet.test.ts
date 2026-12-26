@@ -32,6 +32,14 @@ describe('pay', () => {
     const all = ALL_JOBS.reduce((n, j) => n + (payslip(j, [true, true, true], undefined, [])?.total ?? 0), 0);
     expect(all).toBeGreaterThan(GOODS.filter((g) => g.kind === 'tool').reduce((n, g) => n + g.price, 0));
   });
+  test('there is always something left to save for, and the career pays for all of it', () => {
+    const upTo = (rank: string) => ALL_JOBS.slice(0, ALL_JOBS.map((j) => j.id.startsWith(rank)).lastIndexOf(true) + 1).reduce((n, j) => n + (payslip(j, [true, true, true], undefined, [], true)?.total ?? 0), 0), price = (list: typeof GOODS) => list.reduce((n, g) => n + g.price, 0);
+    expect(upTo('intern')).toBeLessThan(price(GOODS.filter((g) => g.kind === 'tool'))); expect(upTo('junior')).toBeLessThan(price(GOODS)); expect(upTo('lead')).toBeGreaterThan(price(GOODS) * 2);
+  });
+  test('fees grow with the ranks, and a shift has more time than any single job', () => {
+    const last = ['intern-8', 'junior-8', 'engineer-8', 'lead-8'].map((id) => jobFor(id).fee!); expect([...last].sort((a, b) => a - b)).toEqual(last);
+    for (const j of ALL_JOBS.filter((x) => x.tickets)) { expect(j.minutes! / j.tickets!.length).toBeGreaterThanOrEqual(7); expect(j.tickets!.reduce((n, t) => n + t.perMinute, 0) * 5).toBeLessThan(j.fee! * 0.6); }
+  });
   test('experience follows from jobs and stars', () => expect(experience(recordJob(freshProgress(), 'student-1', [true, false, true]))).toBe(150));
 });
 describe('shop', () => {

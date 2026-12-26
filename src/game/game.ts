@@ -3,6 +3,7 @@ import { ALL_JOBS, JOBS, RANKS, jobFor, rankOf, type JobData, plcPrograms } from
 import { LESSONS, See, lessonFor, lessonPicture, type Lesson } from '../content/lessons';
 import { MACHINES } from '../content/machines';
 import { DESK_AT, FRAMES, LIGHTS_AT, MATS, ORNAMENTS, PICTURE_AT, PLACES as STANDS, earned, onDesk, place, putOut, takeAway, usable, type Decor } from '../content/decor';
+import { nightShift } from '../content/nightShift';
 import { GOODS, goods } from '../content/shop';
 import { PAGES, page } from '../content/notebook';
 import { Antar } from '../render/antar';
@@ -23,7 +24,7 @@ import { pictureOf } from '../render/thumbs';
 import { DESK, ease } from '../render/sculpt';
 import { Stage } from '../render/stage';
 import { loadDecor, loadPicture, saveDecor, savePicture } from '../save/decor';
-import { type Stars, buy, dueLesson, exportSave, freshProgress, importSave, isOpen, loadProgress, nextJob, openEarly, recordJob, saveProgress, starCount, use } from '../save/progress';
+import { type Stars, buy, dueLesson, exportSave, freshProgress, importSave, isOpen, loadProgress, nextJob, openEarly, recordJob, recordNight, saveProgress, starCount, use } from '../save/progress';
 import type { Settings } from '../save/settings';
 import { shrink, toImage } from '../ui/picture';
 import { Bench, partOf, type FailureEvent, type WireColour } from '../sim/bench';
@@ -40,6 +41,7 @@ import { TestRun, buttonNamed } from '../sim/labJudge';
 import { ENGINE } from '../content/engineData';
 import { AIR, COIL, PWM } from '../content/labData';
 import { layOut, terminalOf, type Tags } from '../sim/layout';
+import { starve, starved } from '../sim/links';
 import { burnSteps, stepsFor, type Act, type Step } from '../sim/moves';
 import { jobChecks, type Check } from '../sim/selfCheck';
 import { formatReading, type MeterMode } from '../sim/multimeter';
@@ -67,6 +69,7 @@ import { Floor } from './floor';
 import { petAt } from './petting';
 import { freeSpot } from './placement';
 import { provenDead, risk } from './safety';
+import { Shift, nameOf, orderSaid, shiftPay } from './shift';
 import { DOWNTIME, bill, downtime, experience, payslip } from './wallet';
 import { DuctView, LeadView, endFor, inTrunking, type Lead } from './wireViews';
 
@@ -80,6 +83,7 @@ const ORDER = ALL_JOBS.map((j) => j.id);
 const SPOT_NAMES: Record<MachineSpot, string> = { motor: 'Motor', belt: 'Belt', bearing: 'Bearing', gears: 'Gears', load: 'Load', jam: 'A bolt that does not belong there', screw: 'Tension screw' };
 const minus = (text: string) => text.replace('-', '−');
 const BOARD_AREA = { minX: BOARD.x - BOARD.halfW, maxX: BOARD.x + BOARD.halfW, minZ: BOARD.z - BOARD.halfD, maxZ: BOARD.z + BOARD.halfD };
+const clockText = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const anySeed = () => (Math.random() * 2 ** 31) | 0;
 
 const least = (kind: PartSpec['kind']) => (kind === 'overload' ? OVERLOAD.min : kind === 'engine4' ? -ENGINE.teeth : 0);
@@ -91,6 +95,7 @@ const PLACES: Record<string, { note: string; skip: string }> = {
   student: { note: 'Professor Wattnot\'s lab: circuits on nine volts.', skip: '' },
   intern: { note: 'Berta Knopf\'s repair shop: motors, relays, gears and belts. Jobs here pay, and there is a tool shop.', skip: 'I know this already, skip to the workshop' },
   engineer: { note: 'Rosalinde Schicht\'s pickle factory: 400 V, three phases, contactors and machines that are waiting. Every minute the line stands costs money.', skip: 'I know this already, skip to the factory' },
+  lead: { note: 'The whole factory, everybody\'s machines, several tickets at once and one lorry that leaves on time. What you mend first is up to you.', skip: 'I know this already, skip to lead engineer' },
   junior: { note: 'Tilo Takt\'s control lab: sensors, PLC programs and compressed air on 24 V. There are deadlines, and nobody dies of them.', skip: 'I know this already, skip to the control lab' },
 };
 /** Parts that belong to the lab: there is no second one, unless the shelf has it. */
@@ -106,7 +111,7 @@ const KNOBS: Partial<Record<PartSpec['kind'], { step: number; max: number; words
 /** Things on the test page that show one part of the game at once. */
 const TRICKS = [
   { heading: 'Mozi and people', rows: [{ id: 'stretch', name: 'Mozi stretches' }, { id: 'pet', name: 'Pet Mozi' }, { id: 'feed', name: 'Give her a treat' }, { id: 'boss', name: 'The boss comes in' }, { id: 'party', name: 'A job well done' }, { id: 'promotion', name: 'Promotion' }] },
-  { heading: 'Unlock and try', rows: [{ id: 'decor', name: 'All decorations' }, { id: 'tools', name: 'All tools' }, { id: 'money', name: '500 € for the shop' }, { id: 'burn', name: 'Burn an LED' }, { id: 'tutorial', name: 'Tutorials' }, { id: 'fresh', name: 'Start as a new player' }] },
+  { heading: 'Unlock and try', rows: [{ id: 'decor', name: 'All decorations' }, { id: 'tools', name: 'All tools' }, { id: 'money', name: '500 € for the shop' }, { id: 'burn', name: 'Burn an LED' }, { id: 'tutorial', name: 'Tutorials' }, { id: 'night', name: 'A night shift' }, { id: 'ending', name: 'The ending' }, { id: 'fresh', name: 'Start as a new player' }] },
 ];
 
 export class Game {
@@ -128,6 +133,10 @@ export class Game {
   private readings = new Map<string, string>();
   private holding = { task: '', time: 0, value: 0 };
   private told = new Set<string>();
+  /** Several tickets at once: who waits, what it costs, and every bench that was left behind. */
+  private shift: Shift | null = null;
+  private desks: ((() => void) | undefined)[] = [];
+  private seen = new Set<number>();
   private report: { facts: [string, string][]; questions: Question[] } | null = null;
   private flow = new Flow();
   private flowOn = false;
@@ -252,7 +261,8 @@ export class Game {
       pet: () => this.pet(),
       undo: () => this.undo(false), redo: () => this.undo(true),
       fuse: () => { this.bench.replaceMeterFuse(); this.sound.clipSnap(); },
-      restart: () => this.startJob(this.job.id),
+      restart: () => { if (this.shift) this.startShift(this.shift.job); else this.startJob(this.job.id); },
+      board: () => this.showBoard(), goTo: (i) => this.goTo(i), night: () => { if (this.started) this.startJob('night'); else this.begin('night'); },
       hint: () => this.hint(),
       solution: () => this.showSolution(),
       solve: () => this.solveForMe(), askSolve: () => this.askSolve(), pause: () => this.pauseDemo(), nextStep: () => { this.demo?.next(); this.showDemo(); }, keepDemo: () => this.keepDemo(), stopDemo: () => this.stopDemo(),
@@ -267,7 +277,7 @@ export class Game {
       use: (id, on) => { this.progress = use(this.progress, goods(id)!, GOODS, on); this.sound.pick(); this.save(); if (goods(id)!.kind === 'desk') this.setDecor((on ? putOut : takeAway)(this.decor, id)); this.useGoods(); this.showShop(); },
       skipTo: (id) => { this.progress = openEarly(this.progress, id); this.save(); this.useGoods(); if (this.started) this.startJob(id); else this.begin(id); },
       check: () => this.showChecks(), checkAll: () => void this.checkAll(), untest: () => this.leaveTest(), trick: (id) => { this.enterTest(); this.trick(id); },
-      testJob: (id, solve) => { this.enterTest(); this.startJob(id); if (solve) { this.hud.close('ticket-box'); this.solveForMe(); } },
+      testJob: (id, solve) => { this.enterTest(); if (solve) this.startJob(jobFor(id).tickets?.[0].job.id ?? id); else this.startJob(id); if (solve) { this.hud.close('ticket-box'); this.solveForMe(); } },
       watchAll: () => { this.enterTest(); this.checks = []; this.tour = [...ORDER]; this.nextOnTour(); },
       decorate: () => this.showDecor(),
       hangPicture: (file) => void this.hangPicture(file), takePictureDown: () => { this.picture = null; if (!this.trial) savePicture(null); this.sound.pick(); this.useDecor(); this.showDecor(); },
@@ -327,6 +337,7 @@ export class Game {
 
   private titleLine() {
     const id = nextJob(this.progress, ORDER), rank = rankOf(id), n = rank.jobs.findIndex((j) => j.id === id) + 1;
+    if (this.progress.jobs[id] && this.nightsOpen) { this.hud.onStart(`Up next: night shift ${this.progress.nights.worked + 1}`, () => this.begin('night'), () => this.showJobs()); return; }
     this.hud.onStart(dueLesson(this.progress) ? '' : `Up next, ${rank.title} job ${n} of ${rank.jobs.length}: ${jobFor(id).title}`, () => this.begin(nextJob(this.progress, ORDER)), () => this.showJobs());
   }
   /** Leaves the title page. Must run from a click, or browsers keep the sound off. */
@@ -348,9 +359,18 @@ export class Game {
     else if (!this.hud.settings.keys) this.after(5, () => this.hud.slip('New: choose your own keys', () => this.hud.showKeys()));
   }
   private startJob(id: string) {
-    if (!isOpen(this.progress, ORDER, id)) return;
+    // A ticket of a shift has the name of its shift in front.
+    const [top, own] = [id.split('/')[0], id.includes('/') ? id : undefined], night = id === 'night';
+    if (night ? !this.nightsOpen : !isOpen(this.progress, ORDER, top)) return;
     this.endLesson(); this.stash = null;
+    const job = night ? nightShift(anySeed(), this.progress.nights.worked) : jobFor(top);
+    if (job.tickets) { this.startShift(job, own); return; }
+    this.shift = null; this.desks = [];
     this.layJob(id);
+    this.greet();
+  }
+  /** The ticket on the table, and whoever wrote it. */
+  private greet() {
     this.job.pages.start?.forEach((p) => this.learn(p));
     this.hud.open('ticket-box');
     const bench = this.benchCount, greet = () => { if (bench !== this.benchCount) return; if (this.hud.modalOpen) this.after(0.3, greet); else this.summon(() => this.say(this.job.lines.intro)); };
@@ -358,26 +378,139 @@ export class Game {
   }
   /** Puts a job on the desk: shelf, ticket, parts and hidden faults. */
   private layJob(id: string) {
-    this.job = jobFor(id, this.progress.jobs[id]?.plays ?? 0);
-    const { shelf, title, start, bandsOnly } = this.job;
-    const rank = rankOf(id);
+    const job = jobFor(id, this.progress.jobs[id]?.plays ?? 0);
+    this.lay(job.tickets?.[0].job ?? job);
+  }
+  private lay(job: JobData) {
+    this.job = job;
+    const { shelf, title, start, bandsOnly } = job, rank = rankOf(job.id);
     this.setBoss(rank.id);
     this.arrange(rank.id, start);
     this.setUpBench();
     this.room.setJob(shelf, title, 'OPEN', rank, { board: !!start.board, blankLabels: bandsOnly === 'all' }); this.pack();
-    this.hud.setTicket(this.job, false);
+    this.hud.setTicket(job, false, !!this.shift);
     this.labButtons();
     this.clock = 0;
     this.showTasks();
     this.stage.zoom = 0;
   }
+
+  // ---- several tickets at once ----
+
+  private get nightsOpen() { return !!this.progress.jobs[RANKS.at(-1)!.jobs.at(-1)!.id]; }
+  /** own: only this ticket, with everybody else already helped. */
+  private startShift(job: JobData, own?: string) {
+    const s = this.shift = new Shift(job, anySeed(), this.progress.jobs[job.id]?.faults), at = Math.max(0, s.tickets.findIndex((t) => t.ticket.job.id === own));
+    this.desks = []; this.seen.clear(); s.go(at);
+    if (own) s.tickets.forEach((_, i) => { if (i !== at) s.file(i, [], []); });
+    this.lay(s.here.ticket.job); this.linkUp();
+    if (own) { this.seen.add(at); return; }
+    job.pages.start?.forEach((p) => this.learn(p));
+    this.showBoard(job.brief);
+  }
+  private showBoard(said: string[] = []) {
+    const s = this.shift;
+    if (!s || this.demo || this.testing || this.lesson) return;
+    const relaxed = this.hud.settings.relaxed || !s.job.minutes, left = Math.ceil((s.job.minutes ?? 0) * 60 - s.clock);
+    this.hud.showBoard({
+      title: s.job.title, brief: said, relaxed,
+      rows: s.tickets.map((t, i) => ({
+        title: t.ticket.job.title, place: t.ticket.place, who: t.ticket.who, says: t.ticket.says, perMinute: t.ticket.perMinute, lost: Math.floor(t.lost),
+        state: t.filed ? 'done' : t.runs ? 'paperwork' : i === s.at && this.seen.has(i) ? 'here' : this.seen.has(i) ? 'begun' : 'open',
+        needs: (t.ticket.needs ?? []).map((n) => `Gets its ${n.what === 'air' ? 'air' : 'power'} from: ${s.tickets.find((x) => nameOf(x.ticket) === n.from)!.ticket.job.title}.`).join(' '),
+      })),
+      clock: relaxed ? 'No clock today. Take your time.' : left > 0 ? `The lorry leaves in ${clockText(left)}. The clock stands still while you read this.` : 'The lorry has left without us. The machines still have to run.',
+    });
+  }
+  /** Walks over to another ticket. The bench left behind waits, exactly as it is. */
+  private goTo(i: number) {
+    const s = this.shift;
+    if (!s || this.demo || this.testing || this.locked || this.lesson) return;
+    const fresh = !this.seen.has(i);
+    if (i !== s.at) {
+      this.dropEverything(); this.setTool('hands');
+      this.desks[s.at] = this.snapshot();
+      s.go(i);
+      const back = this.desks[i];
+      if (back) back(); else this.lay(s.here.ticket.job);
+    }
+    this.seen.add(i); this.linkUp(); this.sound.tick();
+    if (fresh) this.greet(); else if (this.report) this.openReport(this.benchCount);
+  }
+  /** Air and phases that come from the machine of another ticket: cut while that one is down, back as soon as it runs. */
+  private linkUp() {
+    const s = this.shift;
+    if (!s || this.job !== s.here.ticket.job) return;
+    const missing = s.missing(s.at);
+    for (const { what } of s.here.ticket.needs ?? []) {
+      const need = missing.find((m) => m.what === what);
+      if (!!need !== starved(this.bench, what)) starve(this.bench, need ?? (what === 'air' ? { what } : { what, pole: 0 }), !!need);
+    }
+  }
+  /** What this ticket waits for, and whose machine it comes from. */
+  private get waiting() {
+    const s = this.shift, need = s && !this.lesson && s.missing(s.at)[0];
+    return need ? { what: need.what, from: s.tickets[need.from].ticket.job.title } : undefined;
+  }
+  private fileTicket(questions: Question[], chosen: number[]) {
+    const s = this.shift!, { here, at } = s, { attempt, job } = this, right = questions.every((q, i) => q.options[chosen[i]].right);
+    attempt.reported(right);
+    here.attempt = attempt; here.costs = attempt.watched ? [] : bill(this.bench, this.startIds, attempt);
+    s.file(at, questions, chosen);
+    this.report = null; this.hud.setTicket(job, false, true); this.sound.stamp();
+    for (const p of [...(job.pages.done ?? []), ...this.faults.map((f) => f.fault.page)]) this.learn(p);
+    if (s.over) { this.finishShift(); return; }
+    this.hud.close('report-box');
+    const fed = s.tickets.filter((t) => !t.runs && t.ticket.needs?.some((n) => n.from === nameOf(here.ticket))).map((t) => t.ticket.job.title);
+    this.showBoard([attempt.watched ? 'That one was done for you.' : right ? 'Your report holds up.' : 'That report does not hold up. The papers at the end say why.', ...(fed.length ? [`${job.title} runs, so it feeds the others again: ${fed.join(', ')}.`] : [])]);
+  }
+  private finishShift() {
+    const s = this.shift!, { job, tickets, watched } = s, { id } = job, night = id === 'night', relaxed = this.hud.settings.relaxed, stars = s.stars, lost = tickets.reduce((n, t) => n + (t.attempt?.partsLost ?? 0), 0);
+    const before = night ? undefined : this.progress.jobs[id], pay = shiftPay(s, before, relaxed), had = experience(this.progress), earnedBefore = this.jobsEarned, held = !watched && (relaxed || s.onTime);
+    this.progress = night ? recordNight(this.progress, held) : recordJob(this.progress, id, stars, [...new Set(tickets.flatMap((t) => t.faults.map((f) => f.fault.id)))]);
+    if (pay) this.progress = { ...this.progress, money: this.progress.money + pay.total };
+    this.save(); this.useGoods();
+    if (pay) this.after(0.9, () => this.sound.coins());
+    job.pages.done?.forEach((p) => this.learn(p));
+    this.unlocked(earnedBefore);
+    stars.filter(Boolean).forEach((_, i) => this.sound.ding(0.35 + i * 0.22, i));
+    const next = ORDER[ORDER.indexOf(id) + 1], last = !night && !next, xp = experience(this.progress), { nights } = this.progress, theirs = `${watched} of ${tickets.length} tickets were done for you, so there are no stars this time.`;
+    const run = !night ? '' : held ? ` ${nights.run === 1 ? 'That is one night in time' : `That is ${nights.run} nights in time, one after the other`}. Your best run is ${nights.best}.` : watched ? ' A night with help does not count for your run.' : ` The lorry left without us, so your run starts again. Your best is ${nights.best}.`;
+    this.hud.showResult(job.title, tickets.flatMap((t) => t.questions.map((q) => ({ ...q, question: `${t.ticket.job.title}: ${q.question}` }))), tickets.flatMap((t) => t.chosen), {
+      stars,
+      why: watched ? [theirs, theirs, theirs] : [stars[0] ? 'Every report holds up.' : 'Not every report held up. Look below.', stars[1] ? 'Everything you touched still works.' : `${lost} lost along the way.`, stars[2] ? 'Off before every change, on every machine.' : 'Somewhere, hands went in before it was safe.'],
+      learned: job.learned, order: `${relaxed ? '' : orderSaid(s)}${run}`.trim() || undefined,
+      pay: pay ? { ...pay, money: this.progress.money } : undefined, xp: { gained: xp - had, total: xp },
+      promotion: last ? rankOf(id).promotion : undefined,
+      next: night ? { title: '', name: 'Another night', go: () => this.startJob('night') } : last ? { title: '', name: 'Go outside, they are waiting', go: () => this.ending(relaxed || s.onTime) } : { title: jobFor(next).title, go: () => this.startJob(next) },
+      redo: () => this.startShift(job),
+    });
+  }
+  /** The lorry leaves, and everybody has something to say. */
+  private ending(onTime = true) {
+    const { jobs, money, pages } = this.progress, done = ORDER.filter((id) => jobs[id]).length;
+    this.sound.jingle(); this.cheer(0);
+    this.hud.showEnding({
+      onTime,
+      lines: [
+        { who: 'Rosalinde Schicht', says: onTime ? 'Forty jars a minute, and not one of them late. I am not crying, it is the vinegar.' : 'Late, but every single jar. The driver had two coffees and my biscuits. I am not crying, it is the vinegar.' },
+        { who: 'Professor Wattnot', says: 'I taught you everything! Well. I taught you the LED. The LED was important.' },
+        { who: 'Berta Knopf', says: 'You listened to the machines, and not to the people. That was the whole trick.' },
+        { who: 'Tilo Takt', says: 'I have written a new note. It says: ask them first. It is the only one I am keeping.' },
+      ],
+      facts: [['Jobs finished', `${done} of ${ORDER.length}`], ['Stars', `${starCount(this.progress)} of ${ORDER.length * 3}`], ['Experience', String(experience(this.progress))], ['Money in your pocket', `${money} €`], ['Pages in your notebook', `${pages.length} of ${PAGES.length}`]],
+      night: () => this.startJob('night'),
+    });
+  }
+
   private showJobs() {
+    const { nights } = this.progress, n = nights.worked;
     this.hud.showJobs(RANKS.map((r) => ({
       heading: r.heading,
       note: PLACES[r.id].note,
-      rows: r.jobs.map((j) => ({ id: j.id, title: j.title, stars: this.progress.jobs[j.id]?.stars ?? null, open: isOpen(this.progress, ORDER, j.id), current: this.started && !this.lesson && j.id === this.job.id })),
+      rows: r.jobs.map((j) => ({ id: j.id, title: j.title, stars: this.progress.jobs[j.id]?.stars ?? null, open: isOpen(this.progress, ORDER, j.id), current: this.started && !this.lesson && j.id === (this.shift?.job.id ?? this.job.id) })),
       skip: isOpen(this.progress, ORDER, r.jobs[0].id) ? undefined : { text: PLACES[r.id].skip, id: r.jobs[0].id },
-    })), starCount(this.progress));
+    })), starCount(this.progress), this.nightsOpen ? { here: this.shift?.job.id === 'night', said: n ? `Random faults on random machines. ${n} ${n === 1 ? 'night' : 'nights'} so far, ${nights.run} in time in a row, and your best run is ${nights.best}.` : 'Random faults on random machines, and no two nights are the same. How many can you finish before the lorry leaves, one after the other?' } : null);
   }
   /** Brings in the boss of a rank. The first time, they have to be built. */
   private setBoss(rank: string) {
@@ -519,13 +652,13 @@ export class Game {
   private keepJob() { this.stash = this.snapshot(); }
   /** The bench as it is now, and a way to get it back. */
   private snapshot(): () => void {
-    const { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, flowOn, lastHint, solutionSeen, startIds, professor, clock, tested } = this;
+    const { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, flowOn, lastHint, solutionSeen, startIds, clock, tested, tags } = this;
     const rank = rankOf(job.id), { place } = this.floor;
     return () => {
-      this.clearDesk(); this.arrange(rank.id, job.start); this.floor.go(place);
-      Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, startIds, professor, clock, tested });
+      this.clearDesk(); this.setBoss(rank.id); this.arrange(rank.id, job.start); this.floor.go(place);
+      Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, startIds, clock, tested, tags });
       this.room.setJob(job.shelf, job.title, 'OPEN', rank, { board: !!job.start.board, blankLabels: job.bandsOnly === 'all' }); this.pack();
-      this.hud.setTicket(job, report !== null);
+      this.hud.setTicket(job, report !== null, !!this.shift);
       this.setFlow(flowOn && flowLeft === null); this.hud.scaleTop(bench.supply);
       this.labButtons();
       this.showTasks(); this.sync();
@@ -777,7 +910,8 @@ export class Game {
     const seed = anySeed(), { start, faults, electricity } = this.job;
     this.bench = new Bench({ seed });
     const tags = this.tags = layOut(this.bench, start);
-    this.faults = same ? same.map((c) => applyFault(this.bench, tags, c)) : faults ? pickFaults(start, faults, new Rng(seed), this.progress.jobs[this.job.id]?.faults).map((c) => applyFault(this.bench, tags, c)) : [];
+    const given = same ?? (this.shift && this.shift.here.ticket.job === this.job ? this.shift.here.faults : null);
+    this.faults = given ? given.map((c) => applyFault(this.bench, tags, c)) : faults ? pickFaults(start, faults, new Rng(seed), this.progress.jobs[this.job.id]?.faults).map((c) => applyFault(this.bench, tags, c)) : [];
     this.bench.clearHistory();
     this.attempt = new Attempt();
     this.startIds = this.bench.parts.map((p) => p.id);
@@ -895,7 +1029,7 @@ export class Game {
   private hint() {
     if (this.locked || this.lesson || this.demo) return;
     if (this.solutionSeen) { this.showSolution(); return; }
-    const { nudge, look } = helpFor(this.bench, this.job.goal, { plan: this.job.start, faults: this.faults, task: this.undone[0] });
+    const { nudge, look } = helpFor(this.bench, this.job.goal, { plan: this.job.start, faults: this.faults, task: this.undone[0], waiting: this.waiting });
     this.sound.tick();
     if (this.job.hints === 'nudge') { this.tell(nudge, 'This is the exam, so that is all I may say. If nothing helps, Solve it for me does the rest.'); return; }
     // Same bench, same hint: a second click means they want more than a nudge.
@@ -920,12 +1054,18 @@ export class Game {
   // ---- solve it for me ----
 
   private askSolve() {
-    if (this.locked || this.lesson || this.demo || !this.started) return;
+    if (this.locked || this.lesson || this.demo || !this.started || this.held()) return;
     this.hud.askSolve(this.faults.length ? 'It also shows what is broken here, so the diagnosis star of this round goes to me.' : '');
+  }
+  /** Nobody can mend here what is missing from somewhere else. */
+  private held() {
+    const { waiting } = this;
+    if (waiting) this.tell(waiting.what === 'air' ? `There is no air here, and it comes from the ticket “${waiting.from}”. Have that one solved first.` : `One phase never gets here, and the power comes through the ticket “${waiting.from}”. Have that one solved first.`);
+    return !!waiting;
   }
   /** A fresh bench with the same job and the same faults, and hands that know what to do. The player's own bench waits. */
   private solveForMe() {
-    if (this.locked || this.lesson || this.demo || !this.started) return;
+    if (this.locked || this.lesson || this.demo || !this.started || this.held()) return;
     const { colour, faults } = this;
     if (faults.length) this.attempt.sawAnswer();
     this.keepJob();
@@ -974,8 +1114,9 @@ export class Game {
   private enterTest() {
     if (this.trial) return;
     if (this.lesson) this.leaveLesson(); else this.stopDemo();
-    const { progress, decor, picture } = this, bench = this.snapshot();
-    this.trial = { back: () => { Object.assign(this, { progress, decor, picture }); this.stash = null; bench(); this.showPages(); this.useGoods(); } };
+    const { progress, decor, picture, shift, desks, seen } = this, bench = this.snapshot();
+    this.desks = []; this.seen = new Set();
+    this.trial = { back: () => { Object.assign(this, { progress, decor, picture, shift, desks, seen }); this.stash = null; bench(); this.showPages(); this.useGoods(); } };
     // Everything is open here, but nothing is earned: that has its own button.
     this.progress = { ...progress, opened: [...ORDER] };
     this.hud.testMode(true);
@@ -1008,6 +1149,8 @@ export class Game {
       }
       case 'tools': this.progress = { ...this.progress, owned: GOODS.map((g) => g.id), using: GOODS.filter((g) => g.kind !== 'gloves').map((g) => g.id) }; this.useGoods(); this.tell('Clamp, thermal camera and oscilloscope are on the bench now. Keys 4, T and O.'); break;
       case 'money': this.progress = { ...this.progress, money: this.progress.money + 500 }; this.useGoods(); this.sound.coins(); this.showShop(); break;
+      case 'ending': this.progress = { ...this.progress, jobs: all(true) }; this.ending(); break;
+      case 'night': this.progress = { ...this.progress, jobs: all(true) }; this.startJob('night'); break;
       case 'decor': this.progress = { ...this.progress, jobs: all(true) }; this.useGoods(); this.showDecor(); break;
       case 'fresh': this.progress = { ...freshProgress(), lessons: this.progress.lessons }; this.showPages(); this.useGoods(); this.startJob(ORDER[0]); break;
     }
@@ -1022,7 +1165,7 @@ export class Game {
     const back = importSave(exportSave(this.progress, 'notes', this.decor));
     add('Progress file', !!back && JSON.stringify(back.progress) === JSON.stringify(this.progress), back ? 'written and read back' : 'cannot be read back');
     add('Sound', this.sound.ready, this.sound.ready ? 'switched on and running' : 'the browser has not started it yet. Click somewhere and try again.');
-    const lost = ORDER.flatMap((id) => { const { pages } = jobFor(id); return [pages.start, pages.done, pages.fail].flatMap((p) => p ?? []); }).filter((p) => !page(p));
+    const lost = ORDER.flatMap((id) => { const job = jobFor(id); return [job, ...(job.tickets ?? []).map((t) => t.job)].flatMap(({ pages }) => [pages.start, pages.done, pages.fail]).flatMap((p) => p ?? []); }).filter((p) => !page(p));
     add('Notebook pages', !lost.length, lost.length ? `missing: ${lost.join(', ')}` : `${PAGES.length} pages, all there`);
     const spot = document.createElement('canvas'); spot.width = spot.height = 8;
     const picture = await shrink(await new Promise<Blob>((r) => spot.toBlob((b) => r(b!))));
@@ -1042,6 +1185,8 @@ export class Game {
   private nextOnTour() {
     const id = this.tour.shift();
     if (!id) { this.touring = false; this.startJob(ORDER[0]); this.hud.close('ticket-box'); this.showChecks(); return; }
+    const { tickets } = id.includes('/') ? { tickets: undefined } : jobFor(id);
+    if (tickets) { this.tour.unshift(...tickets.map((t) => t.job.id)); this.nextOnTour(); return; }
     this.touring = true;
     this.startJob(id); this.hud.close('ticket-box');
     this.solveForMe(); this.stash = null;
@@ -1055,7 +1200,7 @@ export class Game {
   }
 
   /** The bench stays as it is, finished, and the report is next. No stars and no pay for that. */
-  private keepDemo() { if (!this.demo?.done) return; this.stash = null; this.endDemo(); if (this.report) this.openReport(this.benchCount); }
+  private keepDemo() { if (!this.demo?.done) return; this.stash = null; this.endDemo(); this.shift?.finish(this.shift.at); if (this.report) this.openReport(this.benchCount); }
 
   /** One step, done by hand. Everything goes through the same code as the player's own clicks. */
   private *perform(act: Act): Generator<Cue> {
@@ -1810,11 +1955,12 @@ export class Game {
   private finish() {
     if (this.celebrated) return;
     this.celebrated = true;
+    if (!this.demo) this.shift?.finish(this.shift.at);
     this.cheer(0);
     const { start, faults, check } = this.job, rng = new Rng(anySeed());
     const questions = faults ? reportFor(start, faults.pool, this.faults, rng, this.job.goal) : [{ ...check!, options: check!.options.map((o) => ({ o, at: rng.next() })).sort((a, b) => a.at - b.at).map(({ o }) => o) }];
     this.report = { facts: this.facts(), questions };
-    this.hud.setTicket(this.job, true);
+    this.hud.setTicket(this.job, true, !!this.shift);
     const bench = this.benchCount;
     this.after(3.4, () => this.openReport(bench));
   }
@@ -1844,6 +1990,7 @@ export class Game {
     this.hud.showReport(facts, questions, (chosen) => this.fileReport(questions, chosen));
   }
   private fileReport(questions: Question[], chosen: number[]) {
+    if (this.shift) { this.fileTicket(questions, chosen); return; }
     const { job, attempt } = this, id = job.id, right = questions.every((q, i) => q.options[chosen[i]].right);
     attempt.reported(right);
     const stars = attempt.stars(), { watched } = attempt;
@@ -2290,7 +2437,7 @@ export class Game {
       if (spot.startsWith('coil')) return `${p.spec.kind === 'engine8' ? 'Cap on plug' : 'Coil'} ${n}, ${p.off?.includes(n) ? 'off' : 'on'}${speed}`;
       return `${spot.startsWith('plug') ? 'Spark plug' : 'Injector'} ${n}${speed}`;
     }
-    if (p.spec.kind === 'motor3') { if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : `Motor, ${MOTOR3.kilowatts} kW, 3 x 400 V, ${MOTOR3.ratedAmps} A`; return spot !== 'load' ? SPOT_NAMES[spot as MachineSpot] : p.spec.machine === 'crates' ? 'Crate conveyor' : 'Star wheel for the jars'; }
+    if (p.spec.kind === 'motor3') { if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : `Motor, ${MOTOR3.kilowatts} kW, 3 x 400 V, ${MOTOR3.ratedAmps} A`; return spot !== 'load' ? SPOT_NAMES[spot as MachineSpot] : p.spec.machine === 'crates' ? 'Crate conveyor' : p.spec.machine === 'compressor' ? 'Pistons of the compressor' : 'Star wheel for the jars'; }
     if (p.spec.kind !== 'motor') return '';
     if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : 'Motor, 12 V, 2 A at most';
     if (spot !== 'load') return SPOT_NAMES[spot as MachineSpot];
@@ -2434,7 +2581,16 @@ export class Game {
   private get onTime() { const { minutes } = this.job; return !!minutes && !this.hud.settings.relaxed && this.clock <= minutes * 60; }
   /** Loose deadlines: early pays a little, late costs nothing. Reading and testing are free. */
   private updateDeadline(dt: number) {
-    const { minutes } = this.job;
+    const { minutes } = this.job, { shift } = this;
+    this.hud.tickets(shift && !this.lesson && !this.demo ? shift.left : null);
+    if (shift) {
+      this.linkUp();
+      if (!this.started || this.lesson || this.demo || this.hud.settings.relaxed || !shift.left) { this.hud.deadline(null); return; }
+      if (!this.hud.modalOpen && !this.testing) shift.tick(dt);
+      const left = Math.ceil(shift.job.minutes! * 60 - shift.clock);
+      this.hud.deadline(`${left > 0 ? `The lorry leaves in ${clockText(left)}` : 'The lorry has left'}. Standing still: ${shift.perMinute} € a minute, ${shift.lost} € so far.`, left <= 60);
+      return;
+    }
     if (!this.started || !minutes || this.lesson || this.demo || this.celebrated || this.hud.settings.relaxed) { this.hud.deadline(null); return; }
     if (!this.hud.modalOpen && !this.testing) this.clock += dt;
     if (this.floor.open) {

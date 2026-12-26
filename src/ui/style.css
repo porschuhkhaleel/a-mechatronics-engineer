@@ -221,8 +221,8 @@ dialog, #notes-pages { scrollbar-color: #8b8068 transparent; scrollbar-width: th
 
 /* ---- control lab ---- */
 .btn.go { background: #3f6b4a; color: #fff; } .btn.go:hover { background: #4d8059; } .btn.go:disabled { color: #8d897e; background: #303135; }
-#deadline { position: absolute; left: 12px; bottom: 4.2rem; margin: 0; padding: 0.3em 0.8em; border-radius: 2px; background: var(--panel); color: var(--legend); font-size: 0.92rem; font-variant-numeric: tabular-nums; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
-#hud:has(#scope:not([hidden])) #deadline { bottom: 16.2rem; } #hud.side #deadline { bottom: 7.6rem; } #deadline.late { color: var(--amber); }
+#deadline { position: absolute; left: 12px; bottom: max(4.2rem, var(--tools, 0px) + 1.4rem); margin: 0; padding: 0.3em 0.8em; border-radius: 2px; background: var(--panel); color: var(--legend); font-size: 0.92rem; font-variant-numeric: tabular-nums; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+#hud:has(#scope:not([hidden])) #deadline { bottom: 16.2rem; } #hud.side #deadline { bottom: max(7.6rem, var(--tools, 0px) + 1.4rem); } #deadline.late { color: var(--amber); }
 #testing { position: absolute; left: calc((100vw - var(--side, 0px)) / 2); top: calc(24px + var(--bar, 5rem)); transform: translateX(-50%); display: grid; grid-template-columns: auto auto; gap: 0.1em 0.8em; align-items: baseline; padding: 0.5em 1em 0.6em; background: var(--panel); color: var(--legend); border-radius: 3px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5); font-size: 1.05rem; }
 #testing b { color: var(--amber); } #testing progress { grid-column: 1 / -1; width: 100%; height: 5px; accent-color: var(--amber); }
 #dock { left: calc((100vw - var(--side, 0px)) / 2); max-width: calc(96vw - var(--side, 0px)); }
@@ -257,3 +257,21 @@ dialog, #notes-pages { scrollbar-color: #8b8068 transparent; scrollbar-width: th
 #ladder details { max-height: 45%; overflow: auto; } #ladder summary { cursor: pointer; font-weight: 600; color: var(--pick); } #ladder dl { display: grid; grid-template-columns: auto 1fr; gap: 0.15em 0.7em; margin: 0.3em 0 0; } #ladder dt { font: 600 0.85rem/1.4 Consolas, "Cascadia Mono", Menlo, monospace; } #ladder dd { margin: 0; color: var(--mut); }
 #ladder footer { display: grid; gap: 0.4em; } #ladder .warn { color: #8a4b00; font-weight: 600; }
 @media (max-width: 1100px) { #ladder, #ladder.wide { width: 58vw; } #ladder .work { flex-direction: column; } #ladder .nets { flex: 1.3 1 0; min-height: 0; } #ladder .il { flex: 1 1 0; min-height: 0; } #ladder .il > :is(h3, p:not(#il-says)) { display: none; } #ladder .sheet { min-height: 4.5rem; } }
+
+/* The board of a shift: who waits, what it costs, and the way there. */
+#board-box { width: min(46rem, 94vw); }
+#board-box ol { list-style: none; margin: 0.4em 0 1em; padding: 0; }
+#board-box li { display: grid; grid-template-columns: 1fr 7.6rem 8.4rem; gap: 1em; align-items: center; padding: 0.7em 0; border-top: 1px solid var(--rule); }
+#board-box li:last-child { border-bottom: 1px solid var(--rule); }
+#board-box .said { display: grid; gap: 0.1em; }
+#board-box .said strong { font-size: 1.15rem; line-height: 1.2; } #board-box small { color: var(--faded); }
+#board-box q { font-family: var(--hand); font-size: 1.3rem; line-height: 1.1; color: #2c3a5c; padding: 0.15em 0; }
+#board-box em { font-style: normal; font-weight: 600; font-size: 0.92rem; }
+#board-box .price { text-align: right; font-variant-numeric: tabular-nums; } #board-box .price > * { display: block; } #board-box .price b { font-size: 1.05rem; }
+#board-box li > small { text-align: center; } #board-box li.done { color: var(--faded); } #board-box li.done q { color: inherit; }
+#ending-box { width: min(40rem, 94vw); }
+#ending-box dl { margin: 1em 0; display: grid; grid-template-columns: auto; gap: 0; } #ending-box dt { font-weight: 700; margin-top: 0.7em; }
+#ending-box dd { margin: 0; font-family: var(--hand); font-size: 1.45rem; line-height: 1.15; color: #2c3a5c; }
+@media (max-width: 640px) { #board-box li { grid-template-columns: 1fr auto; } #board-box li > :last-child { grid-column: 1 / -1; } }
+/* In a small window the advice in the middle and the clock at the side need the same line, so the clock takes two short ones. */
+@media (max-width: 1300px) { #deadline { max-width: 15rem; } }

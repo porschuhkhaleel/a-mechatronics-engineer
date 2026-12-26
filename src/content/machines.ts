@@ -41,6 +41,8 @@ export const MACHINES: Record<string, MachineData> = {
   // The factory. Torques in the belt list are at the motor shaft, where 7.4 N m is full load.
   crates: { name: 'Crate conveyor', ratio: 20, efficiency: 0.9, belt: [1.6, 3, 19, 21, 25], tight: 105, bearing: [6, 125], drag: 72, inertiaOut: 6, rotor: MOTOR3 },
   packer: { name: 'Packaging machine', ratio: 12, efficiency: 0.9, belt: [1.6, 3, 19, 21, 25], tight: 63, bearing: [4, 75], drag: 44, inertiaOut: 2.2, rotor: MOTOR3 },
+  // The same load at the motor, and a flywheel that turns twice as fast
+  compressor: { name: 'Compressor', ratio: 6, efficiency: 0.9, belt: [1.6, 3, 19, 21, 25], tight: 31.5, bearing: [2, 37.5], drag: 22, inertiaOut: 0.55, rotor: MOTOR3 },
 };
 /** Notches of the belt tensioner. 2 and 3 are right. */
 export const TENSION = { slack: 0, good: 2, tight: 4 };

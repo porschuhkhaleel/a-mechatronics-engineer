@@ -29,8 +29,13 @@ export interface GoodsRow { id: string; name: string; text: string; price: numbe
 export interface LessonCard { title: string; step: number; steps: number; said: string; text: string; leave: string | null }
 /** A step of a job that is being solved for the player. end: it is finished, or it was only something to see. */
 export interface WatchCard { title: string; step: number; steps: number; words: string; paused: boolean; end?: true | 'seen' }
+/** One ticket on the board of a shift. */
+export interface BoardRow { title: string; place: string; who: string; says: string; perMinute: number; lost: number; state: 'open' | 'begun' | 'here' | 'paperwork' | 'done'; /** Whose machine it hangs on, and whether that is still the trouble. */ needs: string }
+export interface Board { title: string; brief: string[]; rows: BoardRow[]; clock: string; relaxed: boolean }
+/** The last page of the career. */
+export interface Ending { onTime: boolean; lines: { who: string; says: string }[]; facts: [string, string][]; night(): void }
 export interface TaskRow { text: string; done: boolean; value?: string }
-export interface Result { stars: Stars; why: [string, string, string]; learned: string; promotion?: { to: string; words: string }; pay?: { lines: { text: string; euros: number }[]; total: number; money: number }; xp: { gained: number; total: number }; next?: { title: string; go: () => void }; redo: () => void }
+export interface Result { stars: Stars; why: [string, string, string]; learned: string; promotion?: { to: string; words: string }; pay?: { lines: { text: string; euros: number }[]; total: number; money: number }; xp: { gained: number; total: number }; /** What the order of a shift has cost. */ order?: string; next?: { title: string; /** What the button says, when it is not the next job. */ name?: string; go: () => void }; redo: () => void }
 export interface Answer { steps: string[]; why: string; diagram: string; title: string }
 export interface Tag { x: number; y: number; text: string; colour: string }
 
@@ -66,7 +71,7 @@ export interface HudEvents {
   test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void; stepBack(): void; visit(place: string): void; aim(place: string | null): void; take(index: number, at: { x: number; y: number }): void;
   pet(): void; flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
  
-  pickColour(): void; tool(t: Tool): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; askSolve(): void; solve(): void; pause(): void; nextStep(): void; stopDemo(): void; keepDemo(): void; notes(text: string): void; settings(s: Settings): void;
+  board(): void; goTo(i: number): void; night(): void; pickColour(): void; tool(t: Tool): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; askSolve(): void; solve(): void; pause(): void; nextStep(): void; stopDemo(): void; keepDemo(): void; notes(text: string): void; settings(s: Settings): void;
 }
 
 /** All HTML on top of the 3D view. */
@@ -87,6 +92,7 @@ export class Hud {
     }
     $('colours').append(...this.swatches.values(), node('b', ''), node('small', 'Scroll to choose, click to take it. Right-click keeps the old one.'));
     new ResizeObserver(() => document.documentElement.style.setProperty('--bar', `${$('corner').offsetHeight}px`)).observe($('corner'));
+    new ResizeObserver(() => document.documentElement.style.setProperty('--tools', `${$('tools').offsetHeight}px`)).observe($('tools'));
     $('btn-menu').onclick = () => this.menu(!!$('menu').hidden);
     // Choosing something from the menu folds it up again, and so does a click anywhere else.
     addEventListener('click', (e) => { if (!(e.target as HTMLElement).closest?.('#btn-menu')) this.menu(false); });
@@ -102,6 +108,7 @@ export class Hud {
     $('pet').onclick = () => on.pet();
     $('bubble').onclick = () => this.hush();
     $('btn-ticket').onclick = () => this.open('ticket-box');
+    $('btn-board').onclick = () => on.board();
     $('btn-solve').onclick = () => on.askSolve();
     for (const b of document.querySelectorAll<HTMLElement>('[data-solve]')) b.addEventListener('click', () => { b.closest('dialog')!.close(); on.solve(); });
     $('btn-hint').onclick = () => on.hint();
@@ -260,13 +267,39 @@ export class Hud {
   }
   get modalOpen() { return document.querySelector('dialog[open]') !== null; }
 
-  setTicket(job: JobData, reportDue: boolean) {
+  setTicket(job: JobData, reportDue: boolean, onShift = false) {
     const signed = node('p', job.boss); signed.className = 'signed';
     $('ticket-box').replaceChildren(
       node('h2', job.title), ...job.brief.map((t) => node('p', t)), ...(job.drawing ? [drawing(job.drawing)] : []), signed,
-      row(...(reportDue ? [button('Write the report', () => this.on.report(), true)] : []), button('Get to work', undefined, true), button('Start this job over', () => this.on.restart(), true)),
+      row(...(reportDue ? [button('Write the report', () => this.on.report(), true)] : []), button('Get to work', undefined, true), button(onShift ? 'Start the whole shift over' : 'Start this job over', () => this.on.restart(), true)),
     );
     write('btn-ticket', reportDue ? 'Write report' : 'Job ticket');
+  }
+
+  /** The button in the corner that leads to the board. Null: there is no shift. */
+  tickets(left: number | null) { $('btn-board').hidden = left === null; if (left !== null) write('btn-board', left ? `All tickets, ${left} open` : 'All tickets'); }
+  /** Every ticket of a shift, what it costs, and the way there. */
+  showBoard(b: Board) {
+    const list = document.createElement('ol');
+    b.rows.forEach((r, i) => {
+      const li = document.createElement('li'), words = document.createElement('div'), price = document.createElement('div'), runs = r.state === 'paperwork' || r.state === 'done';
+      li.className = r.state; words.className = 'said'; price.className = 'price';
+      words.append(node('strong', r.title), node('small', r.place)); if (r.state !== 'done') words.append(node('q', r.says), node('small', r.who)); if (r.needs && !runs) { const n = node('em', r.needs); words.append(n); }
+      price.append(node('b', runs ? 'Runs' : `${euros(r.perMinute)} a minute`), node('small', b.relaxed ? '' : `${euros(r.lost)} so far`));
+      const go = r.state === 'done' ? node('small', 'Done and signed') : button(r.state === 'here' ? 'Stay here' : r.state === 'paperwork' ? 'Write report' : r.state === 'begun' ? 'Go back there' : 'Go there', () => this.on.goTo(i));
+      li.append(words, price, go); list.append(li);
+    });
+    $('board-box').replaceChildren(node('h2', b.title), ...b.brief.map((t) => node('p', t)), list, node('p', b.clock), row(button('Close the board', undefined, true)));
+    this.open('board-box'); $('board-box').scrollTop = 0;
+  }
+  showEnding(e: Ending) {
+    const said = document.createElement('dl'), table = document.createElement('table');
+    for (const l of e.lines) said.append(node('dt', l.who), node('dd', l.says));
+    for (const [k, v] of e.facts) { const tr = document.createElement('tr'); tr.append(node('td', k), node('td', v)); table.append(tr); }
+    $('ending-box').replaceChildren(node('h2', e.onTime ? 'The lorry leaves on time' : 'The lorry leaves'), node('p', 'Sixty thousand jars roll out of the gate. For a moment nobody says anything. Then everybody does.'), said, table,
+      node('p', 'That was the last job somebody had written down for you. From now on there is the night shift: whatever breaks, breaks by itself, and every night is another one.'),
+      row(button('Take the night shift', e.night, true), button('Look around a little', undefined, true)));
+    this.open('ending-box'); $('ending-box').scrollTop = 0;
   }
 
   /** The report form. filed gets the index chosen for every question. */
@@ -305,19 +338,21 @@ export class Hud {
     });
     const extra: HTMLElement[] = [];
     if (r.promotion) { const box = node('div', ''); box.className = 'promotion'; box.append(node('strong', `Promoted to ${r.promotion.to}`), node('em', r.promotion.words));
-      if (!r.next) box.append(node('small', 'Your next workplace is not built yet. Until then every job can be played again, with other faults.')); extra.push(box); }
+      extra.push(box); }
     if (r.pay) {
       const t = document.createElement('table'); t.className = 'pay';
       for (const [k, v] of [...r.pay.lines.map((l) => [l.text, euros(l.euros)]), ['Paid out', euros(r.pay.total)]]) { const tr = document.createElement('tr'); tr.append(node('td', k), node('td', v)); t.append(tr); }
       extra.push(t);
     }
+    if (r.order) { const p = node('p', r.order); p.className = 'order'; extra.push(p); }
     const sums = node('p', `${r.xp.gained ? `${r.xp.gained} new experience, ${r.xp.total} in all.` : `${r.xp.total} experience in all.`}${r.pay ? ` You now have ${euros(r.pay.money)}.` : ''}`); sums.className = 'sums';
-    const go = r.next ? [button(`Next job: ${r.next.title}`, r.next.go, true)] : [];
-    $('report-box').replaceChildren(node('h2', `${title}: done`), ...extra.filter((e) => e.tagName !== 'TABLE'), stars, ...extra.filter((e) => e.tagName === 'TABLE'), sums, node('p', r.learned), ...answers, row(...go, button('Keep tinkering', undefined, true), button('Do this job again', r.redo, true)));
+    const go = r.next ? [button(r.next.name ?? `Next job: ${r.next.title}`, r.next.go, true)] : [];
+    $('report-box').replaceChildren(node('h2', `${title}: done`), ...extra.filter((e) => e.tagName === 'DIV'), stars, ...extra.filter((e) => e.tagName !== 'DIV'), sums, node('p', r.learned), ...answers, row(...go, button('Keep tinkering', undefined, true), button('Do this job again', r.redo, true)));
     this.open('report-box'); $('report-box').scrollTop = 0;
   }
 
-  showJobs(ranks: RankRows[], stars: number) {
+  /** nights: null while they are still locked. */
+  showJobs(ranks: RankRows[], stars: number, nights: { said: string; here: boolean } | null) {
     const total = ranks.reduce((n, r) => n + r.rows.length * 3, 0);
     $('jobs-box').replaceChildren(node('h2', 'All jobs'), node('p', `${stars} of ${total} stars. Finish a job to open the next one; a star once earned is yours to keep.`), ...ranks.flatMap((r) => {
       const list = document.createElement('ol');
@@ -330,7 +365,7 @@ export class Hud {
       });
       const { skip } = r;
       return [node('h3', r.heading), node('p', r.note), list, ...(skip ? [row(button(skip.text, () => this.on.skipTo(skip.id)))] : [])];
-    }), row(button('Close', undefined, true)));
+    }), node('h3', 'Night shift'), ...(nights ? [node('p', nights.said), row(button(nights.here ? 'Start another night' : 'Take the night shift', () => this.on.night()))] : [node('p', 'Random faults on random machines, every night. It opens when the biggest order of the year is on the lorry.')]), row(button('Close', undefined, true)));
     this.open('jobs-box'); $('jobs-box').querySelector('.here')?.scrollIntoView({ block: 'center' });
   }
 

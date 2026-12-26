@@ -7,7 +7,9 @@ import { contactsOf, eachContact, type Rung } from '../sim/plc';
 /** What a fault does to the thing it sits on. Handled in src/sim/faults.ts. */
 export type Effect = 'broken' | 'moved' | 'open' | 'short' | 'flat' | 'swapped' | 'times100' | 'stuck' | 'slack' | 'tight' | 'worn' | 'jam' | 'leak' | 'blocked' | 'silent' | 'program' | 'pole' | 'low'
   /** In an engine: something worn out at one cylinder, a timing belt that has jumped, two plug leads that have changed places. */
-  | 'cylinder' | 'timing' | 'crossed';
+  | 'cylinder' | 'timing' | 'crossed'
+  /** A motor cable that has rubbed through to the frame. */
+  | 'chafed';
 
 export interface FaultData {
   id: string;
@@ -22,13 +24,15 @@ export interface FaultData {
   what: (name: string, phase?: string) => string;
   /** One measurement that proves it, taken across the two ends of the thing, plus how to put it into words. */
   proof: { mode: MeterMode | 'bar' | 'program'; on: boolean; /** Pins that depend on the place. */ pinsAt?: (place: number) => [string, string]; /** What has to happen before it is measured. */ after?: Act[]; /** Where it is read, when that is not the thing itself: a part of the plan by kind, and its pin. */ at?: [string, string]; /** Other pins than the first two. */ pins?: [string, string]; /** The motor's running current is the evidence, together with trying it by hand. */ motor?: boolean;
-    /** The far end of the thing against 0 V, and a contactor pushed in by hand. */ to0?: boolean; push?: boolean; text: (name: string, read: string, good: string, phase: string) => string };
+    /** The far end of a motor cable against the frame. */ toEarth?: boolean; /** The far end of the thing against 0 V, and a contactor pushed in by hand. */ to0?: boolean; push?: boolean; text: (name: string, read: string, good: string, phase: string) => string };
   /** plugged: it sits in the breadboard, not between clip leads. */
   fix: (name: string, plugged: boolean) => string;
   /** Something in the program: how it is spoilt, and whether it still is. */
   program?: { spoil: (p: Rung[]) => Rung[]; still: (p: Rung[]) => boolean };
   /** The pin that goes quiet. */
   dead?: string;
+  /** What it has already broken by the time you arrive. True, visible, and not the reason. help: for when only that is left. */
+  knock?: { on: PartSpec['kind']; what: (phase: string) => string; why: string; help: { nudge: string; look: string } };
   /** Help that fits better than "walk along the path". */
   help?: { nudge: string; look: string };
   /** Notebook page this teaches. */
@@ -218,6 +222,17 @@ FAULTS.push(
     help: { nudge: 'Follow one phase after the other from top to bottom. The meter on V~ against N tells you how far each of them gets.', look: 'Lock the power off and beep through the thick leads, from one end to the other.' },
   },
   {
+    id: 'chafedCable', on: 'wire', zone: 'power side', effect: 'chafed', page: 'insulation',
+    what: (n) => `${cap(n)} has rubbed through and touches the frame of the machine`,
+    proof: { mode: 'ohm', on: false, toEarth: true, text: (n, read, good) => `With the power off and locked, ${n} measures ${read} against the frame of the motor. A good one measures ${good}.` },
+    fix: (n) => `Isolate and lock, take out ${n} and put a new one in the same two places. Then set new fuses down on the old ones.`,
+    knock: {
+      on: 'fuses', what: (l) => `The fuse for ${l} has blown, and nothing else`, why: 'It had blown, that is true. But a fuse only does what it is told: a new one would have gone the same way.',
+      help: { nudge: 'The cable is good again. Its fuse is not: that one gave its life earlier, and it is still missing.', look: 'Look at the three fuses. Lock the power off, beep through them, and set new ones down on the old ones.' },
+    },
+    help: { nudge: 'A fuse does not blow for fun. Before you put in a new one, ask where the current went. It took a shorter way than through the motor.', look: 'Lock the power off, meter on ohms, black probe on the frame of the motor, PE. Then touch U, V and W. About 14 Ω is the way through the motor, almost 0 Ω is the place.' },
+  },
+  {
     id: 'openChain', on: 'wire', zone: 'stop chain', effect: 'broken', page: 'stopChain',
     what: (n) => `${cap(n)} is broken inside its insulation`,
     proof: { mode: 'dcv', on: true, to0: true, text: (n, read, good) => `With the power on, ${n} has 24 V at its near end and ${read} at its far end. A good one has ${good} at both.` },
@@ -255,6 +270,13 @@ FAULTS.push(
     proof: { mode: 'bar', on: true, at: ['valve', 'A'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 0.8 }], text: (_n, read, good) => `Output Q0.0 is lit and the coil gets its 24 V, and port A of the valve shows ${read} instead of ${good}.` },
     fix: (n) => `Isolate and lock, then set a new valve down on ${n}. It takes over the leads and hoses.`,
     help: { nudge: 'Hold both buttons and see whether output Q0.0 is lit. Then ask whether the air has heard about it.', look: 'Look at the valve: with the coil on, port A should have pressure.' },
+  },
+  {
+    id: 'shortCoil', on: 'valve', effect: 'short', page: 'hiddenShort',
+    what: () => 'The coil of the valve has a short in it, and it pulls the whole 24 V supply down',
+    proof: { mode: 'ohm', on: false, pins: ['+', '-'], text: (_n, read, good) => `With the power off and locked, the coil of the valve measures ${read}. A good one has ${good}.` },
+    fix: (n) => `Isolate and lock, then set a new valve down on ${n}. It takes over the leads and hoses.`,
+    help: { nudge: 'Everything on 24 V goes dark together, and only at one moment. What is switched on at exactly that moment?', look: 'Look at what hangs on output Q0.0. Lock the power off and measure that coil: 120 Ω would be healthy.' },
   },
   {
     id: 'deadEye', on: 'press', effect: 'silent', dead: 'down', page: 'twoHand',

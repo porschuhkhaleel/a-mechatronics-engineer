@@ -48,7 +48,7 @@ export function loads(p: Part): Link[] {
 /** The same part as the grid sees it. */
 export function acElements(p: Part, node: (terminal: string) => string): AcElement[] {
   const at = (pin: string) => node(`${p.id}.${pin}`), out: AcElement[] = contacts(p).map((l) => ({ kind: 'link', id: l.id, a: at(l.a), b: at(l.b), ohms: l.ohms }));
-  if (p.spec.kind === 'grid') out.push(...feeds(at('L1'), at('L2'), at('L3')));
+  if (p.spec.kind === 'grid') out.push(...feeds(at('L1'), at('L2'), at('L3')).filter((_, i) => !p.blown?.[i])); // blown: nothing arrives on that phase
   if (p.spec.kind === 'motor3' && !p.failed) out.push({ kind: 'motor', id: p.id, u: at('U'), v: at('V'), w: at('W'), slip: 1 - (p.run?.omega ?? 0) / MOTOR3.syncRad });
   return out;
 }

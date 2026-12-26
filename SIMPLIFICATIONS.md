@@ -130,6 +130,19 @@ places where the simulation is simpler than real life. It grows with each milest
 - The clamp meter and the thermal camera work here too. The housings only show the heat of the bearing and the motor.
 - Downtime is about 3 euros a minute, so that it stings without spoiling the job. Real lines cost far more.
 
+## Shifts: several machines at once
+- A machine you walk away from stands still in time until you come back. Nothing gets better or worse while you are gone.
+- The way from one machine to the next takes no time, and a repaired machine never fails again in the same shift.
+- Air from another room is there at once when its compressor runs again. A real tank takes minutes to fill.
+- When the cabinet in front loses a phase, the ones behind it lose the same one, whether or not anybody has pressed Start. The main
+  power of a real factory is split at a distribution board, and few machines hang behind the fuses of another.
+- A cable that has rubbed through always touches the frame, at the motor end, with 0.08 ohms. Real ones come and go with
+  the shaking of the machine, and are found with an insulation tester at 500 V, because a multimeter often sees nothing.
+- The current that then runs to earth is limited only by the leads. A residual current device, which many real plants have, is not shown.
+- A short in a coil is half an ohm all the time. In real life it is often only a few turns, and shows when the coil is warm.
+- What a standing machine costs is a round number that suits the fee. The order the game calls cheapest uses the minutes you
+  really spent on each machine, and would be a little different with other minutes.
+
 ## The vans: engines
 - An engine is worked out as speed, compression and which cylinders fire, with typical values. There is no real
   thermodynamics: no throttle, no load, no exhaust smell and no fumes, although a real one may never run indoors like this.

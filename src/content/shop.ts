@@ -20,10 +20,11 @@ export interface Goods { id: string; name: string; price: number; text: string; 
 export const GOODS: Goods[] = [
   { id: 'fineMeter', kind: 'tool', name: 'Better multimeter', price: 60, text: 'One more digit on every range.' },
   { id: 'clamp', kind: 'tool', name: 'Clamp meter', price: 80, text: 'Point it at a lead and read the amps. No need to open the loop.' },
-  { id: 'thermal', kind: 'tool', name: 'Thermal camera', price: 110, text: 'Shows how warm everything is, before it starts to smoke.' },
-  { id: 'scope', kind: 'tool', name: 'Oscilloscope', price: 130, text: 'Draws the voltage between the two probes over time. It catches kicks no meter is quick enough for.' },
+  { id: 'thermal', kind: 'tool', name: 'Thermal camera', price: 190, text: 'Shows how warm everything is, before it starts to smoke.' },
+  { id: 'scope', kind: 'tool', name: 'Oscilloscope', price: 260, text: 'Draws the voltage between the two probes over time. It catches kicks no meter is quick enough for.' },
   { id: 'gloveLeather', kind: 'gloves', name: 'Leather gloves', price: 25, text: 'Thick, stitched, and worn in by somebody else. Only for looks.' },
   { id: 'gloveBlue', kind: 'gloves', name: 'Blue rubber gloves', price: 15, text: 'Very clean, very serious. Only for looks.' },
+  { id: 'gloveGold', kind: 'gloves', name: 'Golden work gloves', price: 900, text: 'They do nothing better than the others. Everybody will see it, though.' },
   { id: 'duck', kind: 'desk', name: 'Rubber duck', price: 20, text: 'Explain your circuit to it. It never interrupts.' },
 ];
 export const goods = (id: string) => GOODS.find((g) => g.id === id);

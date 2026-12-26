@@ -30,7 +30,7 @@ export const reset = () => { document.querySelector('dialog[open]')?.close(); g.
 /** Opens all jobs in this page only (nothing is saved until a report is filed) and starts one. variant 0 is what a new player gets. */
 export const job = (n) => {
   document.querySelector('dialog[open]')?.close();
-  const id = typeof n === 'string' ? n : `student-${n}`, all = [...Array(8)].map((_, i) => `student-${i + 1}`).concat([...Array(8)].map((_, i) => `intern-${i + 1}`), [...Array(8)].map((_, i) => `junior-${i + 1}`), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 8].map((i) => `engineer-${i}`));
+  const id = typeof n === 'string' ? n : `student-${n}`, all = [...Array(8)].map((_, i) => `student-${i + 1}`).concat([...Array(8)].map((_, i) => `intern-${i + 1}`), [...Array(8)].map((_, i) => `junior-${i + 1}`), [1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 8].map((i) => `engineer-${i}`), [...Array(8)].map((_, i) => `lead-${i + 1}`));
   for (const x of all.slice(0, all.indexOf(id))) g.progress.jobs[x] ??= { stars: [false, false, false], plays: 1 };
   if (!g.started) g.begin(id); else g.startJob(id);
   document.querySelector('dialog[open]')?.close();

@@ -125,6 +125,7 @@ function blow(bench: Bench, dt: number) {
   bench.air = new Map([...joined].map((t) => [t, Math.max(0, net.bar(t))]));
 
   for (const p of parts) if (p.go?.kind === 'air') {
+    if (p.starved) { p.go = { ...p.go, tank: 0, flow: 0, gauge: Math.max(0, net.bar(at(p, 'out'))), pumping: false }; continue; }
     const go = p.go, flow = Math.max(0, net.flow(at(p, 'out'))), tank = Math.min(AIR.stopBar, go.tank + (((go.pumping ? AIR.pump : 0) - flow) * dt) / AIR.tankLitres);
     p.go = { ...go, tank, flow, gauge: Math.max(0, net.bar(at(p, 'out'))), pumping: go.pumping ? tank < AIR.stopBar - 1e-6 : tank < AIR.startBar };
   }

@@ -7,6 +7,7 @@ import type { Rung } from '../sim/plc';
 import { INTERN } from './internJobs';
 import { JUNIOR } from './juniorJobs';
 import { ENGINEER } from './engineerJobs';
+import { leadJobs } from './leadJobs';
 import type { LedColour } from './partsData';
 
 /** One move of a written solution. A test carries them out and judges the result. */
@@ -23,7 +24,20 @@ export type Move =
   | { load: string; program: Rung[] }
   | { task: string; red?: string; black?: string; /** What it should read, roughly, in V or A. */ about?: number };
 
+/** One of several jobs in a shift, and what it costs while nobody has mended it. The id of its job is shift/rank/name: the rank says whose place it is played at. */
+export interface Ticket {
+  job: JobData; perMinute: number;
+  /** Who reports it, in what words, and where it is. */
+  who: string; says: string; place: string;
+  /** What this machine gets from the machine of another ticket, by its name. True whether or not anything is wrong with it. */
+  needs?: { what: 'air' | 'phase'; from: string }[];
+}
+
 export interface JobData {
+  /** A shift: these jobs all at once, on one clock. */
+  tickets?: Ticket[];
+  /** What it pays extra to be on time, when that is not the usual. */
+  bonus?: number;
   id: string;
   title: string;
   boss: string;
@@ -409,8 +423,10 @@ export const JOBS: JobData[] = [
 ];
 for (const j of JOBS) if (j.variants) Object.assign(j, j.variants[0]);
 
-/** The whole career so far, in order. */
-export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN, ...JUNIOR, ...ENGINEER];
+/** Shifts with several tickets each. */
+export const LEAD = leadJobs(JOBS);
+/** The whole career, in order. */
+export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN, ...JUNIOR, ...ENGINEER, ...LEAD];
 /** Every program a job works with when it is healthy: what the PLC starts with, and what solves it. */
 export const plcPrograms = (job: JobData): Rung[][] => [...job.start.parts.flatMap((p) => (p.program ? [p.program] : [])), ...(job.solution?.do ?? []).flatMap((m) => ('load' in m ? [m.program] : []))];
 export interface Rank { id: string; title: string; heading: string; place: string; setBy: string; due: string; jobs: JobData[]; /** What the promotion at the end of it says. */ promotion: { to: string; words: string } }
@@ -419,8 +435,10 @@ export const RANKS: Rank[] = [
   { id: 'intern', title: 'Intern', heading: 'Intern at the workshop', place: 'Knopf & Daughter, repairs', setBy: 'Berta', due: 'yesterday', jobs: INTERN, promotion: { to: 'Junior engineer', words: 'You listen before you swap things. Keep doing that, and keep the badge, I already paid for it.  Berta' } },
   { id: 'junior', title: 'Junior engineer', heading: 'Junior engineer in the control lab', place: 'Nordwind Automation, control lab', setBy: 'Tilo', due: 'Friday, more or less', jobs: JUNIOR, promotion: { to: 'Mechatronics engineer', words: 'I had a longer text for this, but it is stuck to something. Well done, really.  Tilo' } },
   { id: 'engineer', title: 'Mechatronics engineer', heading: 'Mechatronics engineer on the factory floor', place: 'Schicht & Sons, pickles since 1911', setBy: 'Rosalinde Schicht', due: 'forty jars ago', jobs: ENGINEER, promotion: { to: 'Lead engineer', words: 'Forty thousand jars, and not one of them on the floor. I counted. The whole hall is yours now.  R. Schicht' } },
+  { id: 'lead', title: 'Lead engineer', heading: 'Lead engineer of the whole factory', place: 'Schicht & Sons, the whole of it', setBy: 'Everybody', due: 'when the lorry leaves', jobs: LEAD, promotion: { to: 'head of everything that turns', words: 'Sixty thousand jars. I have nothing left to promote you to, so I am giving you a key.  R. Schicht' } },
 ];
-export const rankOf = (id: string) => RANKS.find((r) => r.jobs.some((j) => j.id === id))!;
+/** The rank a job belongs to. A ticket is played at the place of its own: its id says so. */
+export const rankOf = (id: string) => { const own = id.split('/')[1]; return RANKS.find((r) => (own ? r.id === own : r.jobs.some((j) => j.id === id))) ?? RANKS.at(-1)!; };
 
 /** A job as it should be played: replays pick another variant. */
 export function jobFor(id: string, variant = 0): JobData {

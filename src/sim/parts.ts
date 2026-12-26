@@ -86,7 +86,9 @@ export interface Part {
   dead?: string;
   /** An engine: what is worn out where, such as coil3, and the cylinders whose coil or lead is pulled off by hand. */
   bad?: string[]; off?: number[];
-  /** Three-pole parts: which poles are burnt through. */
+  /** An air supply that gets nothing from the compressor it hangs on. */
+  starved?: boolean;
+  /** Three-pole parts: which poles are burnt through. The incoming supply: which phases never arrive. */
   blown?: boolean[];
   /** A padlock through the handle of the isolator. */
   locked?: boolean;
@@ -337,7 +339,7 @@ export function partName(spec: PartSpec): string {
     case 'plc': return PLC.name;
     case 'mixer': return 'Mixer';
     case 'belt': return 'Packing belt';
-    case 'air': return 'Compressor and regulator';
+    case 'air': return 'Air tank and regulator';
     case 'valve': return '5/2 valve';
     case 'cylinder': return 'Air cylinder';
     case 'island': return 'Valve block';

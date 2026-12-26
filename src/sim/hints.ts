@@ -1,5 +1,5 @@
 import type { Bench } from './bench';
-import { present, type Applied } from './faults';
+import { aftermath, present, type Applied } from './faults';
 import { attached, forLab, forMachine, judge, type AnyGoal, type MeasureTask, type Problem } from './judge';
 import type { LabGoal } from './labJudge';
 import type { Plan } from './layout';
@@ -99,7 +99,12 @@ export function hintFor(bench: Bench, goal: Exclude<AnyGoal, LabGoal>): string {
     : 'Trace the path from battery plus with your finger. Somewhere it comes back without passing through every part.';
 }
 
-export function helpFor(bench: Bench, goal: AnyGoal, now: { plan?: Plan; faults?: Applied[]; task?: MeasureTask }): Help {
+export function helpFor(bench: Bench, goal: AnyGoal, now: { plan?: Plan; faults?: Applied[]; task?: MeasureTask; /** What does not arrive here, and whose machine it comes from. */ waiting?: { what: 'air' | 'phase'; from: string } }): Help {
+  if (now.waiting) {
+    const { what, from } = now.waiting;
+    return what === 'air' ? { nudge: 'Before you open anything, look at the gauge on the air tank. Does this machine get what it needs?', look: `No air arrives here, and it comes from this ticket: ${from}. Go there first. This machine keeps your place.` }
+      : { nudge: 'Begin at the very top: V~, each of the three incoming terminals against N. Do all three phases even get here?', look: `One phase is missing before it reaches this cabinet, and the power comes through this one: ${from}. Go there first. This machine keeps your place.` };
+  }
   const left = (now.faults ?? []).filter((f) => present(bench, now.plan!, f));
   if (left.length) {
     const [f] = left, more = left.length > 1 ? 'There is more than one thing wrong, so take them one at a time. ' : '';
@@ -113,6 +118,7 @@ export function helpFor(bench: Bench, goal: AnyGoal, now: { plan?: Plan; faults?
       look: `Look in this area: ${f.zone}. ${f.fault.proof.on ? 'Measure the volts across each thing in it with the switch on.' : 'Switch off, then measure each thing in it on its own.'}`,
     };
   }
+  const rest = (now.faults ?? []).find((f) => aftermath(bench, f)); if (rest) return rest.fault.knock!.help;
   if (forLab(goal)) {
     const v = judge(bench, goal);
     if (!v.passed) return { nudge: v.hint || v.text, look: v.look || LOOK.lab };
