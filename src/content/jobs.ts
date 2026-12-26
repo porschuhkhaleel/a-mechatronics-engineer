@@ -7,7 +7,7 @@ import type { Rung } from '../sim/plc';
 import { INTERN } from './internJobs';
 import { JUNIOR } from './juniorJobs';
 import { ENGINEER } from './engineerJobs';
-import { leadJobs } from './leadJobs';
+import { LEAD_JOBS } from './leadJobs';
 import type { LedColour } from './partsData';
 
 /** One move of a written solution. A test carries them out and judges the result. */
@@ -48,6 +48,8 @@ export interface JobData {
   goal: AnyGoal;
   /** First line of the task list, for when the thing itself works. */
   works?: string;
+  /** Works 2 at the harbour, instead of the old hall. */
+  site?: 'harbour';
   /** What a finished job pays, before stars and parts. Student jobs pay nothing. */
   fee?: number;
   /** Minutes until the deadline. Being late costs nothing, being on time pays a little extra. */
@@ -424,7 +426,7 @@ export const JOBS: JobData[] = [
 for (const j of JOBS) if (j.variants) Object.assign(j, j.variants[0]);
 
 /** Shifts with several tickets each. */
-export const LEAD = leadJobs(JOBS);
+export const LEAD = LEAD_JOBS;
 /** The whole career, in order. */
 export const ALL_JOBS: JobData[] = [...JOBS, ...INTERN, ...JUNIOR, ...ENGINEER, ...LEAD];
 /** Every program a job works with when it is healthy: what the PLC starts with, and what solves it. */
@@ -435,7 +437,7 @@ export const RANKS: Rank[] = [
   { id: 'intern', title: 'Intern', heading: 'Intern at the workshop', place: 'Knopf & Daughter, repairs', setBy: 'Berta', due: 'yesterday', jobs: INTERN, promotion: { to: 'Junior engineer', words: 'You listen before you swap things. Keep doing that, and keep the badge, I already paid for it.  Berta' } },
   { id: 'junior', title: 'Junior engineer', heading: 'Junior engineer in the control lab', place: 'Nordwind Automation, control lab', setBy: 'Tilo', due: 'Friday, more or less', jobs: JUNIOR, promotion: { to: 'Mechatronics engineer', words: 'I had a longer text for this, but it is stuck to something. Well done, really.  Tilo' } },
   { id: 'engineer', title: 'Mechatronics engineer', heading: 'Mechatronics engineer on the factory floor', place: 'Schicht & Sons, pickles since 1911', setBy: 'Rosalinde Schicht', due: 'forty jars ago', jobs: ENGINEER, promotion: { to: 'Lead engineer', words: 'Forty thousand jars, and not one of them on the floor. I counted. The whole hall is yours now.  R. Schicht' } },
-  { id: 'lead', title: 'Lead engineer', heading: 'Lead engineer of the whole factory', place: 'Schicht & Sons, the whole of it', setBy: 'Everybody', due: 'when the lorry leaves', jobs: LEAD, promotion: { to: 'head of everything that turns', words: 'Sixty thousand jars. I have nothing left to promote you to, so I am giving you a key.  R. Schicht' } },
+  { id: 'lead', title: 'Lead engineer', heading: 'Lead engineer of the whole factory', place: 'Schicht & Sons, Works 2, at the harbour', setBy: 'Everybody', due: 'when the ship leaves', jobs: LEAD, promotion: { to: 'head of everything that turns', words: 'Sixty thousand jars. I have nothing left to promote you to, so I am giving you a key.  R. Schicht' } },
 ];
 /** The rank a job belongs to. A ticket is played at the place of its own: its id says so. */
 export const rankOf = (id: string) => { const own = id.split('/')[1]; return RANKS.find((r) => (own ? r.id === own : r.jobs.some((j) => j.id === id))) ?? RANKS.at(-1)!; };

@@ -112,6 +112,8 @@ export class Stage {
   }
 
   get atWall() { return this.standing !== null; }
+  /** The colour of the light: a warm lamp, or tubes and the moon. */
+  mood(kind: 'warm' | 'night') { const l = kind === 'night' ? LIGHT.night : LIGHT; this.lamp.color.set(l.lampColour); this.fill.color.set(l.sky); this.fill.groundColor.set(l.floor); }
   /** Walks to a place in front of the wall, or sits down at the desk. panel: where the tools wait while you look at the whole hall. */
   stand(view: Viewpoint | null, panel: Viewpoint | null = null) {
     const jump = !this.standing !== !view;

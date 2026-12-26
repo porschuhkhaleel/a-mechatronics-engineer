@@ -3,7 +3,7 @@
 A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
-**Status:** 1.0.0, milestone 6: the whole career is in. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
+**Status:** 1.1.0, milestone 6: the whole career is in. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
 fuses, relays, flyback diodes, an H-bridge, belts and bearings), Junior engineer rank (eight jobs on 24 V: sensors,
 PWM, a PLC programmed in ladder or instruction list, compressed air, a pick-and-place station) and Engineer rank (twelve jobs in a pickle
 factory: eight on the 400 V line with contactors, overload relays, three-phase motors, stop chains and lockout, and four
@@ -37,6 +37,10 @@ with a price per minute, and `needs` when its air or its power comes from the ma
 the terminals here are really empty (`src/sim/links.ts`). The clock, the costs and the cheapest order are `src/game/shift.ts`;
 `src/content/nightShift.ts` makes up the nights from a seed. A fault can have a `knock`: something it broke before you came.
 The design is written down in [docs/lead-design.md](docs/lead-design.md).
+
+The last rank has its own place, Works 2 at the harbour (`src/render/harbour.ts`, `src/render/harbourMachines.ts`, `site: 'harbour'` on a job).
+Once in a shift the player can hire Jette for one machine; she is paid out of their savings when it runs, and things from the shop
+can be sold for that (`hire`, `help` in `src/game/shift.ts`, `sell` in `src/save/progress.ts`). See [docs/harbour-design.md](docs/harbour-design.md).
 
 A job solved for the player counts as done but gives no stars and no pay. "Check everything" on the test page solves each
 job with each of its faults out of sight (`src/sim/selfCheck.ts`); the same check runs in `tests/checks.test.ts`. The

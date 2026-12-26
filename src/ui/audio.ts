@@ -119,6 +119,8 @@ export class Sound {
   relay(on: boolean) { this.hiss(0.02, { freq: 3600, gain: 0.4, q: 2 }); this.tone(on ? 760 : 560, 0.05, { to: 210, gain: 0.35, type: 'square' }); }
   ratchet() { for (let i = 0; i < 3; i++) this.hiss(0.02, { freq: 2600 + i * 300, gain: 0.3, q: 3, delay: i * 0.06 }); }
   coins() { [1568, 2093, 1760].forEach((f, i) => this.tone(f, 0.22, { delay: i * 0.07, gain: 0.12, type: 'triangle' })); }
+  /** A lot of money, all at once, somewhere else. One coin comes down later. */
+  poof() { this.hiss(0.34, { freq: 1500, to: 240, gain: 0.34, q: 0.5, type: 'lowpass' }); this.tone(210, 0.2, { to: 60, gain: 0.32 }); this.tone(2350, 0.26, { delay: 1.75, gain: 0.07, type: 'triangle' }); this.tone(2350, 0.16, { delay: 1.93, gain: 0.05, type: 'triangle' }); }
   /** One clap of two hands. */
   clap() { this.hiss(0.045, { freq: 1300 + Math.random() * 500, gain: 0.2, q: 0.9 }); this.hiss(0.09, { freq: 620, gain: 0.07 }); }
   yelp() { this.tone(520, 0.22, { to: 900, gain: 0.18, type: 'sawtooth' }); this.hiss(0.1, { freq: 900, gain: 0.3 }); }

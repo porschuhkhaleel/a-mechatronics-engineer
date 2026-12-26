@@ -63,7 +63,7 @@ export class PlantView {
       case 'fuses': this.fuses(s, spec.amps); break;
       case 'contactor': this.contactor(s); break;
       case 'overload': this.overload(s); break;
-      case 'press': this.press(s); break;
+      case 'press': this.press(s, spec.as === 'stamp'); break;
     }
   }
 
@@ -160,11 +160,12 @@ export class PlantView {
     this.print('A', 0.14, 0.16, -0.5, 0.706, 0.44, { bg: '#b9b6a8' });
     this.words(0.72, 0.26, 0.42, 0.706, -0.1); this.light(0.42, 0.72, 0.22, 0.1);
   }
-  private press(s: Sculpt) {
+  private press(s: Sculpt, stamp: boolean) {
+    const frame: Finish = stamp ? { colour: 0x2f5f78, surface: 'paint' } : PAINT.rackGreen, head: Finish = stamp ? { colour: 0x2f5f78, surface: 'paint' } : PAINT.hammertone;
     // table, two columns and a head: z runs down, so the table is at +z
-    s.box(4.4, 1.7, 0.4, PAINT.rackGreen, { p: [0, 0.2, 2.6] }, 0.06).box(0.5, 1.3, 5.6, PAINT.rackGreen, { p: [-1.5, 0.1, 5.5] }, 0.05).box(0.5, 1.3, 5.6, PAINT.rackGreen, { p: [1.5, 0.1, 5.5] }, 0.05).box(3.0, 0.6, 0.3, PAINT.rackGreen, { p: [0, 0.1, 6.8] }, 0.04)
+    s.box(4.4, 1.7, 0.4, frame, { p: [0, 0.2, 2.6] }, 0.06).box(0.5, 1.3, 5.6, frame, { p: [-1.5, 0.1, 5.5] }, 0.05).box(0.5, 1.3, 5.6, frame, { p: [1.5, 0.1, 5.5] }, 0.05).box(3.0, 0.6, 0.3, frame, { p: [0, 0.1, 6.8] }, 0.04)
       .cyl(0.17, 0.17, 6.4, PAINT.steel, { p: [-1.6, 0.4, -0.7], r: [Math.PI / 2, 0, 0] }, 16).cyl(0.17, 0.17, 6.4, PAINT.steel, { p: [1.6, 0.4, -0.7], r: [Math.PI / 2, 0, 0] }, 16)
-      .box(4.4, 1.5, 0.7, PAINT.hammertone, { p: [0, 0.3, -2.0] }, 0.07).cyl(0.62, 0.62, 2.6, PAINT.steel, { p: [0, 0.5, -3.5], r: [Math.PI / 2, 0, 0] }, 26).box(1.5, 1.5, 0.3, PAINT.charcoal, { p: [0, 0.5, -4.8] }, 0.05).box(1.5, 1.5, 0.3, PAINT.charcoal, { p: [0, 0.5, -2.45] }, 0.05)
+      .box(4.4, 1.5, 0.7, head, { p: [0, 0.3, -2.0] }, 0.07).cyl(0.62, 0.62, 2.6, PAINT.steel, { p: [0, 0.5, -3.5], r: [Math.PI / 2, 0, 0] }, 26).box(1.5, 1.5, 0.3, PAINT.charcoal, { p: [0, 0.5, -4.8] }, 0.05).box(1.5, 1.5, 0.3, PAINT.charcoal, { p: [0, 0.5, -2.45] }, 0.05)
       .box(4.7, 0.1, 0.12, YELLOW, { p: [0, 1.08, 2.42] }, 0.02).cyl(0.5, 0.54, 0.16, PAINT.steel, { p: [0, 0.3, 2.34], r: [Math.PI / 2, 0, 0] }, 24);
     // little box with the terminals of the two position sensors
     s.box(0.9, 0.7, 2.5, PAINT.charcoal, { p: [-2.95, 0.36, -0.68] }, 0.05).box(0.5, 0.2, 0.3, PAINT.steel, { p: [-2.4, 0.3, -1.7] }, 0.02);
@@ -173,8 +174,18 @@ export class PlantView {
     this.group.add(s.mesh());
     ['24 V', '0 V', 'up', 'down'].forEach((n, i) => this.print(n, 0.5, 0.2, t[i].x, 0.72, t[i].z + 0.255, { bg: '#39453f', ink: cream }));
     ['A', 'B'].forEach((n, i) => this.print(n, 0.24, 0.24, t[4 + i].x + 0.34, 0.92, t[4 + i].z, { bg: '#2f5a94', ink: cream }));
-    this.print('Lid press', 1.8, 0.4, 0, 1.06, -2.0, { bg: '#c9b88a' }); this.print('fingers: 10 / 10', 1.7, 0.24, 0, 1.06, 2.66, { hand: true });
+    this.print(stamp ? 'Crate stamp' : 'Lid press', stamp ? 2.2 : 1.8, 0.4, 0, 1.06, -2.0, { bg: stamp ? '#c79a2c' : '#c9b88a' }); this.print(stamp ? 'fingers: still 10' : 'fingers: 10 / 10', 1.7, 0.24, 0, 1.06, 2.66, { hand: true });
     this.light(-2.62, 0.74, -1.72, 0.07); this.light(-2.62, 0.74, 0.42, 0.07);
+    if (stamp) {
+      // a wide foot, and crates that wait for their lid
+      this.slide = this.moving(new Sculpt().cyl(0.17, 0.17, 2.4, PAINT.steel, { p: [0, 0, -1.2], r: [Math.PI / 2, 0, 0] }, 14).box(3.7, 0.9, 0.34, YELLOW, { p: [0, -0.1, 0.1] }, 0.05).box(2.3, 1.5, 0.24, PAINT.darkSteel, { p: [0, 0, 0.38] }, 0.04).box(0.9, 0.7, 0.06, PAINT.rubber, { p: [0, 0, 0.52] }, 0.02), 0, 0.5, -0.9);
+      const c = new Sculpt(), wood = PAINT.rawWood; for (const d of [-0.62, 0.62]) for (const h of [0.24, 0.68, 1.12]) c.box(2.3, 0.36, 0.09, wood, { p: [0, h, d] }, 0.015); for (const d of [-1.1, 1.1]) c.box(0.1, 1.3, 1.24, PAINT.walnut, { p: [d, 0.67, 0] }, 0.02);
+      c.box(2.2, 0.08, 1.2, wood, { p: [0, 0.06, 0] }, 0.01); for (const x of [-0.66, 0, 0.66]) for (const d of [-0.3, 0.3]) jarShape(c, [x, 0.12, d], 0.95, true);
+      this.jar = new THREE.Group(); this.jar.rotation.x = -Math.PI / 2; this.jar.position.set(0, 0.6, 2.4); this.jar.add(c.mesh()); this.group.add(this.jar);
+      const l = new Sculpt(); for (const d of [-0.44, 0, 0.44]) l.box(2.36, 0.1, 0.4, wood, { p: [0, 0, d] }, 0.015); for (const x of [-0.8, 0.8]) l.box(0.24, 0.08, 1.3, PAINT.walnut, { p: [x, 0.08, 0] }, 0.01);
+      this.lid = new THREE.Group(); this.lid.add(l.mesh()); this.jar.add(this.lid);
+      return;
+    }
     this.slide = this.moving(new Sculpt().cyl(0.17, 0.17, 2.4, PAINT.steel, { p: [0, 0, -1.2], r: [Math.PI / 2, 0, 0] }, 14).box(3.7, 0.9, 0.34, PAINT.ochre, { p: [0, -0.1, 0.1] }, 0.05).cyl(0.62, 0.62, 0.3, PAINT.rubber, { p: [0, 0, 0.4], r: [Math.PI / 2, 0, 0] }, 24), 0, 0.5, -0.9);
     this.jar = new THREE.Group(); this.jar.rotation.x = -Math.PI / 2; this.jar.position.set(0, 0.4, 2.24);
     this.jar.add(jarShape(new Sculpt(), [0, 0, 0], 1.5).mesh()); this.group.add(this.jar);

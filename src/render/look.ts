@@ -17,6 +17,8 @@ export const LIGHT = {
   lampColour: 0xffc98a, lampLevel: 6.4,
   sky: 0x8fa3bd, floor: 0x40352c, fillLevel: 1.5,
   shadow: 0.62, // 0 = no shadows, 1 = black
+  /** Works 2 at the harbour: tubes instead of bulbs, and the moon. */
+  night: { lampColour: 0xe3ecff, sky: 0x86b0e6, floor: 0x2a3644 },
 };
 
 // ---- surfaces ----
@@ -62,6 +64,9 @@ export const PAINT = {
   tiloSkin: f(0xd2a183, 'skin'), tiloShade: f(0x9c705a, 'skin'), tiloLip: f(0x94594d, 'skin'), tiloHair: f(0x4a3a2e, 'fur'), tiloHairLight: f(0x6b5540, 'fur'), polo: f(0x3f6f72, 'cloth'), poloDark: f(0x2f5558, 'cloth'),
   // Rosalinde: silk dress, hi-vis vest, pearls and a dented hard hat
   roseSkin: f(0xe0a887, 'skin'), roseShade: f(0xc08a6e, 'skin'), roseLip: f(0xa83f3c, 'skin'), roseHair: f(0x9d9b99, 'fur'), roseHairLight: f(0xd2cfc8, 'fur'), roseFrame: f(0xa8322a, 'plastic'),
+  // Jette: beanie, freckles, teal jacket over a boiler suit
+  jetteSkin: f(0xe6b08f, 'skin'), jetteShade: f(0xc48d6e, 'skin'), jetteLip: f(0xae5548, 'skin'), jetteHair: f(0x8a4526, 'fur'), jetteHairLight: f(0xb0653a, 'fur'),
+  beanie: f(0xd0692a, 'cloth'), beanieDark: f(0xb1551f, 'cloth'), jetteJacket: f(0x2f7d7a, 'cloth'), jetteSuit: f(0x36486a, 'cloth'),
   hivis: f(0xd88a26, 'cloth'), reflector: f(0xc9ccc4, 'metal'), knit: f(0x4f7a4c, 'cloth'), trousers: f(0x36404a, 'cloth'),
   gloveLeather: f(0xa8763f, 'cloth'), gloveBlue: f(0x4f8ac9, 'rubber'), gloveGold: f(0xd9a520, 'metal'), duck: f(0xe2b62a, 'plastic'), beak: f(0xc9642a, 'plastic'), tin: f(0x8d9a9c, 'metal'),
   shirt: f(0x5f7080, 'cloth'), shirtDark: f(0x4c5b69, 'cloth'), coat: f(0xb9b5a6, 'cloth'), coatShade: f(0x98947f, 'cloth'), tie: f(0x5b2a2c, 'cloth'), collar: f(0x8b9aa6, 'cloth'),

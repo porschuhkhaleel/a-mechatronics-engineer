@@ -4,8 +4,8 @@ import { FONT, HAND_FONT, PAINT, PRINT, deskMaterial, solid, type Finish } from 
 import { jarShape } from './plantViews';
 import { Sculpt, age, card, dress, paint } from './sculpt';
 
-const LONG = { from: -30, to: 66, high: -19 };
-const STEEL: Finish = { colour: 0x6f7a78, surface: 'paint' }, INSIDE: Finish = { colour: 0x59625f, surface: 'paint' }, PIPE: Finish = { colour: 0x7a7f7c, surface: 'metal' };
+export const LONG = { from: -30, to: 66, high: -19 };
+const INSIDE: Finish = { colour: 0x59625f, surface: 'paint' }, PIPE: Finish = { colour: 0x7a7f7c, surface: 'metal' };
 
 /** Brick, dusk behind dirty glass, and light only where somebody still works. */
 function wallTexture() {
@@ -74,35 +74,43 @@ function plateTexture(b: Bounds, rails: number[], notes: [string, number, number
  * The cabinet's plate is the ground of the simulation, so everything that works on a bench works here.
  */
 export class Hall {
+  /** The cabinets, and what is written on and in them. */
+  protected get steel(): Finish { return { colour: 0x6f7a78, surface: 'paint' }; }
+  protected get words() { return { line: 'Line 2: control panel', cars: 'Vans: battery and fuses', notes: ['cold side', 'K1 hums. K1 has always hummed.  R. S.', 'do not move the buttons again'], air: ['air, 5 bar', 'hiss = money'], ground: '12 V only. Nobody has died of this one.' }; }
   readonly group = new THREE.Group();
   /** What the meter lies on. */
   readonly cart = new THREE.Group();
   private air = new THREE.Group();
-  private idle = new THREE.Group();
+  protected idle = new THREE.Group();
   private pipe = new THREE.Group();
   /** What belongs to the line, and what takes its place when a van is in the way. */
-  private line = new THREE.Group();
+  protected line = new THREE.Group();
   private cars = new Map<string, THREE.Group>();
   private remote = new THREE.Group();
   private vans: THREE.Group | null = null;
   private key: THREE.Object3D | null = null;
 
-  constructor(private shadow: THREE.Texture) {
+  constructor(protected shadow: THREE.Texture) {
     this.group.visible = false;
     this.backdrop(); this.cabinet(shadow); this.airBoard(shadow); this.clutter(); this.holders();
     this.group.traverse((o) => { o.raycast = () => {}; });
   }
   /** Shows what a job needs: the corner with the air and the pipe to the motor, or crates where one of them would be. */
   furnish(air: boolean, motor: boolean, car: { lorry: boolean; beside: boolean } | null = null) {
-    this.air.visible = air; this.pipe.visible = motor; this.idle.visible = !air || !motor; this.idle.position.x = motor || car ? 0 : -17; this.line.visible = !car; this.vans!.visible = !!car;
-    const id = car ? (car.lorry ? 'lorry' : 'van') : '';
-    if (id && !this.cars.has(id)) { const g = this.car(id === 'lorry'); g.traverse((o) => { o.raycast = () => {}; }); this.cars.set(id, g); this.group.add(g); }
+    this.air.visible = air; this.pipe.visible = motor; this.idle.visible = !air || !motor; this.idle.position.x = this.idleAt(motor || !!car); this.line.visible = !car; this.vans!.visible = !!car;
+    const id = car ? (car.lorry ? 'lorry' : car.beside ? 'shaky' : 'van') : '';
+    if (id && !this.cars.has(id)) { const g = this.car(id === 'lorry', id === 'shaky'); g.traverse((o) => { o.raycast = () => {}; }); this.cars.set(id, g); this.group.add(g); }
     for (const [name, g] of this.cars) g.visible = name === id;
     this.remote.visible = !!car?.beside; this.key!.visible = !car?.beside;
   }
 
+  /** How far the clutter moves over when there is no machine it stands beside. */
+  protected idleAt(machine: boolean): number { return machine ? 0 : -17; }
+  /** Whatever moves by itself. gone: the time is up. */
+  update(_dt: number, _time: number, _gone: boolean, _calm: boolean) {}
+
   /** A van from the front, with its bonnet up and its engine showing. It has a face, and it is not a happy one. */
-  private car(lorry: boolean) {
+  protected car(lorry: boolean, _shaky = false): THREE.Group {
     const g = new THREE.Group(), s = new Sculpt(), x = 22, skin: Finish = lorry ? { colour: 0x2f5a4a, surface: 'paint' } : { colour: 0xb9ab86, surface: 'paint' }, dark: Finish = { colour: 0x1b1d1f, surface: 'paint' }, glass: Finish = { colour: 0x2b3a46, surface: 'plastic' };
     s.box(16.6, 0.2, 11, dark, { p: [x, WALL + 0.35, 3] }, 0.02);
     for (const side of [-1, 1]) {
@@ -127,12 +135,12 @@ export class Hall {
   }
 
   /** A drawing on something that faces you. */
-  private poster(w: number, h: number, x: number, y: number, z: number, px: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, o: { to?: THREE.Object3D; turn?: number; unlit?: boolean } = {}) {
-    const m = card(w, h, paint(Math.round(w * px), Math.round(h * px), (g) => draw(g, g.canvas.width, g.canvas.height)).texture, { unlit: o.unlit });
+  protected poster(w: number, h: number, x: number, y: number, z: number, px: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, o: { to?: THREE.Object3D; turn?: number; unlit?: boolean; clear?: boolean } = {}) {
+    const m = card(w, h, paint(Math.round(w * px), Math.round(h * px), (g) => draw(g, g.canvas.width, g.canvas.height)).texture, { unlit: o.unlit, transparent: o.clear });
     m.rotation.set(-Math.PI / 2, 0, o.turn ?? 0); m.position.set(x, y, z); (o.to ?? this.group).add(m); return m;
   }
 
-  private backdrop() {
+  protected backdrop() {
     const w = LONG.to - LONG.from, mid = (LONG.to + LONG.from) / 2, deep = 26;
     const wall = card(w, FLOOR - LONG.high, wallTexture(), { unlit: true }); wall.rotation.x = -Math.PI / 2; wall.position.set(mid, WALL, (FLOOR + LONG.high) / 2);
     const floor = card(w, deep, floorTexture(deep), { unlit: true }); floor.rotation.x = Math.PI; floor.position.set(mid, WALL + deep / 2, FLOOR);
@@ -166,8 +174,8 @@ export class Hall {
   /** Four sides around a plate, standing out from the wall. */
   private frame(s: Sculpt, b: Bounds, lip: number, t = 0.32) {
     const mid = (b.minX + b.maxX) / 2, deep = lip - WALL, y = (lip + WALL) / 2, half = (b.minZ + b.maxZ) / 2;
-    for (const [x, i] of [[b.minX, -1], [b.maxX, 1]]) s.box(t, deep, b.maxZ - b.minZ + t * 2, STEEL, { p: [x + (i * t) / 2, y, half] }, 0.05);
-    for (const [z, i] of [[b.minZ, -1], [b.maxZ, 1]]) s.box(b.maxX - b.minX, deep, t, STEEL, { p: [mid, y, z + (i * t) / 2] }, 0.05);
+    for (const [x, i] of [[b.minX, -1], [b.maxX, 1]]) s.box(t, deep, b.maxZ - b.minZ + t * 2, this.steel, { p: [x + (i * t) / 2, y, half] }, 0.05);
+    for (const [z, i] of [[b.minZ, -1], [b.maxZ, 1]]) s.box(b.maxX - b.minX, deep, t, this.steel, { p: [mid, y, z + (i * t) / 2] }, 0.05);
   }
   /** Slotted trunking: cables go in at the side and are not seen again. */
   private trunk(s: Sculpt, x: number, from: number, to: number) {
@@ -177,26 +185,26 @@ export class Hall {
 
   private cabinet(shadow: THREE.Texture) {
     const b = PLATE;
-    this.plate(b, shadow, [-4.2, 0.25, 4.2], [['cold side', -8.9, -1.35, 44], ['K1 hums. K1 has always hummed.  R. S.', -1.9, 2.35, 40], ['do not move the buttons again', -6.6, 5.45, 36]], this.line);
+    this.plate(b, shadow, [-4.2, 0.25, 4.2], [[this.words.notes[0], -8.9, -1.35, 44], [this.words.notes[1], -1.9, 2.35, 40], [this.words.notes[2], -6.6, 5.45, 36]], this.line);
     this.group.add(this.line, this.remote);
     const s = new Sculpt(); this.frame(s, b, 1.15); this.trunk(s, b.maxX - 0.5, b.minZ + 0.35, b.maxZ - 0.35);
     // the plinth, the open door with its hinges, and the pipe to the machines
     s.box(b.maxX - b.minX + 1.1, 4.8, FLOOR - b.maxZ - 0.3, PAINT.charcoal, { p: [(b.minX + b.maxX) / 2, -0.9, (FLOOR + b.maxZ + 0.3) / 2] }, 0.06)
-      .box(0.24, 9.2, 11.9, STEEL, { p: [b.minX - 1.25, 5.6, 0], r: [0, 0, 0.2] }, 0.05).cyl(0.16, 0.16, 1.1, PAINT.darkSteel, { p: [b.minX - 0.35, 1.25, -4], r: [Math.PI / 2, 0, 0] }, 10).cyl(0.16, 0.16, 1.1, PAINT.darkSteel, { p: [b.minX - 0.35, 1.25, 4], r: [Math.PI / 2, 0, 0] }, 10);
+      .box(0.24, 9.2, 11.9, this.steel, { p: [b.minX - 1.25, 5.6, 0], r: [0, 0, 0.2] }, 0.05).cyl(0.16, 0.16, 1.1, PAINT.darkSteel, { p: [b.minX - 0.35, 1.25, -4], r: [Math.PI / 2, 0, 0] }, 10).cyl(0.16, 0.16, 1.1, PAINT.darkSteel, { p: [b.minX - 0.35, 1.25, 4], r: [Math.PI / 2, 0, 0] }, 10);
     const run = new Sculpt()
       .rod([[b.maxX + 0.2, -2.2, 3.2], [9.5, -2.4, 3.2], [11.6, -2.5, 3.4], [12.6, -2.5, 4.6], [13.2, -2, 5.75], [15.4, -0.6, 5.85]], 0.3, PIPE).cyl(0.42, 0.42, 0.5, PAINT.darkSteel, { p: [b.maxX + 0.5, -2.2, 3.2], r: [0, 0, Math.PI / 2] }, 6);
     this.pipe.add(run.mesh({ rim: false, shadow: false }));
     this.group.add(s.mesh({ rim: false, shadow: false }), this.pipe);
     this.poster(2.6, 3.4, b.minX - 1.02, 5.2, -1.4, 80, (g, W, H) => { g.fillStyle = '#d8ceb4'; g.fillRect(0, 0, W, H); g.strokeStyle = g.fillStyle = PRINT.ink; g.lineWidth = 2; for (let i = 0; i < 6; i++) { g.strokeRect(24 + i * 26, 40, 14, 60 + (i % 3) * 40); g.beginPath(); g.moveTo(31 + i * 26, 100 + (i % 3) * 40); g.lineTo(31 + i * 26, 220); g.stroke(); } g.font = `400 26px ${HAND_FONT}`; g.fillText('drawing: old', 24, 256); }).rotation.set(0, Math.PI / 2, 0);
-    this.poster(4.2, 0.5, -1.3, 1.17, b.minZ - 0.16, 90, (g, W, H) => { g.fillStyle = '#2a2d2e'; g.fillRect(0, 0, W, H); g.fillStyle = '#e2dac4'; g.textAlign = 'center'; g.font = `700 30px ${FONT}`; g.fillText('Line 2: control panel', W / 2, 33); }, { to: this.line });
+    this.poster(4.2, 0.5, -1.3, 1.17, b.minZ - 0.16, 90, (g, W, H) => { g.fillStyle = '#2a2d2e'; g.fillRect(0, 0, W, H); g.fillStyle = '#e2dac4'; g.textAlign = 'center'; g.font = `700 30px ${FONT}`; g.fillText(this.words.line, W / 2, 33); }, { to: this.line });
     this.garage();
   }
 
   /** The same cabinet as a test board for the vans, and the little box with ignition and Start on a long cable. */
   private garage() {
     const b = PLATE, vans = new THREE.Group(), box: Bounds = { minX: 9.9, maxX: 13.3, minZ: -0.6, maxZ: 6.2 }, s = new Sculpt();
-    this.plate(b, this.shadow, [-3.5], [['12 V only. Nobody has died of this one.', -5.6, -0.6, 42], ['thick = starter, thin = everything else', -4.4, 5.35, 38], ['F1', -6.85, -4.4, 46], ['F2', -3.45, -4.4, 46], ['starter relay', -0.55, -4.75, 40]], vans);
-    this.poster(4.2, 0.5, -1.3, 1.17, b.minZ - 0.16, 90, (g, W, H) => { g.fillStyle = '#2a2d2e'; g.fillRect(0, 0, W, H); g.fillStyle = '#e2dac4'; g.textAlign = 'center'; g.font = `700 30px ${FONT}`; g.fillText('Vans: battery and fuses', W / 2, 33); }, { to: vans });
+    this.plate(b, this.shadow, [-3.5], [[this.words.ground, -5.6, -0.6, 42], ['thick = starter, thin = everything else', -4.4, 5.35, 38], ['F1', -6.85, -4.4, 46], ['F2', -3.45, -4.4, 46], ['starter relay', -0.55, -4.75, 40]], vans);
+    this.poster(4.2, 0.5, -1.3, 1.17, b.minZ - 0.16, 90, (g, W, H) => { g.fillStyle = '#2a2d2e'; g.fillRect(0, 0, W, H); g.fillStyle = '#e2dac4'; g.textAlign = 'center'; g.font = `700 30px ${FONT}`; g.fillText(this.words.cars, W / 2, 33); }, { to: vans });
     this.key = this.poster(1.1, 0.34, -0.8, 0.03, 2.35, 110, (g, W, H) => { g.fillStyle = '#d8ceb4'; g.fillRect(0, 0, W, H); g.fillStyle = PRINT.ink; g.textAlign = 'center'; g.font = `700 27px ${FONT}`; g.fillText('Ignition', W / 2, 28); }, { to: vans });
     this.group.add(vans); this.vans = vans;
     this.plate(box, this.shadow, [], [['Ignition', 10.75, 0.15, 46]], this.remote); this.frame(s, box, 0.3, 0.2);
@@ -206,14 +214,14 @@ export class Hall {
 
   private airBoard(shadow: THREE.Texture) {
     const b = AIR_PLATE, s = new Sculpt();
-    this.plate(b, shadow, [], [['air, 5 bar', 37.2, -3.1, 44], ['hiss = money', 35.6, 6.05, 40]], this.air);
+    this.plate(b, shadow, [], [[this.words.air[0], 37.2, -3.1, 44], [this.words.air[1], 35.6, 6.05, 40]], this.air);
     this.frame(s, b, 0.35, 0.24); this.trunk(s, b.minX + 0.45, b.minZ + 0.3, b.maxZ - 0.3);
     s.rod([[b.minX - 0.1, -2.3, 4.4], [33.2, -2.4, 4.8], [32.6, -2.6, 6.4], [32.2, -2.7, 9.6]], 0.26, PIPE);
     for (const x of [35, 39.4]) s.box(0.4, 0.5, FLOOR - b.maxZ, PAINT.darkSteel, { p: [x, -1.4, (FLOOR + b.maxZ) / 2] }, 0.04);
     this.air.add(s.mesh({ rim: false, shadow: false })); this.group.add(this.air);
   }
 
-  private clutter() {
+  protected clutter() {
     const wood = PAINT.rawWood, pallet = (s: Sculpt, x: number, y: number) => { for (const d of [-1.3, 0, 1.3]) s.box(4.4, 0.34, 0.3, wood, { p: [x, y + d, FLOOR - 0.24] }, 0.02); for (let i = 0; i < 6; i++) s.box(0.52, 3, 0.1, wood, { p: [x - 1.9 + i * 0.76, y, FLOOR - 0.46] }, 0.01); };
     const crate = (s: Sculpt, x: number, y: number, z: number, turn: number) => { s.box(2.1, 1.7, 0.95, PAINT.rawWood, { p: [x, y, z], r: [0, turn, 0] }, 0.04).box(2.16, 1.74, 0.1, PAINT.walnut, { p: [x, y, z - 0.2], r: [0, turn, 0] }, 0.01).box(2.16, 1.74, 0.1, PAINT.walnut, { p: [x, y, z + 0.25], r: [0, turn, 0] }, 0.01); };
     const s = new Sculpt(); pallet(s, -16, 0.6);

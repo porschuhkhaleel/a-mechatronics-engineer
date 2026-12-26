@@ -3,10 +3,11 @@ import { AIR_PLATE, FLOOR, PLATE, placeFor, regionAt, viewpoints, type Bounds, t
 import type { Antar } from '../render/antar';
 import type { Mozi } from '../render/cat';
 import { Hall } from '../render/hall';
+import { Harbour } from '../render/harbour';
 import type { MeterView } from '../render/meterView';
 import type { Room } from '../render/room';
 import { ease } from '../render/sculpt';
-import { site } from '../render/site';
+import { site as where } from '../render/site';
 import type { Stage } from '../render/stage';
 import type { PartPlan } from '../sim/layout';
 
@@ -37,7 +38,11 @@ export class Floor {
   readonly rig = new THREE.Group();
   readonly seat = new THREE.Group();
   private jar = new THREE.Group();
+  private clock = 0;
   private hall: Hall | null = null;
+  private halls: Partial<Record<'hall' | 'harbour', Hall>> = {};
+  /** The time is up, and whoever was waiting outside has gone. */
+  gone = false;
 
   constructor(private stage: Stage, private room: Room, private meter: MeterView, private mozi: Mozi, private antar: Antar, private inBag: (index: number, out: THREE.Vector3) => THREE.Vector3) {
     this.shelf.matrixAutoUpdate = this.cart.matrixAutoUpdate = false;
@@ -50,10 +55,13 @@ export class Floor {
   /** Looking at the whole hall: nothing is within reach. */
   get far() { return this.open && this.place === 'hall'; }
 
-  enter(parts: PartPlan[]) {
+  enter(parts: PartPlan[], site: 'hall' | 'harbour' = 'hall') {
     const placed = parts.map((p) => ({ spec: p.spec, x: p.x ?? NaN, z: p.z ?? NaN }));
-    if (!this.hall) { this.hall = new Hall(this.stage.shadow.target.texture); this.stage.scene.add(this.hall.group); this.cart.add(this.hall.cart); }
-    site.wall = this.open = true;
+    let next = this.halls[site];
+    if (!next) { next = this.halls[site] = new (site === 'harbour' ? Harbour : Hall)(this.stage.shadow.target.texture); this.stage.scene.add(next.group); this.cart.add(next.cart); }
+    if (this.hall && this.hall !== next) this.hall.group.visible = this.hall.cart.visible = false;
+    this.hall = next; this.stage.mood(site === 'harbour' ? 'night' : 'warm');
+    where.wall = this.open = true;
     this.views = viewpoints(placed);
     const engine = placed.find((p) => p.spec.kind === 'engine4' || p.spec.kind === 'engine8');
     this.hall.furnish(placed.some((p) => p.spec.kind === 'press' || p.spec.kind === 'air'), placed.some((p) => p.spec.kind === 'motor3'), engine ? { lorry: engine.spec.kind === 'engine8', beside: regionAt(placed.find((p) => p.spec.kind === 'switch')?.x ?? 0) === 'machine' } : null);
@@ -66,7 +74,7 @@ export class Floor {
   }
   leave() {
     if (!this.open) return;
-    site.wall = this.open = false; this.views = []; this.place = 'hall';
+    where.wall = this.open = false; this.stage.mood('warm'); this.views = []; this.place = 'hall';
     this.stage.stand(null); this.stage.shadeless.length = 0;
     this.seat.position.x = this.jar.position.x = 0; this.antar.stand('desk'); this.room.rack.visible = true;
     this.rig.position.set(0, 0, 0); this.rig.rotation.set(0, 0, 0); this.rig.scale.setScalar(1);
@@ -102,6 +110,7 @@ export class Floor {
     this.meter.stood = this.open ? STOOD : 0; this.meter.size = stage.size;
     for (const g of [shelf, cart]) { g.matrixWorldNeedsUpdate = true; if (!dt) g.updateMatrixWorld(true); }
     if (!this.open) return;
+    this.hall!.update(dt, this.clock += dt, this.gone, stage.calm);
     const at = this.garage && this.place === 'motor' ? AT_ENGINE : BOSS[this.place] ?? AT_CABINET;
     rig.position.set(ease(rig.position.x, at[0], 6, dt), ease(rig.position.y, at[1], 6, dt), ease(rig.position.z, at[2], 6, dt));
     rig.updateMatrixWorld();

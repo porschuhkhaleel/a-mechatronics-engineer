@@ -33,6 +33,14 @@ describe('the eight shifts', () => {
     expect(rankOf('lead-3').id).toBe('lead');
   });
   test('the dearest ticket is never the first one on the board', () => { for (const j of LEAD.slice(0, 7)) expect(Math.max(...j.tickets!.map((t) => t.perMinute))).toBeGreaterThan(j.tickets![0].perMinute * (j.id === 'lead-3' || j.id === 'lead-6' ? 0.99 : 1)); });
+  test('all of it happens at the harbour, with a ship and no lorry', () => {
+    for (const j of LEAD) {
+      expect(j.site).toBe('harbour'); for (const t of j.tickets!) expect(t.job.site, t.job.id).toBe('harbour');
+      const said = JSON.stringify([j.title, j.brief, j.learned, j.tickets!.map((t) => [t.place, t.who, t.says, t.job.title, t.job.brief, t.job.lines, t.job.works, t.job.learned])]);
+      expect(said).not.toMatch(/\b(lorry|van|vans|conveyor|lid press|extractor)\b/i);
+    }
+    for (const j of ALL_JOBS.slice(0, -8)) expect(j.site, j.id).toBeUndefined();
+  });
   test('in the last one every link is real, whatever the dice say', () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) { const s = new Shift(LEAD[7], seed); expect(s.missing(0).map((m) => m.what)).toEqual(['air']); expect(s.missing(1).map((m) => m.what)).toEqual(['phase']); expect(s.missing(3)).toEqual([]); }
     for (const seed of [1, 2, 3, 4, 5, 6]) { const s = new Shift(LEAD[5], seed); expect(s.missing(0)).toHaveLength(1); expect(s.missing(1)).toHaveLength(1); }

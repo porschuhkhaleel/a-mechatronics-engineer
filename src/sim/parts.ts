@@ -28,7 +28,7 @@ export type PartSpec =
   /** Compressor with regulator, a 5/2 valve, a cylinder pushing eggs, a block of three valves, and the pick-and-place arm. */
   | { kind: 'air' } | { kind: 'valve' } | { kind: 'cylinder' } | { kind: 'island' } | { kind: 'gantry' }
   // The factory: 400 V three-phase, and a press for lids.
-  | { kind: 'grid' } | { kind: 'isolator' } | { kind: 'fuses'; amps: number } | { kind: 'contactor' } | { kind: 'overload' } | { kind: 'motor3'; machine: string } | { kind: 'press' }
+  | { kind: 'grid' } | { kind: 'isolator' } | { kind: 'fuses'; amps: number } | { kind: 'contactor' } | { kind: 'overload' } | { kind: 'motor3'; machine: string } | { kind: 'press'; /** A stamp for crates instead of jars. */ as?: 'stamp' }
   // Under a bonnet, on 12 V.
   | { kind: 'accu' } | { kind: 'engine4' } | { kind: 'engine8' } | { kind: 'distributor' }
   | { kind: 'plug' } | { kind: 'coil' } | { kind: 'injector' } | { kind: 'gasket' }
@@ -351,7 +351,7 @@ export function partName(spec: PartSpec): string {
     case 'contactor': return CONTACTOR.name;
     case 'overload': return OVERLOAD.name;
     case 'motor3': return MACHINES[spec.machine].name;
-    case 'press': return 'Lid press';
+    case 'press': return spec.as === 'stamp' ? 'Crate stamp' : 'Lid press';
     case 'accu': return ACCU.name;
     case 'engine4': return 'Four-cylinder engine';
     case 'engine8': return 'V8 engine';

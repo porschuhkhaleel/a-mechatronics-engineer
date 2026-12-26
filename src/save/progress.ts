@@ -73,10 +73,17 @@ export const dueLesson = (p: Progress) => (Object.keys(p.jobs).length ? null : [
 /** Opens a job without finishing the ones before it. */
 export const openEarly = (p: Progress, id: string): Progress => (p.opened.includes(id) ? p : { ...p, opened: [...p.opened, id] });
 
-/** Buys something, or leaves everything as it is when it is owned already or too dear. New things are put to use at once. */
-export function buy(p: Progress, item: { id: string; price: number; kind: string }, all: { id: string; kind: string }[]): Progress {
-  if (p.owned.includes(item.id) || p.money < item.price) return p;
+/** Buys something, or leaves everything as it is when it is owned already or too dear. New things are put to use at once. promised: money that belongs to somebody else already. */
+export function buy(p: Progress, item: { id: string; price: number; kind: string }, all: { id: string; kind: string }[], promised = 0): Progress {
+  if (p.owned.includes(item.id) || p.money - promised < item.price) return p;
   return use({ ...p, money: p.money - item.price, owned: [...p.owned, item.id] }, item, all, true);
+}
+/** What a used thing still brings. */
+export const resale = (price: number) => Math.floor(price / 2);
+export function sell(p: Progress, item: { id: string; price: number }): Progress {
+  if (!p.owned.includes(item.id)) return p;
+  const rest = (list: string[]) => list.filter((id) => id !== item.id);
+  return { ...p, money: p.money + resale(item.price), owned: rest(p.owned), using: rest(p.using) };
 }
 /** Puts something you own to use or away. Only one pair of gloves fits. */
 export function use(p: Progress, item: { id: string; kind: string }, all: { id: string; kind: string }[], on: boolean): Progress {

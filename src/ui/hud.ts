@@ -16,7 +16,7 @@ const node = (tag: string, text: string) => { const n = document.createElement(t
 /** Writes on a button without rubbing out the key it shows. */
 const write = (id: string, text: string) => { const e = $(id), s = e.querySelector('span') ?? e; if (s.textContent !== text) s.textContent = text; };
 const button = (text: string, run?: () => void, close = true) => { const b = node('button', text) as HTMLButtonElement; b.className = 'btn'; if (close) b.dataset.close = ''; if (run) b.onclick = run; return b; };
-const euros = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n)} €`;
+const euros = (n: number) => `${n < 0 ? '−' : ''}${Math.abs(n)}\u00a0€`;
 const row = (...items: HTMLElement[]) => { const r = node('div', ''); r.className = 'row'; r.append(...items); return r; };
 /** Our own drawings only, never player text. */
 const drawing = (svg: string) => { const d = document.createElement('div'); d.innerHTML = svg; return d; };
@@ -24,14 +24,14 @@ const drawing = (svg: string) => { const d = document.createElement('div'); d.in
 export interface JobRow { id: string; title: string; stars: Stars | null; open: boolean; current: boolean }
 export interface RankRows { heading: string; note: string; rows: JobRow[]; skip?: { text: string; id: string } }
 export interface LessonRow { id: string; title: string; about: string; done: boolean }
-export interface GoodsRow { id: string; name: string; text: string; price: number; owned: boolean; using: boolean; afford: boolean }
+export interface GoodsRow { id: string; name: string; text: string; price: number; /** What you get for it when you sell it. */ back: number; owned: boolean; using: boolean; afford: boolean }
 /** leave: what the way out is called, or null when there is none yet. */
 export interface LessonCard { title: string; step: number; steps: number; said: string; text: string; leave: string | null }
 /** A step of a job that is being solved for the player. end: it is finished, or it was only something to see. */
 export interface WatchCard { title: string; step: number; steps: number; words: string; paused: boolean; end?: true | 'seen' }
 /** One ticket on the board of a shift. */
-export interface BoardRow { title: string; place: string; who: string; says: string; perMinute: number; lost: number; state: 'open' | 'begun' | 'here' | 'paperwork' | 'done'; /** Whose machine it hangs on, and whether that is still the trouble. */ needs: string }
-export interface Board { title: string; brief: string[]; rows: BoardRow[]; clock: string; relaxed: boolean }
+export interface BoardRow { /** Whether Jette can go there, is there or was there. */ jette?: 'can' | 'busy' | 'did'; title: string; place: string; who: string; says: string; perMinute: number; lost: number; state: 'open' | 'begun' | 'here' | 'paperwork' | 'done'; /** Whose machine it hangs on, and whether that is still the trouble. */ needs: string }
+export interface Board { /** Jette: what she costs, what you have, and whether she was here already. */ help: { price: number; money: number; used?: 'busy' | 'done'; sells: boolean }; title: string; brief: string[]; rows: BoardRow[]; clock: string; relaxed: boolean }
 /** The last page of the career. */
 export interface Ending { onTime: boolean; lines: { who: string; says: string }[]; facts: [string, string][]; night(): void }
 export interface TaskRow { text: string; done: boolean; value?: string }
@@ -71,7 +71,7 @@ export interface HudEvents {
   test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void; stepBack(): void; visit(place: string): void; aim(place: string | null): void; take(index: number, at: { x: number; y: number }): void;
   pet(): void; flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
  
-  board(): void; goTo(i: number): void; night(): void; pickColour(): void; tool(t: Tool): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; askSolve(): void; solve(): void; pause(): void; nextStep(): void; stopDemo(): void; keepDemo(): void; notes(text: string): void; settings(s: Settings): void;
+  board(): void; goTo(i: number): void; hire(i: number): void; sellFor(): void; toBoard(): void; sell(id: string): void; night(): void; pickColour(): void; tool(t: Tool): void; undo(): void; redo(): void; fuse(): void; restart(): void; hint(): void; solution(): void; askSolve(): void; solve(): void; pause(): void; nextStep(): void; stopDemo(): void; keepDemo(): void; notes(text: string): void; settings(s: Settings): void;
 }
 
 /** All HTML on top of the 3D view. */
@@ -280,23 +280,27 @@ export class Hud {
   tickets(left: number | null) { $('btn-board').hidden = left === null; if (left !== null) write('btn-board', left ? `All tickets, ${left} open` : 'All tickets'); }
   /** Every ticket of a shift, what it costs, and the way there. */
   showBoard(b: Board) {
-    const list = document.createElement('ol');
+    const { help } = b, short = help.price - help.money, list = document.createElement('ol');
     b.rows.forEach((r, i) => {
       const li = document.createElement('li'), words = document.createElement('div'), price = document.createElement('div'), runs = r.state === 'paperwork' || r.state === 'done';
       li.className = r.state; words.className = 'said'; price.className = 'price';
       words.append(node('strong', r.title), node('small', r.place)); if (r.state !== 'done') words.append(node('q', r.says), node('small', r.who)); if (r.needs && !runs) { const n = node('em', r.needs); words.append(n); }
       price.append(node('b', runs ? 'Runs' : `${euros(r.perMinute)} a minute`), node('small', b.relaxed ? '' : `${euros(r.lost)} so far`));
-      const go = r.state === 'done' ? node('small', 'Done and signed') : button(r.state === 'here' ? 'Stay here' : r.state === 'paperwork' ? 'Write report' : r.state === 'begun' ? 'Go back there' : 'Go there', () => this.on.goTo(i));
+      const go = document.createElement('div'); go.className = 'ways';
+      go.append(r.jette === 'did' ? node('small', 'Mended by Jette') : r.jette === 'busy' ? node('small', 'Jette is on it') : r.state === 'done' ? node('small', 'Done and signed') : button(r.state === 'here' ? 'Stay here' : r.state === 'paperwork' ? 'Write report' : r.state === 'begun' ? 'Go back there' : 'Go there', () => this.on.goTo(i)));
+      if (r.jette === 'can') { const send = button(`Send Jette, ${euros(help.price)}`, () => this.on.hire(i), false); send.disabled = short > 0; send.setAttribute('aria-label', `Send Jette to this one, ${r.title}, for ${euros(help.price)}`); go.append(send); }
       li.append(words, price, go); list.append(li);
     });
-    $('board-box').replaceChildren(node('h2', b.title), ...b.brief.map((t) => node('p', t)), list, node('p', b.clock), row(button('Close the board', undefined, true)));
+    $('board-box').replaceChildren(node('h2', b.title), ...b.brief.map((t) => node('p', t)), node('p', help.used === 'busy' ? `Jette is at work. You pay her ${euros(help.price)} when the machine runs.` : help.used === 'done' ? 'Jette helps with one machine a shift, and that was it.' : `In a hurry? Jette mends one machine a shift, in about a minute, for ${euros(help.price)}. You have ${euros(help.money)}${short <= 0 ? '' : help.sells ? `, so ${euros(short)} are missing.` : `, so ${euros(short)} are missing, and you own nothing you could sell.`}${short <= 0 ? '.' : ''}`),
+      ...(!help.used && short > 0 && help.sells ? [row(button('Sell something', () => this.on.sellFor()))] : []), list, node('p', b.clock),
+      row(button('Close the board', undefined, true)));
     this.open('board-box'); $('board-box').scrollTop = 0;
   }
   showEnding(e: Ending) {
     const said = document.createElement('dl'), table = document.createElement('table');
     for (const l of e.lines) said.append(node('dt', l.who), node('dd', l.says));
     for (const [k, v] of e.facts) { const tr = document.createElement('tr'); tr.append(node('td', k), node('td', v)); table.append(tr); }
-    $('ending-box').replaceChildren(node('h2', e.onTime ? 'The lorry leaves on time' : 'The lorry leaves'), node('p', 'Sixty thousand jars roll out of the gate. For a moment nobody says anything. Then everybody does.'), said, table,
+    $('ending-box').replaceChildren(node('h2', e.onTime ? 'The ship leaves on time' : 'The ship leaves'), node('p', 'Sixty thousand jars sail out of the harbour. For a moment nobody says anything. Then everybody does.'), said, table,
       node('p', 'That was the last job somebody had written down for you. From now on there is the night shift: whatever breaks, breaks by itself, and every night is another one.'),
       row(button('Take the night shift', e.night, true), button('Look around a little', undefined, true)));
     this.open('ending-box'); $('ending-box').scrollTop = 0;
@@ -485,19 +489,27 @@ export class Hud {
   gear(clamp: boolean, thermal: boolean, scope: boolean) { $('btn-clamp').hidden = !clamp; $('btn-thermal').hidden = !thermal; $('btn-scope').hidden = !scope; }
   lamps(thermal: boolean, scope: boolean) { $('btn-thermal').setAttribute('aria-pressed', String(thermal)); $('btn-scope').setAttribute('aria-pressed', String(scope)); $('scope').hidden = !scope; }
   get scopeCanvas() { return $<HTMLCanvasElement>('scope'); }
-  showShop(money: number, shelves: { heading: string; rows: GoodsRow[] }[]) {
+  /** Money that has just gone, in figures. */
+  spent(text: string, wait: number) { const s = node('div', text); s.className = 'spent'; s.setAttribute('role', 'status'); s.style.animationDelay = `${wait}s`; document.body.append(s); window.setTimeout(() => s.remove(), (wait + 2.4) * 1000); }
+  /** selling: opened from the board, to get this many euros together. */
+  showShop({ money, promised, selling }: { money: number; promised: number; selling: number | null }, shelves: { heading: string; rows: GoodsRow[] }[]) {
     const at = $('shop-box').scrollTop;
-    $('shop-box').replaceChildren(node('h2', 'Tool shop'), node('p', `You have ${euros(money)}. No job ever needs anything from here.`), ...shelves.flatMap((s) => {
+    $('shop-box').replaceChildren(node('h2', selling === null ? 'Tool shop' : 'Sell something'), node('p', selling !== null ? `You have ${euros(money)}, and Jette costs ${euros(selling)}. The shop pays half of what a thing costs new.` : `You have ${euros(money)}${promised ? `, and ${euros(promised)} of it are for Jette` : ''}. No job ever needs anything from here.`), ...shelves.flatMap((s) => {
       const list = document.createElement('ul');
       for (const g of s.rows) {
         const li = document.createElement('li'), words = document.createElement('div');
         words.append(node('strong', g.name), node('small', g.text));
         const b = g.owned ? button(g.using ? 'Put away' : 'Use', () => this.on.use(g.id, !g.using), false) : button(g.afford ? 'Buy' : 'Too dear', () => this.on.buy(g.id), false);
         b.disabled = !g.owned && !g.afford; b.setAttribute('aria-label', `${b.textContent} ${g.name}`);
-        li.append(words, node('b', g.owned ? 'yours' : euros(g.price)), b); list.append(li);
+        const ways = document.createElement('div'); ways.className = 'ways'; if (selling === null || !g.owned) ways.append(b);
+        if (g.owned) { // two clicks, because it is gone afterwards
+          const s = button(`Sell, ${euros(g.back)}`, () => { if (s.dataset.sure) this.on.sell(g.id); else { s.dataset.sure = '1'; s.textContent = 'Really sell it?'; s.setAttribute('aria-label', `Really sell ${g.name} for ${euros(g.back)}?`); } }, false);
+          s.setAttribute('aria-label', `Sell ${g.name} for ${euros(g.back)}`); s.addEventListener('blur', () => { delete s.dataset.sure; s.textContent = `Sell, ${euros(g.back)}`; }); ways.append(s);
+        }
+        li.append(words, node('b', g.owned ? 'yours' : euros(g.price)), ways); list.append(li);
       }
       return [node('h3', s.heading), list];
-    }), row(button('Close', undefined, true)));
+    }), ...(selling !== null && !shelves.length ? [node('p', 'There is nothing left to sell.')] : []), row(selling === null ? button('Close', undefined, true) : button('Back to the board', () => this.on.toBoard(), true)));
     this.open('shop-box'); $('shop-box').scrollTop = at;
   }
 

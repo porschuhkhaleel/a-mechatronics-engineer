@@ -132,6 +132,10 @@ places where the simulation is simpler than real life. It grows with each milest
 
 ## Shifts: several machines at once
 - A machine you walk away from stands still in time until you come back. Nothing gets better or worse while you are gone.
+- Jette needs exactly a minute for any machine, whatever is wrong with it, and never gets it wrong. If hers is the last one, that
+  minute passes at once. In real life a stranger to the hall would need longer than you.
+- The machines at the harbour look different and have the same cabinets as the ones before: the electrics are what the game teaches.
+  The compressor there turns two screws in the open, where a real one is closed and full of oil.
 - The way from one machine to the next takes no time, and a repaired machine never fails again in the same shift.
 - Air from another room is there at once when its compressor runs again. A real tank takes minutes to fill.
 - When the cabinet in front loses a phase, the ones behind it lose the same one, whether or not anybody has pressed Start. The main

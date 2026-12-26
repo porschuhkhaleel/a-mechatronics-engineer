@@ -32,7 +32,7 @@ function car(eight: boolean, beside: boolean): Plan {
 const UNHELPED = { hint: '', look: '' };
 /** Turn the key, let it start, let go of the button, and listen for a while. */
 const drive = (dead: string, coughs: string, limps: string, idle: [number, number]): Act[] => [
-  { see: 'runs', is: false, within: 0.5, else: 'It runs before anybody has pressed Start. That van has been watching films.', ...UNHELPED },
+  { see: 'runs', is: false, within: 0.5, else: 'It runs before anybody has pressed Start. That engine has been watching films.', ...UNHELPED },
   { press: 'Start', say: 'Ignition on, and Start.' }, { see: 'cranks', is: true, within: 1, else: dead, ...UNHELPED }, { see: 'runs', is: true, within: 2.5, else: coughs, ...UNHELPED },
   { release: 'Start', say: 'It has to run by itself now.' }, { see: 'idle', is: idle, within: 4, for: 3, else: limps, high: 'It idles at {value} rpm. That is not idling, that is leaving.', ...UNHELPED },
 ];

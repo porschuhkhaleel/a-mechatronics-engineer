@@ -70,6 +70,17 @@ const pressParts = (plc: [number, number], hands: [number, number]): PartPlan[] 
   at('PLC', { kind: 'plc' }, ...plc, 'the PLC', PRESS, { program: PRESS_PROGRAM }), at('SL', LEFT, hands[0], 4.2, 'the left-hand button', PRESS), at('SR', RIGHT, hands[1], 4.2, 'the right-hand button', PRESS),
   at('A', { kind: 'air' }, 36.4, -1.6, 'the air supply', AIR, { set: 5 }), at('V', VALVE, 38.2, 4.2, 'the valve', AIR), at('P', { kind: 'press' }, 43.4, 1.2, 'the press', PRESS),
 ];
+/** One hand, the other hand, both hands, and twice in a row. thing: what gets a lid. */
+export const pressScript = (thing: string): Act[] => [
+  { see: 'pressUp', is: true, within: 2, else: 'It is not even up when it should be resting.', ...UNHELPED },
+  { press: 'Left hand', say: 'One hand only.' }, { see: 'pressUp', is: true, within: 0, for: 1, else: 'One button, and it comes down. Where do you think the other hand is?', ...UNHELPED },
+  { press: 'Right hand', say: 'Both hands.' }, { see: 'pressDown', is: true, within: 2, else: 'Both buttons, and it does not come all the way down.', ...UNHELPED },
+  { see: 'pressUp', is: true, within: 4, else: 'It goes down, and then it stays there and thinks.', ...UNHELPED },
+  { see: 'loose', is: false, else: `It went up again, and the lid is loose. That ${thing} will be opened by the bump in the road.`, ...UNHELPED }, { see: 'lidded', is: [1, 1], else: `It went down and up, and there is no lid on that ${thing}.`, ...UNHELPED },
+  { release: 'Right hand', say: 'Hands off.' }, { release: 'Left hand', say: 'Hands off.' }, { wait: 0.5 },
+  { press: 'Right hand', say: 'The other hand alone.' }, { see: 'pressUp', is: true, within: 0, for: 1, else: 'The right hand alone, and it comes down. That is one hand too few.', ...UNHELPED },
+  { press: 'Left hand', say: 'Both hands again.' }, { see: 'lidded', is: [2, 2], within: 5, else: `The first ${thing} worked. The second one has no lid.`, ...UNHELPED }, { release: 'Left hand', say: 'Hands off.' }, { release: 'Right hand', say: 'Hands off.' },
+];
 const pressWires: WirePlan[] = [
   lead('P1', 'T.+', 'PLC.24V', 'red', 'the red lead to the PLC', PRESS, { noFault: true }), lead('P2', 'T.-', 'PLC.0V', 'black', 'the black lead to the PLC', PRESS, { noFault: true }),
   lead('P3', 'PLC.24V', 'SL.1', 'red', 'the red lead to the left button', PRESS, { noFault: true }), lead('P4', 'SL.2', 'PLC.I0', 'yellow', 'the lead from the left button to I0.0', PRESS, { noFault: true }),
@@ -316,16 +327,7 @@ export const ENGINEER: JobData[] = [
       'The PLC hangs on the plate, the valve and the press are over by the wall. Find both, and prove both.',
     ],
     drawing: LID_PRESS(PRESS_PROGRAM, PRESS_NAMES),
-    goal: { lab: true, script: [
-      { see: 'pressUp', is: true, within: 2, else: 'It is not even up when it should be resting.', ...UNHELPED },
-      { press: 'Left hand', say: 'One hand only.' }, { see: 'pressUp', is: true, within: 0, for: 1, else: 'One button, and it comes down. Where do you think the other hand is?', ...UNHELPED },
-      { press: 'Right hand', say: 'Both hands.' }, { see: 'pressDown', is: true, within: 2, else: 'Both buttons, and it does not come all the way down.', ...UNHELPED },
-      { see: 'pressUp', is: true, within: 4, else: 'It goes down, and then it stays there and thinks.', ...UNHELPED },
-      { see: 'loose', is: false, else: 'It went up again, and the lid is loose. That jar will be opened by the bump in the road.', ...UNHELPED }, { see: 'lidded', is: [1, 1], else: 'It went down and up, and there is no lid on that jar.', ...UNHELPED },
-      { release: 'Right hand', say: 'Hands off.' }, { release: 'Left hand', say: 'Hands off.' }, { wait: 0.5 },
-      { press: 'Right hand', say: 'The other hand alone.' }, { see: 'pressUp', is: true, within: 0, for: 1, else: 'The right hand alone, and it comes down. That is one hand too few.', ...UNHELPED },
-      { press: 'Left hand', say: 'Both hands again.' }, { see: 'lidded', is: [2, 2], within: 5, else: 'The first jar worked. The second one has no lid.', ...UNHELPED }, { release: 'Left hand', say: 'Hands off.' }, { release: 'Right hand', say: 'Hands off.' },
-    ] },
+    goal: { lab: true, script: pressScript('jar') },
     start: {
       parts: [at('G', { kind: 'grid' }, -7.7, -4.2, 'the supply terminals', POWER), at('Q', { kind: 'isolator' }, -5.0, -4.2, 'the main isolator', POWER, { closed: true }), at('F', FUSES, -2.2, -4.2, 'the fuses', POWER), SUPPLY, ...pressParts([-0.4, 0.2], [-5.6, 1.4])],
       wires: [...INCOMING, ...pressWires],

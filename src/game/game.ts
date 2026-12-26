@@ -11,6 +11,8 @@ import { Mozi, treatModel } from '../render/cat';
 import { Effects } from '../render/fx';
 import { Flow, type Path } from '../render/flow';
 import { Berta } from '../render/berta';
+import { Jette } from '../render/jette';
+import { POOF, Payoff } from '../render/payoff';
 import { Rosalinde } from '../render/rosalinde';
 import { Tilo } from '../render/tilo';
 import { Hand, wearGloves, type Glove } from '../render/hands';
@@ -24,12 +26,12 @@ import { pictureOf } from '../render/thumbs';
 import { DESK, ease } from '../render/sculpt';
 import { Stage } from '../render/stage';
 import { loadDecor, loadPicture, saveDecor, savePicture } from '../save/decor';
-import { type Stars, buy, dueLesson, exportSave, freshProgress, importSave, isOpen, loadProgress, nextJob, openEarly, recordJob, recordNight, saveProgress, starCount, use } from '../save/progress';
+import { type Stars, buy, dueLesson, exportSave, freshProgress, importSave, isOpen, loadProgress, nextJob, openEarly, recordJob, recordNight, resale, saveProgress, sell, starCount, use } from '../save/progress';
 import type { Settings } from '../save/settings';
 import { shrink, toImage } from '../ui/picture';
 import { Bench, partOf, type FailureEvent, type WireColour } from '../sim/bench';
 import { BOARD, holeAt, holeName, isHole, nearestHole, overBoard, seatFrom, seatOn, stripHoles, type Seat } from '../sim/board';
-import { applyFault, pickFaults, proofText, reportFor, type Applied, type Candidate, type Question } from '../sim/faults';
+import { applyFault, pickFaults, proofText, repair, reportFor, type Applied, type Candidate, type Question } from '../sim/faults';
 import { helpFor } from '../sim/hints';
 import { heatSpots } from '../sim/heat';
 import { engineOf, isEngine, lookAtPlug, mend, teethText, type EngineSpare } from '../sim/engine';
@@ -80,6 +82,8 @@ const DRAG = 7;
 /** Seconds the electricity view stays on where it is rationed. */
 const GOGGLES = 9;
 const ORDER = ALL_JOBS.map((j) => j.id);
+/** What the big machines move. */
+const LOADS: Record<string, string> = { crates: 'Crate conveyor', packer: 'Star wheel for the jars', elevator: 'Shelves of the elevator', wrapper: 'Pallet on the turntable', cooler: 'Fan wheel', compressor: 'Screws of the compressor' };
 const SPOT_NAMES: Record<MachineSpot, string> = { motor: 'Motor', belt: 'Belt', bearing: 'Bearing', gears: 'Gears', load: 'Load', jam: 'A bolt that does not belong there', screw: 'Tension screw' };
 const minus = (text: string) => text.replace('-', '−');
 const BOARD_AREA = { minX: BOARD.x - BOARD.halfW, maxX: BOARD.x + BOARD.halfW, minZ: BOARD.z - BOARD.halfD, maxZ: BOARD.z + BOARD.halfD };
@@ -95,7 +99,7 @@ const PLACES: Record<string, { note: string; skip: string }> = {
   student: { note: 'Professor Wattnot\'s lab: circuits on nine volts.', skip: '' },
   intern: { note: 'Berta Knopf\'s repair shop: motors, relays, gears and belts. Jobs here pay, and there is a tool shop.', skip: 'I know this already, skip to the workshop' },
   engineer: { note: 'Rosalinde Schicht\'s pickle factory: 400 V, three phases, contactors and machines that are waiting. Every minute the line stands costs money.', skip: 'I know this already, skip to the factory' },
-  lead: { note: 'The whole factory, everybody\'s machines, several tickets at once and one lorry that leaves on time. What you mend first is up to you.', skip: 'I know this already, skip to lead engineer' },
+  lead: { note: 'Works 2 at the harbour: new machines, several tickets at once, and one ship that leaves on time. What you mend first is up to you.', skip: 'I know this already, skip to lead engineer' },
   junior: { note: 'Tilo Takt\'s control lab: sensors, PLC programs and compressed air on 24 V. There are deadlines, and nobody dies of them.', skip: 'I know this already, skip to the control lab' },
 };
 /** Parts that belong to the lab: there is no second one, unless the shelf has it. */
@@ -110,7 +114,7 @@ const KNOBS: Partial<Record<PartSpec['kind'], { step: number; max: number; words
 
 /** Things on the test page that show one part of the game at once. */
 const TRICKS = [
-  { heading: 'Mozi and people', rows: [{ id: 'stretch', name: 'Mozi stretches' }, { id: 'pet', name: 'Pet Mozi' }, { id: 'feed', name: 'Give her a treat' }, { id: 'boss', name: 'The boss comes in' }, { id: 'party', name: 'A job well done' }, { id: 'promotion', name: 'Promotion' }] },
+  { heading: 'Mozi and people', rows: [{ id: 'stretch', name: 'Mozi stretches' }, { id: 'pet', name: 'Pet Mozi' }, { id: 'feed', name: 'Give her a treat' }, { id: 'boss', name: 'The boss comes in' }, { id: 'jette', name: 'Jette gets paid' }, { id: 'party', name: 'A job well done' }, { id: 'promotion', name: 'Promotion' }] },
   { heading: 'Unlock and try', rows: [{ id: 'decor', name: 'All decorations' }, { id: 'tools', name: 'All tools' }, { id: 'money', name: '500 € for the shop' }, { id: 'burn', name: 'Burn an LED' }, { id: 'tutorial', name: 'Tutorials' }, { id: 'night', name: 'A night shift' }, { id: 'ending', name: 'The ending' }, { id: 'fresh', name: 'Start as a new player' }] },
 ];
 
@@ -193,6 +197,7 @@ export class Game {
   private chew = 0;
   private meter: MeterView;
   private fx: Effects;
+  private payoff = new Payoff();
   private sound = new Sound();
   private hud: Hud;
   private rings = targetRing();
@@ -248,7 +253,7 @@ export class Game {
     scene.add(this.room.group, this.right.group, this.left.group, this.rings, this.flow.dots);
     this.rings.count = 0; this.rings.renderOrder = 5; this.rings.frustumCulled = false; this.rings.raycast = () => {};
     this.meter = new MeterView(scene);
-    this.fx = new Effects(scene);
+    this.fx = new Effects(scene); scene.add(this.payoff.group);
     this.floor = new Floor(this.stage, this.room, this.meter, this.mozi, this.antar, (i, out) => this.inBag(i, out));
     this.floor.rig.add(this.professor.group);
     scene.add(this.clamp, this.gauge.group);
@@ -272,8 +277,11 @@ export class Game {
       lesson: (id) => this.startLesson(id, null),
       leaveLesson: () => this.leaveLesson(),
       againLesson: () => { if (this.lesson) this.startLesson(this.lesson.data.id, this.lesson.intro); },
-      shop: () => this.showShop(),
-      buy: (id) => { const was = this.progress; this.progress = buy(was, goods(id)!, GOODS); if (was !== this.progress) { this.sound.coins(); this.save(); if (goods(id)!.kind === 'desk') this.setDecor(putOut(this.decor, id)); this.useGoods(); } this.showShop(); },
+      shop: () => { this.selling = false; this.showShop(); },
+      hire: (i) => this.hire(i),
+      sellFor: () => { this.selling = true; this.showShop(); }, toBoard: () => { this.selling = false; this.showBoard(); },
+      sell: (id) => { const was = this.progress; this.progress = sell(was, goods(id)!); if (was !== this.progress) { this.sound.coins(); this.save(); if (goods(id)!.kind === 'desk') this.setDecor(takeAway(this.decor, id)); this.useGoods(); } this.showShop(); },
+      buy: (id) => { const was = this.progress; this.progress = buy(was, goods(id)!, GOODS, this.promised); if (was !== this.progress) { this.sound.coins(); this.save(); if (goods(id)!.kind === 'desk') this.setDecor(putOut(this.decor, id)); this.useGoods(); } this.showShop(); },
       use: (id, on) => { this.progress = use(this.progress, goods(id)!, GOODS, on); this.sound.pick(); this.save(); if (goods(id)!.kind === 'desk') this.setDecor((on ? putOut : takeAway)(this.decor, id)); this.useGoods(); this.showShop(); },
       skipTo: (id) => { this.progress = openEarly(this.progress, id); this.save(); this.useGoods(); if (this.started) this.startJob(id); else this.begin(id); },
       check: () => this.showChecks(), checkAll: () => void this.checkAll(), untest: () => this.leaveTest(), trick: (id) => { this.enterTest(); this.trick(id); },
@@ -385,7 +393,7 @@ export class Game {
     this.job = job;
     const { shelf, title, start, bandsOnly } = job, rank = rankOf(job.id);
     this.setBoss(rank.id);
-    this.arrange(rank.id, start);
+    this.arrange(rank.id, start, job.site);
     this.setUpBench();
     this.room.setJob(shelf, title, 'OPEN', rank, { board: !!start.board, blankLabels: bandsOnly === 'all' }); this.pack();
     this.hud.setTicket(job, false, !!this.shift);
@@ -416,16 +424,61 @@ export class Game {
       title: s.job.title, brief: said, relaxed,
       rows: s.tickets.map((t, i) => ({
         title: t.ticket.job.title, place: t.ticket.place, who: t.ticket.who, says: t.ticket.says, perMinute: t.ticket.perMinute, lost: Math.floor(t.lost),
+        jette: t.helped ? 'did' : i === s.helping ? 'busy' : !s.whyNoHelp(i) ? 'can' : undefined,
         state: t.filed ? 'done' : t.runs ? 'paperwork' : i === s.at && this.seen.has(i) ? 'here' : this.seen.has(i) ? 'begun' : 'open',
         needs: (t.ticket.needs ?? []).map((n) => `Gets its ${n.what === 'air' ? 'air' : 'power'} from: ${s.tickets.find((x) => nameOf(x.ticket) === n.from)!.ticket.job.title}.`).join(' '),
       })),
-      clock: relaxed ? 'No clock today. Take your time.' : left > 0 ? `The lorry leaves in ${clockText(left)}. The clock stands still while you read this.` : 'The lorry has left without us. The machines still have to run.',
+      help: this.helpFacts,
+      clock: relaxed ? 'No clock today. Take your time.' : left > 0 ? `The ship leaves in ${clockText(left)}. The clock stands still while you read this.` : 'The ship has left without us. The machines still have to run.',
     });
+  }
+  private get helpFacts() {
+    const s = this.shift!, { money, owned } = this.progress, price = s.helpPrice;
+    return { price, money, used: s.tickets.some((t) => t.helped) ? 'done' as const : s.helping !== null ? 'busy' as const : undefined, sells: owned.length > 0 };
+  }
+  /** Sends somebody else to a machine. They are paid when it runs. */
+  private hire(i: number) {
+    const s = this.shift;
+    if (!s || this.demo || this.testing || this.locked || this.lesson || this.progress.money < s.helpPrice || !s.hire(i)) return;
+    this.sound.stamp();
+    const name = s.tickets[i].ticket.job.title;
+    if (i !== s.at) { this.desks[i] = undefined; this.showBoard([`Jette is on her way to this one: ${name}. She needs about a minute, and you pay when it runs.`]); return; }
+    // You stand in her way, so you go on to the next one. With nothing else to do, you wait, and that takes no time to play.
+    const next = s.tickets.findIndex((t, k) => !t.filed && k !== i);
+    this.hud.close('board-box');
+    if (next < 0) { this.rushHelp(); return; }
+    this.goTo(next); this.desks[i] = undefined;
+  }
+  private rushHelp() { const ready = this.shift?.rush() ?? null; if (ready !== null) this.helped(ready); }
+  /** She is done: the machine runs, and the money goes. */
+  private helped(i: number) {
+    const s = this.shift!, price = s.helpPrice, { title } = s.tickets[i].ticket.job;
+    this.desks[i] = undefined; this.linkUp();
+    if (i === s.at) this.wakeUp();
+    this.progress = { ...this.progress, money: Math.max(0, this.progress.money - price) };
+    this.save(); this.useGoods();
+    this.jettePaid(price, `${title} runs again. That makes ${price} €, please.`);
+    if (!s.over) return;
+    const wrapUp = () => { if (this.shift !== s) return; if (this.hud.modalOpen || this.payoff.busy || this.lesson || this.demo) this.after(0.4, wrapUp); else this.finishShift(); };
+    this.after(4.2, wrapUp);
+  }
+  /** You stand in front of it, so you see it: everything mended, the power on, and a finger on Start. */
+  private wakeUp() {
+    const { bench } = this, main = bench.parts.find(isMain), start = bench.parts.find((p) => p.spec.kind === 'button' && p.spec.label === 'Start');
+    for (const f of this.faults) repair(bench, this.tags, this.job.start, f);
+    if (main) { bench.setLock(main.id, false); if (!main.closed) bench.setSwitch(main.id, true); }
+    this.sync();
+    if (start) this.after(0.4, () => { if (this.bench !== bench) return; bench.press(start.id, true); this.after(1.2, () => bench.press(start.id, false)); });
+  }
+  /** Walks in, says what it costs, and takes it. */
+  private jettePaid(price: number, words: string) {
+    this.summon(() => { this.say(words); this.after(this.calm ? 0.6 : 1.3, () => { this.payoff.start(`${price} €`); this.hud.spent(`−${price} €`, POOF.at); }); }, 'jette');
+    this.stayUntil += 4;
   }
   /** Walks over to another ticket. The bench left behind waits, exactly as it is. */
   private goTo(i: number) {
     const s = this.shift;
-    if (!s || this.demo || this.testing || this.locked || this.lesson) return;
+    if (!s || this.demo || this.testing || this.locked || this.lesson || i === s.helping) return;
     const fresh = !this.seen.has(i);
     if (i !== s.at) {
       this.dropEverything(); this.setTool('hands');
@@ -461,6 +514,7 @@ export class Game {
     for (const p of [...(job.pages.done ?? []), ...this.faults.map((f) => f.fault.page)]) this.learn(p);
     if (s.over) { this.finishShift(); return; }
     this.hud.close('report-box');
+    if (s.onlyHelp) { this.rushHelp(); return; }
     const fed = s.tickets.filter((t) => !t.runs && t.ticket.needs?.some((n) => n.from === nameOf(here.ticket))).map((t) => t.ticket.job.title);
     this.showBoard([attempt.watched ? 'That one was done for you.' : right ? 'Your report holds up.' : 'That report does not hold up. The papers at the end say why.', ...(fed.length ? [`${job.title} runs, so it feeds the others again: ${fed.join(', ')}.`] : [])]);
   }
@@ -475,25 +529,26 @@ export class Game {
     this.unlocked(earnedBefore);
     stars.filter(Boolean).forEach((_, i) => this.sound.ding(0.35 + i * 0.22, i));
     const next = ORDER[ORDER.indexOf(id) + 1], last = !night && !next, xp = experience(this.progress), { nights } = this.progress, theirs = `${watched} of ${tickets.length} tickets were done for you, so there are no stars this time.`;
-    const run = !night ? '' : held ? ` ${nights.run === 1 ? 'That is one night in time' : `That is ${nights.run} nights in time, one after the other`}. Your best run is ${nights.best}.` : watched ? ' A night with help does not count for your run.' : ` The lorry left without us, so your run starts again. Your best is ${nights.best}.`;
+    const hers = tickets.find((t) => t.helped), jette = hers ? ` Jette mended this one for ${s.helpPrice} €: ${hers.ticket.job.title}.` : '';
+    const run = !night ? '' : held ? ` ${nights.run === 1 ? 'That is one night in time' : `That is ${nights.run} nights in time, one after the other`}. Your best run is ${nights.best}.` : watched ? ' A night with help does not count for your run.' : ` The ship left without us, so your run starts again. Your best is ${nights.best}.`;
     this.hud.showResult(job.title, tickets.flatMap((t) => t.questions.map((q) => ({ ...q, question: `${t.ticket.job.title}: ${q.question}` }))), tickets.flatMap((t) => t.chosen), {
       stars,
       why: watched ? [theirs, theirs, theirs] : [stars[0] ? 'Every report holds up.' : 'Not every report held up. Look below.', stars[1] ? 'Everything you touched still works.' : `${lost} lost along the way.`, stars[2] ? 'Off before every change, on every machine.' : 'Somewhere, hands went in before it was safe.'],
-      learned: job.learned, order: `${relaxed ? '' : orderSaid(s)}${run}`.trim() || undefined,
+      learned: job.learned, order: `${relaxed ? '' : orderSaid(s)}${jette}${run}`.trim() || undefined,
       pay: pay ? { ...pay, money: this.progress.money } : undefined, xp: { gained: xp - had, total: xp },
       promotion: last ? rankOf(id).promotion : undefined,
       next: night ? { title: '', name: 'Another night', go: () => this.startJob('night') } : last ? { title: '', name: 'Go outside, they are waiting', go: () => this.ending(relaxed || s.onTime) } : { title: jobFor(next).title, go: () => this.startJob(next) },
       redo: () => this.startShift(job),
     });
   }
-  /** The lorry leaves, and everybody has something to say. */
+  /** The ship leaves, and everybody has something to say. */
   private ending(onTime = true) {
     const { jobs, money, pages } = this.progress, done = ORDER.filter((id) => jobs[id]).length;
     this.sound.jingle(); this.cheer(0);
     this.hud.showEnding({
       onTime,
       lines: [
-        { who: 'Rosalinde Schicht', says: onTime ? 'Forty jars a minute, and not one of them late. I am not crying, it is the vinegar.' : 'Late, but every single jar. The driver had two coffees and my biscuits. I am not crying, it is the vinegar.' },
+        { who: 'Rosalinde Schicht', says: onTime ? 'Forty jars a minute, and not one of them late. I am not crying, it is the vinegar.' : 'Late, but every single jar. The captain had two coffees and my biscuits. I am not crying, it is the vinegar.' },
         { who: 'Professor Wattnot', says: 'I taught you everything! Well. I taught you the LED. The LED was important.' },
         { who: 'Berta Knopf', says: 'You listened to the machines, and not to the people. That was the whole trick.' },
         { who: 'Tilo Takt', says: 'I have written a new note. It says: ask them first. It is the only one I am keeping.' },
@@ -510,11 +565,11 @@ export class Game {
       note: PLACES[r.id].note,
       rows: r.jobs.map((j) => ({ id: j.id, title: j.title, stars: this.progress.jobs[j.id]?.stars ?? null, open: isOpen(this.progress, ORDER, j.id), current: this.started && !this.lesson && j.id === (this.shift?.job.id ?? this.job.id) })),
       skip: isOpen(this.progress, ORDER, r.jobs[0].id) ? undefined : { text: PLACES[r.id].skip, id: r.jobs[0].id },
-    })), starCount(this.progress), this.nightsOpen ? { here: this.shift?.job.id === 'night', said: n ? `Random faults on random machines. ${n} ${n === 1 ? 'night' : 'nights'} so far, ${nights.run} in time in a row, and your best run is ${nights.best}.` : 'Random faults on random machines, and no two nights are the same. How many can you finish before the lorry leaves, one after the other?' } : null);
+    })), starCount(this.progress), this.nightsOpen ? { here: this.shift?.job.id === 'night', said: n ? `Random faults on random machines. ${n} ${n === 1 ? 'night' : 'nights'} so far, ${nights.run} in time in a row, and your best run is ${nights.best}.` : 'Random faults on random machines, and no two nights are the same. How many can you finish before the ship leaves, one after the other?' } : null);
   }
   /** Brings in the boss of a rank. The first time, they have to be built. */
   private setBoss(rank: string) {
-    const next = (this.bosses[rank] ??= rank === 'engineer' ? new Rosalinde() : rank === 'junior' ? new Tilo() : new Berta());
+    const next = (this.bosses[rank] ??= rank === 'jette' ? new Jette() : rank === 'engineer' ? new Rosalinde() : rank === 'junior' ? new Tilo() : new Berta());
     if (next === this.professor) return;
     const here = this.professor.here;
     this.professor.group.visible = false;
@@ -526,8 +581,8 @@ export class Game {
   // ---- the factory ----
 
   /** Puts up the hall or the desk, whichever a rank works at. Before any part is drawn: they look different on a wall. */
-  private arrange(rank: string, start?: JobData['start']) {
-    if (rank === 'engineer' && start) this.floor.enter(start.parts); else this.floor.leave();
+  private arrange(rank: string, start?: JobData['start'], site?: JobData['site']) {
+    if (rank === 'engineer' && start) this.floor.enter(start.parts, site); else this.floor.leave();
     this.fx.wall = this.floor.open; this.hud.atFactory(this.floor.open);
   }
   /** Walks somewhere in the hall. */
@@ -655,7 +710,7 @@ export class Game {
     const { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, flowOn, lastHint, solutionSeen, startIds, clock, tested, tags } = this;
     const rank = rankOf(job.id), { place } = this.floor;
     return () => {
-      this.clearDesk(); this.setBoss(rank.id); this.arrange(rank.id, job.start); this.floor.go(place);
+      this.clearDesk(); this.setBoss(rank.id); this.arrange(rank.id, job.start, job.site); this.floor.go(place);
       Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, startIds, clock, tested, tags });
       this.room.setJob(job.shelf, job.title, 'OPEN', rank, { board: !!job.start.board, blankLabels: job.bandsOnly === 'all' }); this.pack();
       this.hud.setTicket(job, report !== null, !!this.shift);
@@ -766,9 +821,14 @@ export class Game {
     this.showDecor(kept ? '' : 'It hangs, but this browser has no room to keep it. It will be gone next time.');
   }
 
+  /** What somebody at work for you will want when they are done. */
+  private get promised() { return this.shift && this.shift.helping !== null ? this.shift.helpPrice : 0; }
+  /** The shop was opened from the board, to turn things into money. */
+  private selling = false;
   private showShop() {
-    const { money, owned, using } = this.progress, rows = (tool: boolean) => GOODS.filter((g) => (g.kind === 'tool') === tool).map((g) => ({ ...g,  owned: owned.includes(g.id), using: g.kind === 'desk' ? onDesk(this.decor, g.id) : using.includes(g.id), afford: money >= g.price }));
-    this.hud.showShop(money, [{ heading: 'Measuring tools', rows: rows(true) }, { heading: 'Nice to have', rows: rows(false) }]);
+    const { money, owned, using } = this.progress, rows = (tool: boolean) => GOODS.filter((g) => (g.kind === 'tool') === tool).map((g) => ({ ...g,  owned: owned.includes(g.id), back: resale(g.price), using: g.kind === 'desk' ? onDesk(this.decor, g.id) : using.includes(g.id), afford: money - this.promised >= g.price }));
+    const shelves = [{ heading: 'Measuring tools', rows: rows(true) }, { heading: 'Nice to have', rows: rows(false) }];
+    this.hud.showShop({ money, promised: this.promised, selling: this.selling && this.shift ? this.shift.helpPrice : null }, this.selling ? shelves.map((s) => ({ ...s, rows: s.rows.filter((r) => r.owned) })).filter((s) => s.rows.length) : shelves);
   }
   /** Puts everything owned and switched on where it belongs. */
   private useGoods() {
@@ -1014,7 +1074,8 @@ export class Game {
   private tell(text: string, foot = '') { if (this.professor.here && !foot) this.say(text); else this.hud.say(text, 'note', foot); }
 
   /** Calls the professor in, then does something once he is standing there. */
-  private summon(then: () => void) {
+  private summon(then: () => void, who?: string) {
+    if (who || this.professor === this.bosses.jette) this.setBoss(who ?? rankOf(this.job.id).id);
     const wait = this.professor.here || this.calm ? 0 : 0.85;
     this.professor.come();
     this.stayUntil = this.time + wait + 2;
@@ -1148,6 +1209,7 @@ export class Game {
         this.hud.showResult(last.title, [], [], { stars: [true, true, true], why: ['Your report holds up.', 'Everything you touched still works.', 'Power off before every change.'], learned: last.learned, promotion: rankOf(last.id).promotion, xp: { gained: 0, total: experience(this.progress) }, redo: () => this.startJob(last.id) }); break;
       }
       case 'tools': this.progress = { ...this.progress, owned: GOODS.map((g) => g.id), using: GOODS.filter((g) => g.kind !== 'gloves').map((g) => g.id) }; this.useGoods(); this.tell('Clamp, thermal camera and oscilloscope are on the bench now. Keys 4, T and O.'); break;
+      case 'jette': this.jettePaid(65, 'It runs again. That makes 65 €, please.'); break;
       case 'money': this.progress = { ...this.progress, money: this.progress.money + 500 }; this.useGoods(); this.sound.coins(); this.showShop(); break;
       case 'ending': this.progress = { ...this.progress, jobs: all(true) }; this.ending(); break;
       case 'night': this.progress = { ...this.progress, jobs: all(true) }; this.startJob('night'); break;
@@ -2194,6 +2256,7 @@ export class Game {
     this.professor.update(dt, this.time, this.floor.open ? this.floor.rig.worldToLocal(this.onThing.clone()) : this.onThing, this.calm);
     if (this.professor.clapped) this.sound.clap();
     this.fx.update(dt);
+    if (this.payoff.update(dt, this.stage.camera, this.calm)) this.sound.poof();
     this.updateHud(dt);
     this.ladder.live(this.plc, this.testing !== null);
     this.updateDeadline(dt);
@@ -2437,7 +2500,7 @@ export class Game {
       if (spot.startsWith('coil')) return `${p.spec.kind === 'engine8' ? 'Cap on plug' : 'Coil'} ${n}, ${p.off?.includes(n) ? 'off' : 'on'}${speed}`;
       return `${spot.startsWith('plug') ? 'Spark plug' : 'Injector'} ${n}${speed}`;
     }
-    if (p.spec.kind === 'motor3') { if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : `Motor, ${MOTOR3.kilowatts} kW, 3 x 400 V, ${MOTOR3.ratedAmps} A`; return spot !== 'load' ? SPOT_NAMES[spot as MachineSpot] : p.spec.machine === 'crates' ? 'Crate conveyor' : p.spec.machine === 'compressor' ? 'Pistons of the compressor' : 'Star wheel for the jars'; }
+    if (p.spec.kind === 'motor3') { if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : `Motor, ${MOTOR3.kilowatts} kW, 3 x 400 V, ${MOTOR3.ratedAmps} A`; return spot !== 'load' ? SPOT_NAMES[spot as MachineSpot] : LOADS[p.spec.machine] ?? 'What it drives'; }
     if (p.spec.kind !== 'motor') return '';
     if (spot === 'motor') return p.failed ? 'Motor, burnt out' : p.stress > 0.2 ? 'Motor, getting hot!' : 'Motor, 12 V, 2 A at most';
     if (spot !== 'load') return SPOT_NAMES[spot as MachineSpot];
@@ -2585,10 +2648,14 @@ export class Game {
     this.hud.tickets(shift && !this.lesson && !this.demo ? shift.left : null);
     if (shift) {
       this.linkUp();
-      if (!this.started || this.lesson || this.demo || this.hud.settings.relaxed || !shift.left) { this.hud.deadline(null); return; }
-      if (!this.hud.modalOpen && !this.testing) shift.tick(dt);
+      const { relaxed } = this.hud.settings, stopped = !this.started || !!this.lesson || !!this.demo, waits = this.hud.modalOpen || !!this.testing;
+      this.floor.gone = !stopped && (shift.over || (!relaxed && !shift.onTime));
+      if (!stopped && !waits && !this.locked) { const ready = shift.help(dt); if (ready !== null) this.helped(ready); }
+      const { helpLeft } = shift, hers = helpLeft ? ` Jette needs ${clockText(helpLeft)} more.` : '';
+      if (stopped || relaxed || !shift.left) { this.hud.deadline(!stopped && hers ? hers.trim() : null); return; }
+      if (!waits) shift.tick(dt);
       const left = Math.ceil(shift.job.minutes! * 60 - shift.clock);
-      this.hud.deadline(`${left > 0 ? `The lorry leaves in ${clockText(left)}` : 'The lorry has left'}. Standing still: ${shift.perMinute} € a minute, ${shift.lost} € so far.`, left <= 60);
+      this.hud.deadline(`${left > 0 ? `The ship leaves in ${clockText(left)}` : 'The ship has left'}. Standing still: ${shift.perMinute} € a minute, ${shift.lost} € so far.${hers}`, left <= 60);
       return;
     }
     if (!this.started || !minutes || this.lesson || this.demo || this.celebrated || this.hud.settings.relaxed) { this.hud.deadline(null); return; }

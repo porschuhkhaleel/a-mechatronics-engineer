@@ -4,6 +4,7 @@ import type { Part } from '../sim/parts';
 import type { Spot } from '../sim/machineJudge';
 import { FONT, HAND_FONT, PAINT, PRINT, SIGNAL, solid, solidMaterial, surfaceId, type Finish } from './look';
 import { Sculpt, age, card, dress, paint, setHot } from './sculpt';
+import { buildHarbour, isHarbour, type HarbourMachine } from './harbourMachines';
 import { jarShape } from './plantViews';
 
 type V3 = [number, number, number];
@@ -107,7 +108,7 @@ export class MachineView {
   private burnt = false;
 
   constructor(readonly machine: string) {
-    if (machine === 'crates' || machine === 'packer' || machine === 'compressor') { this.buildPlant(machine); return; }
+    if (machine === 'crates' || machine === 'packer' || isHarbour(machine)) { this.buildPlant(machine); return; }
     const base = new Sculpt()
       .box(3.05, 0.14, 2.3, PAINT.walnut, { p: [0, 0.09, 0], r: [0, 0.01, 0] }, 0.03);
     for (const x of [-1.38, 1.38]) for (const z of [-1.0, 0.95]) base.screw(x, 0.17, z, [0, 0, 0], 0.08, PAINT.brass);
@@ -332,7 +333,7 @@ export class MachineView {
    * A three-phase motor under a machine as tall as a person. y = 0 is where the part hangs in the layout, the floor is at -4.6.
    * Left the motor and its belt, right what it drives.
    */
-  private buildPlant(machine: 'crates' | 'packer' | 'compressor') {
+  private buildPlant(machine: 'crates' | 'packer' | HarbourMachine) {
     const floor = -4.6, a = { x: -4.2, y: -2.6, r: 0.4 }, b = { x: -0.6, y: 0.6, r: 0.78 }, beltZ = 1.15, k = 2.1;
     const fixed = new Sculpt().box(4.4, 0.3, 2.2, PAINT.rackGreen, { p: [a.x, floor + 0.55, -0.4] }, 0.05).box(0.4, 0.5, 2.2, PAINT.rackGreen, { p: [a.x - 1.8, floor + 0.25, -0.4] }, 0.04).box(0.4, 0.5, 2.2, PAINT.rackGreen, { p: [a.x + 1.8, floor + 0.25, -0.4] }, 0.04);
     // the motor, seen from the end its shaft comes out of
@@ -351,7 +352,8 @@ export class MachineView {
     const plate = card(1.5, 0.44, paint(300, 88, (g) => { g.fillStyle = '#a9aba3'; g.fillRect(0, 0, 300, 88); g.fillStyle = PRINT.ink; g.font = `700 30px ${FONT}`; g.fillText('3~ motor   1.1 kW', 14, 34); g.font = `600 27px ${FONT}`; g.fillText('400 V  2.6 A  1415/min', 14, 70, 274); age(g); }).texture);
     plate.position.set(a.x, floor + 0.55, 0.72); this.group.add(plate);
 
-    if (machine === 'packer') this.packer(fixed, floor); else if (machine === 'compressor') this.compressor(fixed, floor); else this.crates(fixed, floor, b);
+    if (machine === 'packer') this.packer(fixed, floor); else if (machine === 'crates') this.crates(fixed, floor, b);
+    else buildHarbour(machine, { fixed, floor, add: (o) => { this.group.add(o); }, load: (o, at, box) => this.spot('load', o, at, box), move: (fn) => { this.more = fn; fn(0, 0); } });
     fixed.cyl(0.14, 0.14, 1.9, PAINT.steel, { p: [b.x, b.y, 0.7], r: [Math.PI / 2, 0, 0] }, 12).box(0.34, 4.0, 0.2, PAINT.darkSteel, { p: [b.x, -1.7, 1.72] }, 0.04).box(1.2, 0.2, 1.6, PAINT.darkSteel, { p: [b.x, floor + 0.1, 1.1] }, 0.04);
     this.group.add(fixed.mesh({ rim: false }));
     const wheel = (c: typeof a) => new Sculpt().lathe([[0, -0.24], [c.r + 0.1, -0.24], [c.r + 0.1, -0.14], [c.r, -0.1], [c.r, 0.1], [c.r + 0.1, 0.14], [c.r + 0.1, 0.24], [0, 0.24]], PAINT.darkSteel, { r: [Math.PI / 2, 0, 0] }, 30).box(0.1, c.r * 0.62, 0.02, PAINT.ivory, { p: [0, c.r * 0.55, 0.25] }, 0.004).mesh();
@@ -427,38 +429,6 @@ export class MachineView {
     };
   }
 
-  /** Two pistons with their fronts cut open, hammering air into a tank as long as a sofa. */
-  private compressor(fixed: Sculpt, floor: number) {
-    const hull: Finish = { colour: 0x7b3b2e, surface: 'paint' }, tank: Finish = { colour: 0x4d6670, surface: 'paint' }, y = 0.1, z = -0.2, arm = 0.62, rod = 2.1, ty = floor + 1.75;
-    // the tank on its feet, with welded ends, a gauge and a tap for the water
-    fixed.cyl(1.3, 1.3, 7.6, tank, { p: [5.3, ty, -0.7], r: [0, 0, Math.PI / 2] }, 34).ball(1.3, tank, { p: [1.5, ty, -0.7], s: [0.42, 1, 1] }).ball(1.3, tank, { p: [9.1, ty, -0.7], s: [0.42, 1, 1] });
-    for (const x of [2.4, 8.2]) fixed.cyl(1.34, 1.34, 0.14, PAINT.darkSteel, { p: [x, ty, -0.7], r: [0, 0, Math.PI / 2] }, 34).box(0.3, 0.9, 1.9, PAINT.darkSteel, { p: [x, floor + 0.4, -0.7] }, 0.04);
-    fixed.cyl(0.5, 0.5, 0.16, PAINT.brass, { p: [8.9, -0.9, 0.1], r: [Math.PI / 2, 0, 0] }, 26).cyl(0.42, 0.42, 0.02, PAINT.paper, { p: [8.9, -0.9, 0.19], r: [Math.PI / 2, 0, 0] }, 26).box(0.05, 0.36, 0.02, PAINT.black, { p: [8.98, -0.78, 0.21], r: [0, 0, -0.6] }, 0.004).cyl(0.08, 0.08, 1.0, PAINT.brass, { p: [8.9, -1.6, 0] }, 10);
-    // the crankcase, and a cylinder over each crank: three walls and fins, so that the piston can be seen
-    fixed.box(7.0, 0.3, 2.2, PAINT.darkSteel, { p: [4.4, -1.25, -0.6] }, 0.05).box(7.0, 2.6, 0.3, hull, { p: [4.4, 0.1, -1.45] }, 0.08).cyl(0.16, 0.16, 6.2, PAINT.steel, { p: [3.2, y, -1.0], r: [0, 0, Math.PI / 2] }, 12);
-    const at = [2.9, 6.1];
-    for (const x of at) {
-      for (const side of [-1, 1]) fixed.box(0.18, 2.3, 1.7, hull, { p: [x + side * 0.86, 2.55, -0.6] }, 0.03);
-      fixed.box(1.9, 2.3, 0.16, PAINT.darkSteel, { p: [x, 2.55, -1.4] }, 0.02).box(2.3, 0.5, 2.0, hull, { p: [x, 3.9, -0.6], r: [0, 0, x > 4 ? 0.012 : -0.01] }, 0.08);
-      for (let i = 0; i < 6; i++) for (const side of [-1, 1]) fixed.box(0.34, 0.08, 1.8, PAINT.binGrey, { p: [x + side * 1.1, 1.65 + i * 0.36, -0.6] }, 0.01);
-    }
-    fixed.rod([[2.9, 4.15, -0.6], [2.9, 4.6, -0.7], [6.1, 4.6, -0.7], [8.4, 4.55, -0.7], [9.0, 4.2, -0.7], [9.0, ty + 1.2, -0.7]], 0.14, PAINT.brass).cyl(0.24, 0.24, 0.3, PAINT.brass, { p: [6.1, 4.4, -0.65] }, 8);
-    const moving = new THREE.Group(), body = new Sculpt().cyl(0.74, 0.74, 0.7, PAINT.steel, {}, 26).ring(0.75, 0.035, PAINT.darkSteel, { p: [0, 0.2, 0], r: [Math.PI / 2, 0, 0] }, 26).ring(0.75, 0.035, PAINT.darkSteel, { p: [0, 0.05, 0], r: [Math.PI / 2, 0, 0] }, 26).cyl(0.13, 0.13, 0.5, PAINT.brass, { p: [0, -0.15, 0.55], r: [Math.PI / 2, 0, 0] }, 12).geometry();
-    const bar = new Sculpt().box(0.24, rod, 0.16, PAINT.ochre, {}, 0.04).cyl(0.26, 0.26, 0.2, PAINT.ochre, { p: [0, -rod / 2, 0], r: [Math.PI / 2, 0, 0] }, 16).geometry();
-    const disc = new Sculpt().cyl(0.98, 0.98, 0.24, PAINT.darkSteel, { r: [Math.PI / 2, 0, 0] }, 34).box(1.0, 0.5, 0.1, PAINT.binGrey, { p: [0, -0.52, 0.15] }, 0.04).cyl(0.17, 0.17, 0.4, PAINT.brass, { p: [0, arm, 0.24], r: [Math.PI / 2, 0, 0] }, 14).cyl(0.22, 0.22, 0.12, PAINT.steel, { p: [0, 0, 0.18], r: [Math.PI / 2, 0, 0] }, 16).geometry();
-    const sets = at.map((x) => { const [p, r, d] = [body, bar, disc].map((g) => { const m = dress(new THREE.Mesh(g, solid)); moving.add(m); return m; }); p.position.set(x, 2, -0.6); d.position.set(x, y, z); return { x, p, r, d }; });
-    this.spot('load', moving, [4.5, 1.2, z], [5.4, 4.2, 1.6]);
-    const sign = card(4.4, 0.62, paint(590, 84, (g) => { g.fillStyle = '#dccfa6'; g.fillRect(0, 0, 590, 84); g.fillStyle = '#5a2f22'; g.textAlign = 'center'; g.font = `700 44px ${FONT}`; g.fillText('Air. Please do not sit on it.', 295, 57, 560); age(g); }).texture); sign.position.set(5.2, ty + 0.1, 0.62); this.group.add(sign);
-    let way = 0.7;
-    this.more = (dt, out) => {
-      way += out * dt * 0.5;
-      sets.forEach(({ x, p, r, d }, i) => {
-        const t = way + i * Math.PI, px = Math.sin(t) * arm, py = Math.cos(t) * arm, high = py + Math.sqrt(rod * rod - px * px);
-        d.rotation.z = -t; p.position.y = y + high; r.position.set(x + px / 2, y + (py + high) / 2, z + 0.42); r.rotation.z = Math.atan2(px, high - py);
-      });
-    };
-    this.more(0, 0);
-  }
   private more: (dt: number, out: number) => void = () => {};
 
   setSpot(spot: Spot | null) {
