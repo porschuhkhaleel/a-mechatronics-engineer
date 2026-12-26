@@ -2,9 +2,9 @@ import type { JobData, Ticket } from './jobs';
 import { MACHINERY as M, NO_AIR, noPhase, ticket } from './tickets';
 
 /** A shift as the career knows it. Whatever a single job has, it borrows from its first ticket. */
-function shift(id: string, title: string, o: Pick<JobData, 'brief' | 'fee' | 'minutes' | 'bonus' | 'learned'> & { tickets: Ticket[]; pages?: JobData['pages']; hints?: JobData['hints'] }): JobData {
+function shift(id: string, title: string, o: Pick<JobData, 'brief' | 'fee' | 'minutes' | 'bonus' | 'learned'> & { tickets: Ticket[]; pages?: JobData['pages']}): JobData {
   const { goal, start, lines, site } = o.tickets[0].job;
-  return { id, title, boss: 'Rosalinde Schicht', hints: 'full', pages: {}, ...o, goal, start, lines, site, shelf: [], electricity: 0 };
+  return { id, title, boss: 'Rosalinde Schicht', hints: 'three', pages: {}, ...o, goal, start, lines, site, shelf: [], electricity: 0 };
 }
 const AIR = [{ what: 'air', from: 'compressor' }] as Ticket['needs'], PHASE = [{ what: 'phase', from: 'compressor' }] as Ticket['needs'];
 const CHAFED = { pool: ['chafedCable', 'burntPole', 'brokenPhase'], count: 1, groups: [['chafedCable']] };
@@ -80,13 +80,13 @@ export const LEAD_JOBS: JobData[] = [
     learned: 'You cannot be everywhere. A good order is worth more than running.',
   }),
   shift('lead-8', 'The biggest order of the year', {
-    fee: 700, minutes: 40, bonus: 100, hints: 'nudge',
+    fee: 700, minutes: 40, bonus: 100,
     brief: ['Sixty thousand jars, on that ship, tonight. It is the biggest order in the history of this house, and at six minutes past seven everything stopped. Everything. Even the clock in the canteen.', 'Four tickets. Some of it hangs together, and some of it only looks like it. I have called everybody I know, and they are all standing here, looking at you.', 'I am not going to say anything about the time. The ship will.'],
     tickets: [
-      ticket('lead-8', 'stamp', M.stamp, { perMinute: 5, needs: AIR, hints: 'nudge', says: 'Not one crate. Two hands, four hands, my mother-in-law: nothing.', brief: ['The stamp does not stamp. It gets its air from the compressor, and it may have a trouble of its own as well.', 'Healthy, the gauge shows 5 bar at rest.'], intro: 'Ten thousand crates. I am not saying it to be unkind.', faults: { pool: ['stuckSpool', 'shortCoil', 'deadEye', 'blockedHose', 'shortPress'], count: 1 }, pages: { fail: ['upstream'] } }),
-      ticket('lead-8', 'elevator', M.elevator, { perMinute: 6, needs: PHASE, hints: 'nudge', says: 'Silence. If you hold your ear to it, more silence.', brief: ['The jar elevator does not make a sound. Its power goes through the cabinet at the compressor.', 'When you have woken it up, listen again. It may only be the first of two things.'], intro: 'Everything we make goes up in this. Today it is a very tall shelf.', faults: { pool: ['openChain', 'deadStop', 'deadTrip'], count: 1 }, pages: { fail: ['stopChain'] } }),
-      ticket('lead-8', 'compressor', M.compressor, { perMinute: 3, hints: 'nudge', says: 'It went bang, then it hummed. Then everything else went quiet.', brief: ['There was a bang at the compressor at six minutes past seven. The nephew has put in a new fuse, and there was another bang.', 'The other cabinets get their power through this one, and the stamp gets its air from here.'], intro: 'The nephew was the last person at this one. He is now making coffee, under supervision.', faults: CHAFED, pages: { fail: ['insulation'] } }),
-      ticket('lead-8', 'forklift', M.forklift, { perMinute: 2, hints: 'nudge', says: 'Something has to carry it all to the ship. The forklift says no.', brief: ['Forklift 3 has to load the ship, and it does not start.', 'It hangs on nothing and nobody. It has simply chosen today.'], intro: 'Of all the days. My husband has gone to talk to it.', faults: { pool: ['flatAccu', 'carFuse', 'carRelay', 'carWire'], count: 1 } }),
+      ticket('lead-8', 'stamp', M.stamp, { perMinute: 5, needs: AIR, says: 'Not one crate. Two hands, four hands, my mother-in-law: nothing.', brief: ['The stamp does not stamp. It gets its air from the compressor, and it may have a trouble of its own as well.', 'Healthy, the gauge shows 5 bar at rest.'], intro: 'Ten thousand crates. I am not saying it to be unkind.', faults: { pool: ['stuckSpool', 'shortCoil', 'deadEye', 'blockedHose', 'shortPress'], count: 1 }, pages: { fail: ['upstream'] } }),
+      ticket('lead-8', 'elevator', M.elevator, { perMinute: 6, needs: PHASE, says: 'Silence. If you hold your ear to it, more silence.', brief: ['The jar elevator does not make a sound. Its power goes through the cabinet at the compressor.', 'When you have woken it up, listen again. It may only be the first of two things.'], intro: 'Everything we make goes up in this. Today it is a very tall shelf.', faults: { pool: ['openChain', 'deadStop', 'deadTrip'], count: 1 }, pages: { fail: ['stopChain'] } }),
+      ticket('lead-8', 'compressor', M.compressor, { perMinute: 3, says: 'It went bang, then it hummed. Then everything else went quiet.', brief: ['There was a bang at the compressor at six minutes past seven. The nephew has put in a new fuse, and there was another bang.', 'The other cabinets get their power through this one, and the stamp gets its air from here.'], intro: 'The nephew was the last person at this one. He is now making coffee, under supervision.', faults: CHAFED, pages: { fail: ['insulation'] } }),
+      ticket('lead-8', 'forklift', M.forklift, { perMinute: 2, says: 'Something has to carry it all to the ship. The forklift says no.', brief: ['Forklift 3 has to load the ship, and it does not start.', 'It hangs on nothing and nobody. It has simply chosen today.'], intro: 'Of all the days. My husband has gone to talk to it.', faults: { pool: ['flatAccu', 'carFuse', 'carRelay', 'carWire'], count: 1 } }),
     ],
     learned: 'A whole factory is only machines that wait for each other. Find the one that nobody else is holding up, and begin there.',
   }),

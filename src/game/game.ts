@@ -31,7 +31,7 @@ import type { Settings } from '../save/settings';
 import { shrink, toImage } from '../ui/picture';
 import { Bench, partOf, type FailureEvent, type WireColour } from '../sim/bench';
 import { BOARD, holeAt, holeName, isHole, nearestHole, overBoard, seatFrom, seatOn, stripHoles, type Seat } from '../sim/board';
-import { applyFault, pickFaults, proofText, repair, reportFor, type Applied, type Candidate, type Question } from '../sim/faults';
+import { applyFault, pickFaults, present, proofText, repair, reportFor, type Applied, type Candidate, type Question } from '../sim/faults';
 import { helpFor } from '../sim/hints';
 import { heatSpots } from '../sim/heat';
 import { engineOf, isEngine, lookAtPlug, mend, teethText, type EngineSpare } from '../sim/engine';
@@ -46,6 +46,8 @@ import { layOut, terminalOf, type Tags } from '../sim/layout';
 import { starve, starved } from '../sim/links';
 import { burnSteps, stepsFor, type Act, type Step } from '../sim/moves';
 import { jobChecks, type Check } from '../sim/selfCheck';
+import { LEAD_HINTS, waitingHints, type Three } from '../content/leadHints';
+import { HintBook } from './hintBook';
 import { formatReading, type MeterMode } from '../sim/multimeter';
 import { MOTOR3, OVERLOAD } from '../content/plantData';
 import { placeAt, type PlaceId } from '../content/viewpoints';
@@ -102,6 +104,8 @@ const PLACES: Record<string, { note: string; skip: string }> = {
   lead: { note: 'Works 2 at the harbour: new machines, several tickets at once, and one ship that leaves on time. What you mend first is up to you.', skip: 'I know this already, skip to lead engineer' },
   junior: { note: 'Tilo Takt\'s control lab: sensors, PLC programs and compressed air on 24 V. There are deadlines, and nobody dies of them.', skip: 'I know this already, skip to the control lab' },
 };
+/** Minutes it takes to watch a whole rank being solved. */
+const WATCHING: Record<string, number> = { student: 4, intern: 4, junior: 5, engineer: 10, lead: 18 };
 /** Parts that belong to the lab: there is no second one, unless the shelf has it. */
 const FIXED: PartSpec['kind'][] = ['psu', 'plc', 'air', 'valve', 'island', 'cylinder', 'gantry', 'belt', 'mixer', 'pwm', 'sensor', 'lamp', 'horn', 'button', 'grid', 'isolator', 'fuses', 'contactor', 'overload', 'motor3', 'press', 'accu', 'engine4', 'engine8', 'distributor'];
 const KNOBS: Partial<Record<PartSpec['kind'], { step: number; max: number; words: (set: number) => string }>> = {
@@ -238,6 +242,8 @@ export class Game {
   private stayUntil = 0;
   private lastHint = '';
   private solutionSeen = false;
+  /** In the last rank: which of the three hints were given for this machine. */
+  private hintBook = new HintBook();
   private time = 0;
   /** A message about what just happened. It takes the place of the usual advice for a moment. */
   private notice = { text: '', until: 0 };
@@ -285,8 +291,8 @@ export class Game {
       use: (id, on) => { this.progress = use(this.progress, goods(id)!, GOODS, on); this.sound.pick(); this.save(); if (goods(id)!.kind === 'desk') this.setDecor((on ? putOut : takeAway)(this.decor, id)); this.useGoods(); this.showShop(); },
       skipTo: (id) => { this.progress = openEarly(this.progress, id); this.save(); this.useGoods(); if (this.started) this.startJob(id); else this.begin(id); },
       check: () => this.showChecks(), checkAll: () => void this.checkAll(), untest: () => this.leaveTest(), trick: (id) => { this.enterTest(); this.trick(id); },
-      testJob: (id, solve) => { this.enterTest(); if (solve) this.startJob(jobFor(id).tickets?.[0].job.id ?? id); else this.startJob(id); if (solve) { this.hud.close('ticket-box'); this.solveForMe(); } },
-      watchAll: () => { this.enterTest(); this.checks = []; this.tour = [...ORDER]; this.nextOnTour(); },
+      testJob: (id, solve) => { if (solve && jobFor(id).tickets) { this.startTour([id]); return; } this.enterTest(); this.startJob(id); if (solve) { this.hud.close('ticket-box'); this.solveForMe(); } },
+      watchAll: (rank) => this.startTour(rank ? RANKS.find((r) => r.id === rank)!.jobs.map((j) => j.id) : ORDER),
       decorate: () => this.showDecor(),
       hangPicture: (file) => void this.hangPicture(file), takePictureDown: () => { this.picture = null; if (!this.trial) savePicture(null); this.sound.pick(); this.useDecor(); this.showDecor(); },
       put: (where, what) => { this.setDecor(place(this.decor, where, what)); this.sound.drop(); this.showDecor(); },
@@ -707,11 +713,11 @@ export class Game {
   private keepJob() { this.stash = this.snapshot(); }
   /** The bench as it is now, and a way to get it back. */
   private snapshot(): () => void {
-    const { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, flowOn, lastHint, solutionSeen, startIds, clock, tested, tags } = this;
+    const { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, flowOn, lastHint, solutionSeen, hintBook, startIds, clock, tested, tags } = this;
     const rank = rankOf(job.id), { place } = this.floor;
     return () => {
       this.clearDesk(); this.setBoss(rank.id); this.arrange(rank.id, job.start, job.site); this.floor.go(place);
-      Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, startIds, clock, tested, tags });
+      Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, hintBook, startIds, clock, tested, tags });
       this.room.setJob(job.shelf, job.title, 'OPEN', rank, { board: !!job.start.board, blankLabels: job.bandsOnly === 'all' }); this.pack();
       this.hud.setTicket(job, report !== null, !!this.shift);
       this.setFlow(flowOn && flowLeft === null); this.hud.scaleTop(bench.supply);
@@ -960,7 +966,7 @@ export class Game {
     this.readings = new Map(); this.told = new Set(); this.report = null;
     this.works = this.celebrated = this.finishing = false;
     this.warmth.clear(); this.relays.clear(); this.seenKick = 0; this.idleHoist = 0;
-    this.lastHint = ''; this.solutionSeen = false;
+    this.lastHint = ''; this.solutionSeen = false; this.hintBook = new HintBook();
     this.benchCount++;
     this.flipToken++;
     this.setTool('hands');
@@ -1089,6 +1095,7 @@ export class Game {
 
   private hint() {
     if (this.locked || this.lesson || this.demo) return;
+    if (this.job.hints === 'three') { this.threeHints(); return; }
     if (this.solutionSeen) { this.showSolution(); return; }
     const { nudge, look } = helpFor(this.bench, this.job.goal, { plan: this.job.start, faults: this.faults, task: this.undone[0], waiting: this.waiting });
     this.sound.tick();
@@ -1104,6 +1111,16 @@ export class Game {
     this.job.pages.fail?.forEach((p) => this.learn(p));
     this.tell(nudge, 'Still stuck? Ask for a hint again.');
   }
+  /** The last rank: three hints for each problem, one at a time, and that is all. */
+  private threeHints(more = false) {
+    const { waiting, job, bench, faults } = this, f = faults.find((x) => present(bench, job.start, x)), three: Three | undefined = waiting ? waitingHints(waiting.what, waiting.from) : f && LEAD_HINTS[f.fault.id];
+    this.sound.tick();
+    // The trouble of the ticket is mended. What is left is the player's own doing, and saying so is free.
+    if (!three) { this.tell(helpFor(bench, job.goal, { plan: job.start, faults, task: this.undone[0] }).nudge); return; }
+    job.pages.fail?.forEach((p) => this.learn(p));
+    const problem = waiting ? waiting.what : `${f!.fault.id} ${f!.tag} ${f!.pole ?? ''}`;
+    this.hud.showHints({ title: job.title, ...this.hintBook[more ? 'next' : 'open'](problem, three) }, () => this.threeHints(true));
+  }
   private showSolution() {
     const { solution, title, start, drawing } = this.job;
     this.solutionSeen = true;
@@ -1115,7 +1132,9 @@ export class Game {
   // ---- solve it for me ----
 
   private askSolve() {
-    if (this.locked || this.lesson || this.demo || !this.started || this.held()) return;
+    if (this.locked || this.lesson || this.demo || !this.started) return;
+    if (this.job.hints === 'three') { this.tell('In this rank nobody solves it for you. The Hint button has three hints for every problem.'); return; }
+    if (this.held()) return;
     this.hud.askSolve(this.faults.length ? 'It also shows what is broken here, so the diagnosis star of this round goes to me.' : '');
   }
   /** Nobody can mend here what is missing from somewhere else. */
@@ -1169,7 +1188,7 @@ export class Game {
 
   private showChecks() {
     const good = this.checks.filter((c) => c.ok).length;
-    this.hud.showChecks(RANKS.map((r) => ({ heading: r.heading, rows: r.jobs.map((j) => ({ id: j.id, title: `${ORDER.indexOf(j.id) + 1}. ${j.title}` })) })), ORDER.includes(this.job.id) ? this.job.id : ORDER[0], TRICKS, this.checks,
+    this.hud.showChecks(RANKS.map((r) => ({ id: r.id, heading: r.heading, minutes: WATCHING[r.id], rows: r.jobs.map((j) => ({ id: j.id, title: `${ORDER.indexOf(j.id) + 1}. ${j.title}` })) })), ORDER.includes(this.job.id) ? this.job.id : ORDER[0], TRICKS, this.checks,
       this.checking ? 'Checking.' : this.checks.length ? `${good} of ${this.checks.length} fine.` : 'Solves every job with every kind of fault out of sight, then looks at saving, sound, pictures and speed. Takes a few seconds.');
   }
   private enterTest() {
@@ -1244,20 +1263,26 @@ export class Game {
   private speed = 0;
 
   private touring = false;
+  /** Solves these jobs one after the other, for watching. A shift is solved as a shift: every ticket, in an order that works. */
+  private startTour(jobs: string[]) { this.enterTest(); this.endDemo(); this.checks = []; this.touring = false; this.tour = [...jobs]; this.nextOnTour(); }
   private nextOnTour() {
-    const id = this.tour.shift();
-    if (!id) { this.touring = false; this.startJob(ORDER[0]); this.hud.close('ticket-box'); this.showChecks(); return; }
-    const { tickets } = id.includes('/') ? { tickets: undefined } : jobFor(id);
-    if (tickets) { this.tour.unshift(...tickets.map((t) => t.job.id)); this.nextOnTour(); return; }
-    this.touring = true;
-    this.startJob(id); this.hud.close('ticket-box');
+    let at = this.touring && this.shift ? this.shift.dearest() : null;
+    if (at === null) {
+      const id = this.tour.shift();
+      if (!id) { this.touring = false; this.startJob(ORDER[0]); this.hud.close('ticket-box'); this.showChecks(); return; }
+      this.startJob(id); this.touring = true; at = this.shift?.dearest() ?? null;
+    }
+    if (at !== null) { this.hud.close('board-box'); this.endDemo(); this.stash = null; this.goTo(at); }
+    this.hud.close('ticket-box');
     this.solveForMe(); this.stash = null;
   }
   /** One job of the tour is over: note how it went, and on to the next. */
   private tourStop() {
     const ok = this.works && this.celebrated && !this.bench.parts.some((p) => p.failed), { demo } = this;
-    this.checks.push({ name: `Watched: ${this.job.title}`, ok, note: ok ? 'solved on the bench' : 'did not end well' });
-    this.hud.watch({ title: this.job.title, step: demo!.steps.length, steps: demo!.steps.length, words: `${ok ? 'Solved.' : 'That did not work.'} ${this.tour.length ? `${this.tour.length} more to go.` : 'That was the last one.'}`, paused: false });
+    const { shift, tour, job } = this; shift?.file(shift.at, [], []);
+    const machines = shift?.tickets.filter((t) => !t.filed).length ?? 0, more = [machines && `${machines} more in this shift`, tour.length && `${tour.length} more ${tour.length === 1 ? 'job' : 'jobs'} to go`].filter(Boolean).join(', ');
+    this.checks.push({ name: `Watched: ${shift ? `${shift.job.title}, ` : ''}${job.title}`, ok, note: ok ? 'solved on the bench' : 'did not end well' });
+    this.hud.watch({ title: job.title, step: demo!.steps.length, steps: demo!.steps.length, words: `${ok ? 'Solved.' : 'That did not work.'} ${more ? `${more}.` : 'That was the last one.'}`, paused: false });
     this.after(2.5, () => { if (this.demo === demo) this.nextOnTour(); });
   }
 
@@ -1628,7 +1653,9 @@ export class Game {
   private rightDown() {
     if (this.locked) return;
     if (this.wiring || this.carry || this.treat) { this.dropEverything(); return; }
-    const h = this.hover;
+    const h = this.hover, push = h.kind === 'part' ? this.bench.part(h.id)! : null;
+    // One mouse has one finger: a right-click keeps a button pushed, so that there is a hand left for the second one, or for the gauge.
+    if (push?.spec.kind === 'button' && !push.spec.stays) { this.bench.press(push.id, !push.pressed); if (push.pressed) this.sound.tick(); else this.sound.dial(); return; }
     if (h.kind === 'probe' || (this.tool !== 'hands' && h.kind !== 'terminal')) {
       if (h.kind === 'probe') this.bench.placeProbe(h.colour, null);
       this.setTool('hands');
@@ -2518,7 +2545,7 @@ export class Game {
     if (p.spec.kind === 'lamp') return Math.abs(this.bench.state(id).volts) > 15 ? ', lit' : ', dark';
     if (p.spec.kind === 'horn') return Math.abs(this.bench.state(id).volts) > 12 ? ', sounding' : ', quiet';
     if (p.spec.kind === 'sensor') return p.on?.[0] ? ', feels something' : ', feels nothing';
-    if (p.spec.kind === 'button') return p.spec.stays ? (p.pressed ? ', on' : ', off') : p.spec.nc ? ', closed at rest' : '';
+    if (p.spec.kind === 'button') return p.spec.stays ? (p.pressed ? ', on' : ', off') : p.pressed ? ', pushed' : p.spec.nc ? ', closed at rest' : '';
     if (p.spec.kind === 'plc') return p.memory ? ', running' : ', no power';
     if (go?.kind === 'belt') return `, ${go.crate} in the crate`;
     if (go?.kind === 'mixer') return go.speed > 0.3 ? ', stirring' : ', standing still';
@@ -2558,7 +2585,7 @@ export class Game {
       case 'lock': return this.bench.part(h.id)!.locked ? 'Click to take it off.' : this.bench.part(h.id)!.closed ? 'It fits once the isolator is off.' : 'Click to lock the isolator.';
       case 'knob': return 'Click for more, right-click for less.';
       case 'can': return 'Click to slide it in or out.';
-      case 'part': { const s = this.bench.part(h.id)!.spec; if (s.kind === 'button') return s.stays ? 'Click to turn it on or off.' : 'Hold the mouse button to push it.'; if (s.kind === 'plc') return this.floor.open ? 'Click to open its program.' : 'Click to open its program. Drag to move it.'; if (s.kind === 'isolator') return `Click${this.hud.orKey('switch')} to turn it ${this.bench.part(h.id)!.closed ? 'off' : 'on'}.`; if (s.kind === 'contactor' && this.floor.open) return 'Hold the mouse button to push it in by hand.'; if (this.bolted(h.id)) return ''; if (this.stays(s)) return 'Drag to move it.'; }
+      case 'part': { const s = this.bench.part(h.id)!.spec; if (s.kind === 'button') return s.stays ? 'Click to turn it on or off.' : this.bench.part(h.id)!.pressed && !this.press ? 'Click to let it go.' : 'Hold the mouse button to push it. Right-click keeps it pushed.'; if (s.kind === 'plc') return this.floor.open ? 'Click to open its program.' : 'Click to open its program. Drag to move it.'; if (s.kind === 'isolator') return `Click${this.hud.orKey('switch')} to turn it ${this.bench.part(h.id)!.closed ? 'off' : 'on'}.`; if (s.kind === 'contactor' && this.floor.open) return 'Hold the mouse button to push it in by hand.'; if (this.bolted(h.id)) return ''; if (this.stays(s)) return 'Drag to move it.'; }
       return this.bench.part(h.id)?.spec.kind === 'motor' ? 'Drag to move it.' : this.bench.part(h.id)?.spec.kind === 'switch' ? `Click${this.hud.orKey('switch')} to flip it. Drag to move it.` : 'Click to pick it up, right-click to bin it.';
       case 'spot': if (isEngine(this.bench.part(h.id)!)) return h.spot === 'cam' ? 'Click to turn it a tooth forward, right-click for a tooth back. Ignition off first.' : h.spot.startsWith('coil') ? `Click to ${this.bench.part(h.id)!.off?.includes(cylinderOf(h.spot)) ? 'push it back on' : 'pull it off'}. That is fine while it runs.` : h.spot.startsWith('plug') ? 'Click to take it out and look at it. The engine has to stand still.' : 'Click to listen to it while the engine runs.'; return h.spot === 'screw' ? 'Click to tighten the belt, right-click to loosen it.' : h.spot === 'jam' ? 'Click to pull it out.' : h.spot === 'motor' && this.bench.part(h.id)?.failed ? 'Click to fit a new motor.' : 'Click to feel it. Switch off first.';
       case 'gate': return 'Click to open or close this switch.';
@@ -2616,13 +2643,14 @@ export class Game {
       if (!main.closed) { this.note(this.floor.garage ? 'Turn the ignition on, then test.' : main.locked ? 'Your padlock is still on the isolator. Take it off, switch on, then test.' : 'The isolator is off. Switch it on, then test.'); this.sound.unclip(); return; }
       this.ladder.close(); this.stage.zoom = 0; this.floor.go('hall');
     }
-    this.setTool('hands'); this.hud.hush();
+    this.setTool('hands'); this.hud.hush(); this.fingersOff();
     this.flipToken++; this.brokeSinceFlip = false;
     this.testing = new TestRun(this.bench, goal.script);
     this.locked = true;
     this.sound.clack();
     this.professor.react('tense', 1.5);
   }
+  private fingersOff() { for (const p of this.bench.parts) if (p.spec.kind === 'button' && !p.spec.stays && p.pressed) this.bench.press(p.id, false); }
   private runTest(dt: number) {
     // Small, even steps: a slow computer must not fail anybody's timer.
     const n = Math.max(1, Math.ceil(dt / 0.02)), run = this.testing!, { goal } = this.job;
@@ -2637,7 +2665,7 @@ export class Game {
   }
   private endTest(run: TestRun | null) {
     this.testing = null; this.locked = false; this.hud.testing(null);
-    for (const p of this.bench.parts) if (p.spec.kind === 'button' && !p.spec.stays && p.pressed) this.bench.press(p.id, false);
+    this.fingersOff();
     if (run) this.reactToResult(run.failed ? { passed: false, problem: 'lab', text: run.failed.text } : { passed: true, problem: null, text: '' });
   }
 

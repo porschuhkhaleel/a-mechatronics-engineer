@@ -36,7 +36,7 @@ export function nightShift(seed: number, worked: number): JobData {
   });
   const work = names.reduce((n, name) => n + (idle.includes(name) ? 2 : STOCK[name].minutes), 0) + (hard ? 3 : 0), { goal, start, lines } = tickets[0].job;
   return {
-    id: 'night', title: `Night shift ${worked + 1}`, boss: 'Rosalinde Schicht', hints: 'full', electricity: 0, pages: {}, shelf: [], goal, start, lines, tickets, site: 'harbour',
+    id: 'night', title: `Night shift ${worked + 1}`, boss: 'Rosalinde Schicht', hints: 'three', electricity: 0, pages: {}, shelf: [], goal, start, lines, tickets, site: 'harbour',
     // The more nights, the less air in the timetable, but never less than the work needs.
     minutes: Math.round(work * Math.max(1.05, 1.4 - worked * 0.03)), fee: 60 * many + (hard ? 30 : 0), bonus: 30 + 10 * many,
     brief: ['The hall is dark, the coffee is old, and the ship leaves at dawn.', 'Whatever is on the board broke by itself. Nobody has made it up for you.'],

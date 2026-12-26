@@ -3,7 +3,7 @@
 A first-person job sim that teaches mechatronics. See [SPEC.md](SPEC.md) for the
 full brief and [SIMPLIFICATIONS.md](SIMPLIFICATIONS.md) for where it differs from real life.
 
-**Status:** 1.1.0, milestone 6: the whole career is in. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
+**Status:** 1.2.0, milestone 6: the whole career is in. Student rank (eight jobs on 9 V), Intern rank (eight jobs on 12 V: motors, gears,
 fuses, relays, flyback diodes, an H-bridge, belts and bearings), Junior engineer rank (eight jobs on 24 V: sensors,
 PWM, a PLC programmed in ladder or instruction list, compressed air, a pick-and-place station) and Engineer rank (twelve jobs in a pickle
 factory: eight on the 400 V line with contactors, overload relays, three-phase motors, stop chains and lockout, and four
@@ -13,13 +13,15 @@ In the factory there is no bench: spares come out of a bag, and the player walks
 Since then: the mouse does everything, and players can give a key to whatever they like (`src/ui/keys.ts`), "Solve it for me"
 (`src/sim/moves.ts` works out the steps, `src/game/demo.ts` performs them on the real bench), a picture for the wall and
 things for the desk (`src/content/decor.ts`), and a test page (in the menu) that tries out the main functions without saving anything.
+It can also play every job being solved, or one rank of them: about 41 minutes for everything, 18 for the Lead engineer.
 A first launch starts with two short multimeter tutorials; the Tutorial button brings them back at any time. Mozi the cat is
 pure company: she never gives hints, money or advantages (`src/game/catMood.ts`, `src/render/cat.ts`). So is Antar, the robot
 on the bench supply (on top of the cabinet in the factory): he jumps, twists and dances when he feels like it, and nothing can be
 done with him. Each move is one line in `src/game/antarMood.ts`; the model is `src/render/antar.ts`.
 
 Hints read the bench as it stands (`src/sim/hints.ts`); a second click offers the job's `solution`
-from `src/content/jobs.ts`. Notes and progress are kept in this
+from `src/content/jobs.ts`. The Lead engineer has no "Solve it for me": there every problem has exactly three hints
+(`src/content/leadHints.ts`, counted in `src/game/hintBook.ts`). Notes and progress are kept in this
 browser only; Settings can save them to a file and load them again (`src/save`).
 
 In the factory you stand in front of the machine and walk between a few places (`src/content/viewpoints.ts`, `src/game/floor.ts`).

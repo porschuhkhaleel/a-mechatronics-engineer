@@ -69,14 +69,14 @@ export const NO_AIR = innocent('Why did the stamp stand still?', 'No air arrived
 export const noPhase = (name: string) => innocent(`Why did the ${name} only hum?`, 'One phase was missing before it even reached this cabinet.', 'The incoming terminals were already one phase short. The cabinet in front of this one had lost it.', [
   ['Its own fuse had blown.', 'Then the phase would have been there before the fuse, and gone after it. It was gone before it.'], ['Its motor was burnt out.', 'The same motor runs now. It had two phases and a lot of goodwill.'], ['The contactor had lost a contact.', 'The phase was already missing above the isolator, long before the contactor.'],
 ]);
-export interface Trouble { faults?: FaultSetup; check?: Question; brief: string[]; intro: string; pages?: JobData['pages']; hints?: JobData['hints'] }
+export interface Trouble { faults?: FaultSetup; check?: Question; brief: string[]; intro: string; pages?: JobData['pages'] }
 /** Makes a ticket out of a machine and its trouble. */
 export function ticket(shift: string, name: Machine, at: Setting, t: Omit<Ticket, 'job' | 'place' | 'who'> & { who?: string } & Trouble): Ticket {
-  const { faults, check, brief, intro, pages, hints, perMinute, says, needs } = t, { job: j } = at;
+  const { faults, check, brief, intro, pages, perMinute, says, needs } = t, { job: j } = at;
   return {
     perMinute, says, needs, place: at.place, who: t.who ?? j.boss,
     job: {
-      ...j, id: `${shift}/${at.rank}/${name}`, brief, faults, check, pages: pages ?? {}, hints: hints ?? 'full', lines: { ...j.lines, intro },
+      ...j, id: `${shift}/${at.rank}/${name}`, brief, faults, check, pages: pages ?? {}, hints: 'three', lines: { ...j.lines, intro },
       solution: faults ? undefined : { do: [], steps: ['Measure what arrives here before you open anything: air at the first hose, or volts at the incoming terminals.', 'It is missing before it even gets here, so go to the machine it comes from.', 'When that one runs, come back and press Test run.'], why: check!.options.find((o) => o.right)!.why, diagram: j.drawing! },
     },
   };

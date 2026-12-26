@@ -60,9 +60,22 @@ const isMeasuring = (a: Act): a is Extract<Act, { task: string }> => 'task' in a
 /** Moves that want the power off first. */
 const isWork = (a: Act) => 'wire' in a || 'part' in a || 'remove' in a || 'swap' in a || 'fit' in a || 'tension' in a || 'jam' in a || ('knob' in a && a.to === 0);
 
+/** A lead that sits in the wrong place is called by where it is now, not by where it belongs. */
+function asFound(plan: Plan, f: Applied, leads: Map<string, { a: string; b: string }>) {
+  const { effect } = f.fault, set = (tag: string, to: { a?: string; b?: string }) => leads.set(tag, { ...leads.get(tag)!, ...to });
+  if (effect === 'moved') { const w = leads.get(f.tag)!; set(f.tag, { [/^[a-j]\d+$/.test(w.b) ? 'b' : 'a']: f.movedTo!.slice(3) }); }
+  if (effect === 'crossed') { const [x, y] = [`H${f.pole! + 1}`, `H${f.pole! + 2}`], [bx, by] = [leads.get(x)!.b, leads.get(y)!.b]; set(x, { b: by }); set(y, { b: bx }); }
+  const part = plan.parts.find((p) => p.tag === f.tag);
+  if (effect === 'swapped' && !part!.at) {
+    const [one, two] = TERMINALS[part!.spec.kind].map((t) => `${f.tag}.${t.pin}`), flip = (e: string) => (e === one ? two : e === two ? one : e);
+    for (const w of plan.wires) set(w.tag, { a: flip(w.a), b: flip(w.b) });
+  }
+}
+
 /** The whole job from the untouched bench to the finished thing, one watchable step at a time. */
 export function stepsFor(job: JobData, faults: Applied[]): Step[] {
   const plan = job.start, steps: Step[] = [], parts = new Map(plan.parts.map((p) => [p.tag, p.spec])), leads = new Map(plan.wires.map((w) => [w.tag, w as { a: string; b: string; hose?: true }]));
+  for (const f of faults) asFound(plan, f, leads);
   const say = wordsFor(job, parts, leads);
   // In the factory the isolator gets a padlock, and nobody believes it until the meter agrees.
   const cabinet = plan.parts.some((p) => p.spec.kind === 'isolator'), proves = job.tasks?.some((t) => t.dead), engine = plan.parts.some(isEngine);
@@ -106,8 +119,14 @@ export function stepsFor(job: JobData, faults: Applied[]): Step[] {
     if (f.fault.proof.push) add({ push: f.tag, in: false });
     repairActs(plan, f).forEach((a, i) => {
       if (cabinet && !i && isWork(a)) { if (probes) { probes = false; add({ lift: true }); } power(false); }
-      work(a, i ? undefined : `${f.what[0].toUpperCase()}${f.what.slice(1)}. ${say(a)}`);
+      work(a, i ? undefined : `${f.what[0].toUpperCase()}${f.what.slice(1)}. ${'load' in a ? f.fault.fix(f.name, !!plan.board) : say(a)}`);
     });
+  }
+  // Only waiting for another machine: say so, and show that what was missing is back.
+  if (job.check && job.hints === 'three') {
+    const air = plan.parts.find((p) => p.spec.kind === 'air');
+    if (air) add({ look: air.tag }, 'Nothing in here is broken. It only waited for air, and the gauge shows 5 bar again, because the compressor runs.');
+    else { add({ probe: 'acv', red: 'G.L1', black: 'G.L2' }, 'Nothing in here is broken. It only waited for its third phase, and that one is back: 400 V from L1 to L2.'); add({ probe: 'acv', red: 'G.L2', black: 'G.L3' }, 'And 400 V from L2 to L3. The cabinet at the compressor has been mended.'); add({ lift: true }); }
   }
   for (const m of job.solution?.do ?? []) work(m);
   if (faults.length && probes) add({ lift: true });
@@ -130,6 +149,8 @@ const PIN: Partial<Record<Kind, Record<string, string>>> = {
   cylinder: { A: 'the back port of the cylinder', B: 'the front port of the cylinder' }, transistor: { c: 'the collector', e: 'the emitter', b: 'the base' }, plc: { '24V': '24 V of the PLC', '0V': '0 V of the PLC' },
 };
 const WHOLE: Kind[] = ['resistor', 'lamp', 'button', 'fuse'];
+/** In the cabinet every terminal carries its number, so that is what it is called. */
+const NUMBERED: Kind[] = ['grid', 'isolator', 'fuses', 'contactor', 'overload', 'motor3'];
 const lower = (s: string) => (/^[A-Z][a-z ]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 export const plainName = (s: PartSpec) => (s.kind === 'gear' ? `${s.teeth}-tooth gear` : lower(partName(s)));
 const a = (name: string) => `${/^([aeiou]|8)/i.test(name) || /^(LED|H-)/.test(name) ? 'an' : 'a'} ${name}`;
@@ -137,6 +158,8 @@ const a = (name: string) => `${/^([aeiou]|8)/i.test(name) || /^(LED|H-)/.test(na
 const cabinet = (job: JobData) => job.start.parts.some((p) => p.spec.kind === 'isolator');
 /** On the road there is no shelf: spares come out of the bag. */
 const away = (job: JobData) => cabinet(job) || job.start.parts.some((p) => isEngine(p));
+/** Any single move of a job, in words. */
+export const wordsOf = (job: JobData, act: Act) => wordsFor(job, new Map(job.start.parts.map((p) => [p.tag, p.spec])), new Map())(act);
 function wordsFor(job: JobData, parts: Map<string, PartSpec>, leads: Map<string, { a: string; b: string }>) {
   const named = (tag: string) => job.start.parts.find((p) => p.tag === tag)?.name ?? `the ${plainName(parts.get(tag)!)}`;
   const end = (e: string): string => {
@@ -145,14 +168,19 @@ function wordsFor(job: JobData, parts: Map<string, PartSpec>, leads: Map<string,
     if (!e.includes('.')) return `column ${e.slice(1)}${e[0] < 'f' ? ' below the gap' : ''}`;
     const [tag, pin] = e.split('.'), spec = parts.get(tag)!, known = PIN[spec.kind]?.[pin];
     if (known) return known;
+    if (NUMBERED.includes(spec.kind)) return `terminal ${pin} of ${named(tag).replace(/,.*/, '')}`;
+    if (spec.kind === 'button' && away(job)) return named(tag);
     if (WHOLE.includes(spec.kind)) return `the ${plainName(spec).replace(/^(button|selector): (.*)/, (_, k, n) => `${n} ${k}`)}`;
-    const label = lower(TERMINALS[spec.kind].find((t) => t.pin === pin)!.label.replace(/ \([+−]\)/, '').split(':')[0]);
+    const label = lower(TERMINALS[spec.kind].find((t) => t.pin === pin)!.label.replace(/ \([+−]\)/, '').replace(/^Distributor (?=tower)/, '').split(':')[0]);
+    if (label.startsWith('spark plug')) return `the ${label}`;
     return `${label} of ${named(tag).replace(/,.*/, '')}`;
   };
   const air = (e: string) => e.includes('.') && !!TERMINALS[parts.get(e.split('.')[0])!.kind].find((t) => t.pin === e.split('.')[1])?.air;
   const GATES = ['plus to M1', 'minus to M1', 'plus to M2', 'minus to M2'];
   return (act: Act): string => {
     if ('wire' in act) return `${air(act.wire[0]) ? 'Push a hose' : job.start.board ? 'Run a wire' : 'Clip a lead'} from ${end(act.wire[0])} to ${end(act.wire[1])}.`;
+    if ('swap' in act && act.part.kind === 'fuses') return 'Take new fuses from your bag and set them down on the old ones. They take over the leads.';
+    if ('swap' in act && act.part.kind === 'button') return `Take ${a(named(act.swap).replace(/^the /, 'new '))} from your bag and set it down on the old one. It takes over the leads.`;
     if ('swap' in act) return away(job) ? `Take ${a(`new ${plainName(act.part)}`)} from your bag and set it down on the old one. It takes over the leads.` : `Set a new ${plainName(act.part)} down on the old one. It takes over the leads.`;
     if ('part' in act) {
       const name = plainName(act.part), col = act.at?.map((h) => h.slice(1));
@@ -173,6 +201,7 @@ function wordsFor(job: JobData, parts: Map<string, PartSpec>, leads: Map<string,
     if ('can' in act) return 'Slide the can in front of the sensor.';
     if ('tension' in act) return 'Turn the tension screw until the belt is just right.';
     if ('jam' in act) return 'Pull out the bolt that is stuck in there.';
+    if ('probe' in act) return `Meter on ${formatMode(act.probe)}, ${end(act.red) === end(act.black) ? `one probe on each side of ${end(act.red)}` : `red probe on ${end(act.red)}, black probe on ${end(act.black)}`}.`;
     return '';
   };
 }

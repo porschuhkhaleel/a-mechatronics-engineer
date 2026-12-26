@@ -93,6 +93,12 @@ export class Shift {
     });
   }
 
+  /** Where to go next: the dearest machine that can be mended right now, after whatever it is that holds up others. */
+  dearest(): number | null {
+    const holds = (i: number) => this.tickets.reduce((n, t, k) => n + (this.missing(k).some((m) => m.from === i) ? t.ticket.perMinute : 0), this.tickets[i].ticket.perMinute);
+    return this.tickets.map((_, i) => i).filter((i) => !this.tickets[i].runs && !this.missing(i).length).sort((a, b) => holds(b) - holds(a))[0] ?? null;
+  }
+
   /** The cheapest order for the same minutes of work, where nothing comes before what it waits for. What somebody else mended is not part of it. */
   best(): { lost: number; order: number[] } {
     const waits = this.tickets.map((_, i) => (this.tickets[i].ticket.needs ?? []).map((n) => this.tickets.findIndex((t) => nameOf(t.ticket) === n.from)).filter((k) => k >= 0 && !this.tickets[k].helped)), own = this.tickets.filter((t) => !t.helped), paid = this.tickets.reduce((n, t) => n + (t.helped ? t.lost : 0), 0);

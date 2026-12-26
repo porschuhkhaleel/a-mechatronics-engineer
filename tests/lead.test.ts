@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import { ALL_JOBS, LEAD, RANKS, rankOf, type JobData, type Ticket } from '../src/content/jobs';
+import { LEAD_HINTS, waitingHints, type Three } from '../src/content/leadHints';
+import { nightShift } from '../src/content/nightShift';
 import { PAGES } from '../src/content/notebook';
+import { HintBook } from '../src/game/hintBook';
 import { Shift, nameOf } from '../src/game/shift';
 import { Bench } from '../src/sim/bench';
 import { applyFault, candidates, claimHolds, pickFaults, proofText, reportFor, type Candidate } from '../src/sim/faults';
@@ -79,4 +82,21 @@ describe('a ticket that waits for another one', () => {
 
 test('faults come from the group that the ticket is about', () => {
   for (const t of TICKETS.filter((x) => x.job.faults?.groups)) for (const seed of [1, 2, 3]) expect(t.job.faults!.groups!.flat()).toContain(pickFaults(t.job.start, t.job.faults!, new Rng(seed))[0].fault.id);
+});
+
+describe('three hints for every problem', () => {
+  const nights = Array.from({ length: 300 }, (_, i) => nightShift(i + 1, i % 12)), all = [...LEAD, ...nights];
+  test('are all there is: nobody solves anything here', () => { for (const j of all) for (const x of [j, ...j.tickets!.map((t) => t.job)]) expect(x.hints, x.id).toBe('three'); for (const j of ALL_JOBS.slice(0, -8)) expect(j.hints, j.id).not.toBe('three'); });
+  test('exist for every fault that can come up, get closer, and never say where it is', () => {
+    const kinds = new Set(all.flatMap((j) => j.tickets!.flatMap((t) => t.job.faults?.pool ?? [])));
+    expect(new Set(Object.keys(LEAD_HINTS))).toEqual(kinds);
+    for (const id of kinds) { const three = LEAD_HINTS[id]; expect(new Set(three).size, id).toBe(3); for (const h of three) { expect(h.length, h).toBeGreaterThan(40); expect(h.length, h).toBeLessThan(230); expect(h).toMatch(/[.?]$/); } }
+  });
+  test('send you to the other machine when this one only waits', () => { for (const what of ['air', 'phase'] as const) { const [a, b, c] = waitingHints(what, 'Compressor'); expect(a + b).not.toMatch(/Compressor/); expect(c).toMatch(/Compressor/); } });
+  test('come one at a time, for each problem on its own, and stop at three', () => {
+    const h = new HintBook(), three: Three = ['one', 'two', 'three'];
+    expect(h.open('a', three)).toEqual({ given: ['one'], left: 2 }); expect(h.open('a', three)).toEqual({ given: ['one'], left: 2 });
+    expect(h.next('a', three)).toEqual({ given: ['one', 'two'], left: 1 }); h.next('a', three);
+    expect(h.next('a', three)).toEqual({ given: three, left: 0 }); expect(h.open('b', three).left).toBe(2);
+  });
 });

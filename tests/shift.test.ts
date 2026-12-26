@@ -1,3 +1,4 @@
+import { LEAD_JOBS } from '../src/content/leadJobs';
 import { describe, expect, test } from 'vitest';
 import type { JobData, Ticket } from '../src/content/jobs';
 import { Shift, orderSaid, shiftPay } from '../src/game/shift';
@@ -63,4 +64,9 @@ describe('what a shift pays', () => {
     expect(shiftPay(s, undefined, false)!.lines.at(-1)!.euros).toBe(-120); expect(shiftPay(s, undefined, true)!.lines.every((l) => l.euros > 0)).toBe(true);
   });
   test('tickets that were watched are not paid', () => { expect(shiftPay(run(1), undefined, true)!.lines.map((l) => l.euros)).toContain(-100); expect(shiftPay(run(2), undefined, true)).toBeNull(); });
+});
+
+test('the tour goes to what holds up the most first, and gets through every shift', () => {
+  const walk = (s: Shift) => { const order: string[] = []; for (let i = s.dearest(); i !== null; i = s.dearest()) { order.push(s.tickets[i].ticket.job.id.split('/').at(-1)!); s.file(i, [], []); } expect(s.over).toBe(true); return order; };
+  expect(LEAD_JOBS.map((j) => walk(new Shift(j, 3)).join(' '))).toEqual(['elevator wrapper', 'stamp cooler stacker', 'compressor stamp', 'elevator forklift', 'stamp wrapper cooler', 'compressor elevator wrapper', 'elevator truck forklift cooler', 'compressor elevator stamp forklift']);
 });

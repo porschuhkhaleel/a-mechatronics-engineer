@@ -269,7 +269,7 @@ FAULTS.push(
     what: () => 'The valve is stuck: its coil gets power, and it does not switch',
     proof: { mode: 'bar', on: true, at: ['valve', 'A'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 0.8 }], text: (_n, read, good) => `Output Q0.0 is lit and the coil gets its 24 V, and port A of the valve shows ${read} instead of ${good}.` },
     fix: (n) => `Isolate and lock, then set a new valve down on ${n}. It takes over the leads and hoses.`,
-    help: { nudge: 'Hold both buttons and see whether output Q0.0 is lit. Then ask whether the air has heard about it.', look: 'Look at the valve: with the coil on, port A should have pressure.' },
+    help: { nudge: 'Push both hand buttons, a right-click keeps each one pushed, and see whether output Q0.0 is lit. Then ask whether the air has heard about it.', look: 'Look at the valve: with the coil on, port A should have pressure.' },
   },
   {
     id: 'shortCoil', on: 'valve', effect: 'short', page: 'hiddenShort',
@@ -283,7 +283,7 @@ FAULTS.push(
     what: () => 'The sensor for "press is down" is dead',
     proof: { mode: 'dcv', on: true, pins: ['down', '-'], after: [{ press: 'Left hand', say: '' }, { press: 'Right hand', say: '' }, { wait: 1.2 }], text: (_n, read, good) => `The press stands all the way down, and its terminal "press is down" gives ${read} instead of ${good}.` },
     fix: () => 'Isolate and lock, take a new position sensor from your bag and set it on the press.',
-    help: { nudge: 'It comes down and then waits for something. What does the program want to hear before it lets go?', look: 'Hold both buttons and look at the lamps of the inputs while the press is down. Which one should be on?' },
+    help: { nudge: 'It comes down and then waits for something. What does the program want to hear before it lets go?', look: 'Keep both buttons pushed with a right-click each, and look at the lamps of the inputs while the press is down. Which one should be on?' },
   },
   {
     id: 'shortPress', on: 'plc', effect: 'program', page: 'timer',

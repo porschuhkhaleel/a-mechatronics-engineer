@@ -31,3 +31,8 @@ Opens after the finale and never ends. Every night draws tickets, faults and lin
 - `game/shift.ts`: clock, costs, order, stars and pay of a shift. Pure, no pictures.
 - `content/leadJobs.ts`, `content/nightShift.ts`: the tickets and the random nights.
 - `game.ts` keeps one frozen bench per ticket, with the same snapshot that tutorials use.
+
+## Since 1.2.0
+
+- No "Solve it for me" in this rank. Every problem has three hints, from where to look to what to do, and they cost nothing.
+- A right-click keeps a push button pushed, so one mouse can hold both hand buttons and still carry the gauge.

@@ -145,7 +145,7 @@ dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 0.2em 1.2em; ma
 dialog dt { font-weight: 600; } dialog dd { margin: 0; }
 .btn.danger { background: var(--red); color: #fff; } .btn.danger:hover { background: #bb4b36; }
 #solution-box svg, #ticket-box svg, #notes-pages svg { display: block; width: 100%; margin: 0.2em 0 0.8em; font-family: inherit; }
-#solution-box ol { margin: 0 0 1em; padding-left: 1.3em; } #solution-box li { margin: 0.2em 0; }
+#solution-box ol, #hints-box ol { margin: 0 0 1em; padding-left: 1.3em; } #solution-box li { margin: 0.2em 0; } #hints-box li { margin: 0.5em 0; }
 #notes-box { width: min(40rem, 94vw); }
 #notes-text {
   display: block; width: 100%; height: min(24rem, 52vh); resize: none; border: 0; padding: 0 0.3em; color: #27324a; font: inherit; font-size: 1.12rem; line-height: 2rem; user-select: text;

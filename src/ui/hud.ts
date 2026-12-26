@@ -66,7 +66,7 @@ function showsFull() {
 export interface Trick { id: string; name: string }
 
 export interface HudEvents {
-  check(): void; checkAll(): void; watchAll(): void; trick(id: string): void; testJob(id: string, solve: boolean): void; untest(): void;
+  check(): void; checkAll(): void; watchAll(rank?: string): void; trick(id: string): void; testJob(id: string, solve: boolean): void; untest(): void;
   decorate(): void; hangPicture(file: Blob): void; takePictureDown(): void; put(place: string, what: string | null): void; dress(change: { mat?: string; frame?: string; lights?: boolean }): void;
   test(): void; program(): void;  lessons(): void; lesson(id: string): void; leaveLesson(): void; againLesson(): void; shop(): void; buy(id: string): void; use(id: string, on: boolean): void; skipTo(id: string): void; thermal(): void; scope(): void; stepBack(): void; visit(place: string): void; aim(place: string | null): void; take(index: number, at: { x: number; y: number }): void;
   pet(): void; flow(): void; jobs(): void; pickJob(id: string): void; report(): void; saveFile(): void; loadFile(text: string): string | null; replaceProgress(): void;
@@ -274,7 +274,10 @@ export class Hud {
       row(...(reportDue ? [button('Write the report', () => this.on.report(), true)] : []), button('Get to work', undefined, true), button(onShift ? 'Start the whole shift over' : 'Start this job over', () => this.on.restart(), true)),
     );
     write('btn-ticket', reportDue ? 'Write report' : 'Job ticket');
+    this.solvable = job.hints !== 'three'; $('btn-solve').hidden = !this.solvable;
   }
+  /** Not in the last rank: there, hints are all there is. */
+  private solvable = true;
 
   /** The button in the corner that leads to the board. Null: there is no shift. */
   tickets(left: number | null) { $('btn-board').hidden = left === null; if (left !== null) write('btn-board', left ? `All tickets, ${left} open` : 'All tickets'); }
@@ -394,7 +397,8 @@ export class Hud {
   lesson(card: LessonCard | null) {
     const box = $('lesson');
     box.hidden = !card;
-    for (const id of ['btn-hint', 'btn-solve', 'btn-ticket']) $(id).hidden = !!card;
+    for (const id of ['btn-hint', 'btn-ticket']) $(id).hidden = !!card;
+    $('btn-solve').hidden = !!card || !this.solvable;
     for (const id of ['btn-jobs', 'btn-lessons']) $(id).hidden = !!card && !card.leave;
     if (!card) { this.pointers([]); return; }
     const said = node('p', card.said); said.className = 'said'; said.hidden = !card.said;
@@ -514,13 +518,16 @@ export class Hud {
   }
 
   /** The test page: check everything, go anywhere, try anything. */
-  showChecks(jobs: { heading: string; rows: { id: string; title: string }[] }[], now: string, tricks: { heading: string; rows: Trick[] }[], results: Check[], summary: string) {
-    const { on } = this, choose = document.createElement('select'), label = node('label', 'Job'), list = document.createElement('ul'), close = (run: () => void) => () => { $<HTMLDialogElement>('check-box').close(); run(); };
+  showChecks(jobs: { id: string; heading: string; minutes: number; rows: { id: string; title: string }[] }[], now: string, tricks: { heading: string; rows: Trick[] }[], results: Check[], summary: string) {
+    const { on } = this, choose = document.createElement('select'), label = node('label', 'Job'), watch = document.createElement('select'), which = node('label', 'Jobs'), list = document.createElement('ul'), close = (run: () => void) => () => { $<HTMLDialogElement>('check-box').close(); run(); };
     for (const r of jobs) { const g = document.createElement('optgroup'); g.label = r.heading; g.append(...r.rows.map((j) => { const o = document.createElement('option'); o.value = j.id; o.textContent = j.title; return o; })); choose.append(g); }
     choose.value = now; label.append(choose);
+    for (const [id, text, minutes] of [['', 'Every job', jobs.reduce((n, r) => n + r.minutes, 0)], ...jobs.map((r) => [r.id, r.heading, r.minutes])] as [string, string, number][]) { const o = document.createElement('option'); o.value = id; o.textContent = `${text}, about ${minutes} minutes`; watch.append(o); }
+    which.append(watch);
     list.id = 'check-list'; const state = node('p', summary); state.id = 'check-state'; state.setAttribute('role', 'status');
     $('check-box').replaceChildren(node('h2', 'Test the game'), node('p', 'Try anything here. From the first button you press, the game is in test mode: nothing is saved, and when you leave it you get your own bench, stars and money back.'),
-      node('h3', 'Does everything work?'), row(button('Check everything', () => on.checkAll(), false), button('Watch every job being solved, 12 minutes', close(() => on.watchAll()), false)), state, list,
+      node('h3', 'Does everything work?'), row(button('Check everything', () => on.checkAll(), false)), state, list,
+      node('h3', 'Watch every job being solved'), row(which, button('Watch', close(() => on.watchAll(watch.value || undefined)), false)),
       node('h3', 'Go to any job'), row(label, button('Open it', close(() => on.testJob(choose.value, false)), false), button('Solve it for me', close(() => on.testJob(choose.value, true)), false)),
       ...tricks.flatMap((t) => [node('h3', t.heading), row(...t.rows.map((x) => button(x.name, close(() => on.trick(x.id)), false)))]),
       row(button('Close', undefined, true)));
@@ -570,6 +577,12 @@ export class Hud {
     this.open('decor-box'); $('decor-box').scrollTop = at;
   }
 
+  /** The three hints of the last rank: the ones so far, and a button for the next. */
+  showHints(h: { title: string; given: string[]; left: number }, more: () => void) {
+    const list = document.createElement('ol'); list.append(...h.given.map((t) => node('li', t)));
+    $('hints-box').replaceChildren(node('h2', `Hints: ${h.title}`), list, node('p', h.left ? 'Every problem has three hints, and they cost nothing.' : 'That was the third and last one. The rest is yours.'), row(button('Back to work', undefined, true), ...(h.left ? [button(`Next hint, ${h.left} left`, more, false)] : [])));
+    this.open('hints-box'); $('hints-box').querySelector<HTMLElement>('button:last-of-type')!.focus();
+  }
   askSolve(cost: string) { $('solve-cost').textContent = cost; this.open('solve-box'); }
   warn(look: string, cost: string) { $('warn-look').textContent = look; $('warn-cost').textContent = cost; this.open('warn-box'); }
 

@@ -69,7 +69,8 @@ export interface JobData {
   /** The electricity view: always there, on for a few seconds at a time (number of uses), or not at all. */
   electricity: 'on' | 'free' | number;
   /** full: nudge, where to look, solution. nudge: only the first step. */
-  hints: 'full' | 'nudge';
+  /** three: the last rank, with three hints for every problem and nobody who solves it. */
+  hints: 'full' | 'nudge' | 'three';
   /** Notebook pages: when the job starts, when the first attempt fails, when it is done. */
   pages: { start?: string[]; fail?: string[]; done?: string[] };
   lines: { intro: string; success: string[]; idle: string[] };
