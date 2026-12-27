@@ -57,6 +57,22 @@ describe('damaged or foreign save data does no harm', () => {
     expect(p.pages).toEqual([]);
     expect(starCount(p)).toBe(0);
   });
+  test.each(['not json {', '[]', '7'])('%j is put aside before a fresh start is saved over it', (text) => {
+    const s = store(); s.setItem('mechatronics.progress', text);
+    saveProgress(loadProgress(s), s); // what the game does when it opens
+    expect(s.getItem('mechatronics.progress.damaged')).toBe(text);
+    saveProgress(loadProgress(s), s); // the next visit must not lose the copy
+    expect(s.getItem('mechatronics.progress.damaged')).toBe(text);
+  });
+  test('a new player and a good save leave no damaged copy behind', () => {
+    const s = store();
+    saveProgress(loadProgress(s), s); loadProgress(s);
+    expect([...s.m.keys()]).toEqual(['mechatronics.progress']);
+  });
+  test('an unreadable save still gives a fresh start when there is no room for the copy', () => {
+    const full = { getItem: () => 'not json {', setItem: () => { throw new Error('full'); } };
+    expect(loadProgress(full)).toEqual(freshProgress());
+  });
   test('a storage that throws gives a fresh start and an honest answer', () => {
     const broken = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('full'); } };
     expect(loadProgress(broken)).toEqual(freshProgress());

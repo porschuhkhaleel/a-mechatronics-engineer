@@ -1,3 +1,8 @@
 node_modules
 dist
 *.log
+
+# The written-out solutions stay on the author's computer
+/docs/solutions.*
+/tests/solutions/
+/tests/solutions.test.ts

@@ -59,7 +59,7 @@ places where the simulation is simpler than real life. It grows with each milest
   voltage upsets the measurement), but real meters differ in what they then display.
 - The resistance test voltage is 0.5 V, too low to light an LED. There is no diode mode.
 - A probe left in the air reads zero. A real one picks up a few stray millivolts.
-- AC volts always reads zero, because nothing on the bench is AC yet.
+- AC volts reads exactly zero on anything that runs on DC. In the factory it shows the RMS volts of the 400 V side.
 
 ## Motors and machines
 - One 12 V motor drives every machine: 2 ohm winding, back-EMF, brush friction, inertia. Torque is

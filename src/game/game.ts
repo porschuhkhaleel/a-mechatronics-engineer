@@ -1636,7 +1636,7 @@ export class Game {
     if (!p) return;
     const { spec } = p;
     if (isMain(p)) this.flip(id);
-    else if (spec.kind === 'button') { if (spec.stays) { this.bench.press(id, !p.pressed); this.sound.relay(!p.pressed); } }
+    else if (spec.kind === 'button') { if (spec.stays) { const on = !p.pressed; this.bench.press(id, on); this.sound.relay(on); } }
     else if (spec.kind === 'plc') this.toggleProgram(true);
     else if (spec.kind === 'contactor' && this.floor.open) return; // it is pushed while the button is down
     else if (this.tool === 'hands') this.pickUp(id);

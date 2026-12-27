@@ -90,7 +90,7 @@ export function measure(elements: Element[], meter: Meter): { solution: Solution
 
   if (mode === 'dcv' || mode === 'acv') {
     const solution = solve([...elements, voltmeter(meter)]);
-    // Everything on the bench is steady DC so far, and the AC range blocks DC.
+    // These circuits are steady DC, which the AC range blocks. The bench adds the 400 V side itself.
     return done(solution, mode === 'acv' ? 0 : solution.amps(PROBE) * M.voltsInputOhms);
   }
 

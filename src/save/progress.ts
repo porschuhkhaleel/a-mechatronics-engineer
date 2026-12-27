@@ -42,8 +42,17 @@ function clean(raw: unknown): Progress {
   return p;
 }
 
+/** A save that cannot be read is put aside under a name of its own, because the game soon saves over the old one. */
 export function loadProgress(store: Store = localStorage): Progress {
-  try { return clean(JSON.parse(store.getItem(KEY) ?? 'null')); } catch { return freshProgress(); }
+  let text: string | null = null;
+  try {
+    text = store.getItem(KEY);
+    if (text === null) return freshProgress();
+    const raw: unknown = JSON.parse(text);
+    if (isObject(raw)) return clean(raw);
+  } catch { /* not readable: put aside below */ }
+  if (text !== null) try { store.setItem(`${KEY}.damaged`, text); } catch { /* no room for a copy */ }
+  return freshProgress();
 }
 /** False when the browser will not keep it. */
 export function saveProgress(p: Progress, store: Store = localStorage): boolean {
