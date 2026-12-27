@@ -150,6 +150,13 @@ describe('voltage labels', () => {
     b.tamperWire(feed, { broken: true });
     expect(b.nets()).toHaveLength(4);
   });
+  test('nor does a burnt one that undo has brought back', () => {
+    const b = new Bench({ seed: 1, ideal: true }), bat = b.addPart({ kind: 'battery12v' }, 0, 0), short = b.addWire(`${bat}.+`, `${bat}.-`, 'red')!;
+    for (let t = 0; t < 2; t += 0.02) b.tick(0.02);
+    b.removeWire(short); b.undo();
+    expect(b.burnt(short)).toBe(true);
+    expect(b.nets().map((n) => n.volts)).toEqual([12, 0]);
+  });
 });
 
 describe('light', () => {

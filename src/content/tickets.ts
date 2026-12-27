@@ -1,6 +1,6 @@
 import type { Act } from '../sim/labJudge';
 import type { FaultSetup, Question } from '../sim/faults';
-import { CONTACTOR, ENGINEER, ESTOP, FULL, FUSES, OVERLOAD, RUNS, SHORT, START_IT, STILL, STOP, pressScript, runScript, starter } from './engineerJobs';
+import { CONTACTOR, DOOR, ENGINEER, ESTOP, FULL, FUSES, OVERLOAD, RUNS, SHORT, START_IT, STILL, STOP, pressScript, runScript, starter } from './engineerJobs';
 import type { JobData, Ticket } from './jobs';
 import { STARTER } from './plantDiagrams';
 
@@ -36,7 +36,7 @@ const cabinet = (title: string, works: string, more: Pick<JobData, 'start' | 'go
 
 export const MACHINERY: Record<Machine, Setting> = {
   elevator: { rank: 'engineer', place: HALL, needs: 'phase', job: cabinet('Jar elevator', 'It runs, and every stop stops it', {
-    start: starter('elevator', FULL), goal: { lab: true, script: ELEVATOR }, drawing: STARTER(['E-stop', 'Guard door', 'Stop', '95, 96 of F2']), shelf: [FUSES, CONTACTOR, OVERLOAD, ESTOP, STOP, BEARING],
+    start: starter('elevator', FULL), goal: { lab: true, script: ELEVATOR }, drawing: STARTER(['E-stop', 'Guard door', 'Stop', '95, 96 of F2']), shelf: [FUSES, CONTACTOR, OVERLOAD, ESTOP, DOOR, STOP, BEARING],
     learned: 'Elevator: from the supply to the crates, one stretch at a time.', success: ['Up they go. One, two, three. I have simple wishes.', 'It runs, and it stops. Do not stand there and enjoy it, there is a board.'],
   }) },
   wrapper: { rank: 'engineer', place: HALL, needs: 'phase', job: cabinet('Pallet wrapper', 'It wraps, and it keeps wrapping', {

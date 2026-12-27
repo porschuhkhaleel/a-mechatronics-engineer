@@ -400,7 +400,7 @@ export class Bench {
     const root = new Map<string, string>(), find = (n: string): string => (root.get(n) === n ? n : find(root.get(n)!));
     const used = new Map<string, string>(); // terminal to node
     const add = (t: string) => { const n = this.node(t); used.set(t, n); if (!root.has(n)) root.set(n, n); return n; };
-    for (const w of this.wires) { const a = add(w.a), b = add(w.b); if (!w.broken) root.set(find(a), find(b)); }
+    for (const w of this.wires) { const a = add(w.a), b = add(w.b); if (!w.broken && !this.burnt(w.id)) root.set(find(a), find(b)); }
     for (const p of this.parts) if (p.holes) p.holes.forEach(add);
     const nets = new Map<string, string[]>();
     for (const [t, n] of used) nets.set(find(n), [...(nets.get(find(n)) ?? []), t]);

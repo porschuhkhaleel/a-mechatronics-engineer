@@ -718,6 +718,7 @@ export class Game {
     return () => {
       this.clearDesk(); this.setBoss(rank.id); this.arrange(rank.id, job.start, job.site); this.floor.go(place);
       Object.assign(this, { bench, job, faults, attempt, readings, told, report, works, celebrated, finishing, flowLeft, lastHint, solutionSeen, hintBook, startIds, clock, tested, tags });
+      this.seenKick = bench.kick?.count ?? 0; // an old spike is not news
       this.room.setJob(job.shelf, job.title, 'OPEN', rank, { board: !!job.start.board, blankLabels: job.bandsOnly === 'all' }); this.pack();
       this.hud.setTicket(job, report !== null, !!this.shift);
       this.setFlow(flowOn && flowLeft === null); this.hud.scaleTop(bench.supply);
